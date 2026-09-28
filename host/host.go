@@ -1,0 +1,86 @@
+// Package host is the thin syscall surface exposed to the Lua CLI.
+//
+// It deliberately contains no CLI logic: argument parsing, subcommand
+// behaviour, messages and exit codes all live in lua/. See SPEC.md §4.1.
+package host
+
+import (
+	"fmt"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// Options configures the `kwik` table registered into the Lua state.
+type Options struct {
+	// Version is the CLI version reported by kwik.host_version().
+	Version string
+	// Args is os.Args[1:] as seen by the Lua CLI.
+	Args []string
+}
+
+// Register installs the `kwik` global and its sub-tables into L.
+func Register(L *lua.LState, opts Options) {
+	mod := L.NewTable()
+
+	set := func(tbl *lua.LTable, name string, fn lua.LGFunction) {
+		tbl.RawSetString(name, L.NewFunction(fn))
+	}
+
+	set(mod, "platform", platformFn)
+	set(mod, "exec", execFn)
+	set(mod, "exec_stream", execStreamFn)
+	set(mod, "spawn", spawnFn)
+	set(mod, "simulator_path", simulatorPathFn)
+	set(mod, "simulator_candidates", simulatorCandidatesFn)
+	set(mod, "skins_dir", skinsDirFn)
+	set(mod, "env", envFn)
+	set(mod, "args", argsFn(opts.Args))
+	set(mod, "json_encode", jsonEncodeFn)
+	set(mod, "json_decode", jsonDecodeFn)
+	set(mod, "host_version", func(L *lua.LState) int {
+		L.Push(lua.LString(opts.Version))
+		return 1
+	})
+
+	fsTbl := L.NewTable()
+	set(fsTbl, "exists", fsExistsFn)
+	set(fsTbl, "read", fsReadFn)
+	set(fsTbl, "write", fsWriteFn)
+	set(fsTbl, "mkdir", fsMkdirFn)
+	set(fsTbl, "rm_rf", fsRmRFFn)
+	set(fsTbl, "copy_tree", fsCopyTreeFn)
+	set(fsTbl, "list", fsListFn)
+	set(fsTbl, "is_file", fsIsFileFn)
+	mod.RawSetString("fs", fsTbl)
+
+	httpTbl := L.NewTable()
+	set(httpTbl, "download", httpDownloadFn)
+	mod.RawSetString("http", httpTbl)
+
+	L.SetGlobal("kwik", mod)
+}
+
+// argsFn returns the argv table captured at startup.
+func argsFn(args []string) lua.LGFunction {
+	return func(L *lua.LState) int {
+		tbl := L.NewTable()
+		for i, a := range args {
+			tbl.RawSetInt(i+1, lua.LString(a))
+		}
+		L.Push(tbl)
+		return 1
+	}
+}
+
+// fail pushes (nil, message) — the error convention used across kwik.*.
+func fail(L *lua.LState, format string, args ...any) int {
+	L.Push(lua.LNil)
+	L.Push(lua.LString(fmt.Sprintf(format, args...)))
+	return 2
+}
+
+// ok pushes a single success value.
+func ok(L *lua.LState, v lua.LValue) int {
+	L.Push(v)
+	return 1
+}

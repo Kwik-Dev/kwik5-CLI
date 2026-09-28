@@ -1,0 +1,401 @@
+# kwik5-CLI — Specification (draft v0.2)
+
+Status: **DRAFT — one blocking question in §14**
+Repo: `kwik5-CLI` (formerly `kwik5-go`; renamed)
+Binary: **`kwik`** (no "5")
+Owner: ymmtny
+
+---
+
+## 1. Purpose
+
+`kwik` is the command-line entry point into the Kwik 5 workflow. It turns "a name" into a
+working, runnable Solar2D project with the Kwik modules installed, and keeps it updated.
+
+It replaces this manual sequence:
+
+1. Clone `kwiksher/kwik5-project-template`, delete its history.
+2. Run `./update_kwik.sh` (macOS) / `update_kwik.bat` (Windows) to populate
+   `Solar2D/lua_modules/`.
+3. Install the 4 simulator **skin** files into the user-global Simulator skins directory.
+4. Optionally install the Photoshop exporter `.ccx`.
+5. Open `Solar2D/main.lua` in the Solar2D Simulator.
+
+## 2. Locked decisions
+
+| # | Decision |
+|---|---|
+| D-A | The CLI is a **Go host + Lua scripts**. Command logic is written in Lua and executed by `gopher-lua` inside a small Go binary. |
+| D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
+| D-C | `kwik doctor` checks that the Simulator is actually available. |
+| D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
+| D-E | Module installation **shells out** to the template's `update_kwik.sh` / `update_kwik.bat`. The CLI does not reimplement it. |
+| D-F | `kwik5-plugin_build` is untouched and out of scope. |
+| D-G | Binary name is `kwik`. |
+| D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
+| D-I | Greenfield only: `update` / `run` / `doctor` operate **only** on projects created by `kwik new` (identified by the manifest, §11). |
+| D-J | The template source of truth is the **`develop`** branch of `kwiksher/kwik5-project-template` (default `--branch`). |
+
+## 3. Verified background (2026-09-28)
+
+| Fact | Evidence |
+|---|---|
+| Template: public `github.com/kwiksher/kwik5-project-template`; working branch is **`develop`** (D-J); `develop` == `main` at `1eb9878` | `git branch -a`, `git log origin/develop` |
+| Modules are **not** in the clone — `.gitignore` has `/Solar2D/lua_modules` | template `.gitignore` |
+| A fresh clone therefore cannot run until `update_kwik` succeeds | `Solar2D/env.lua` requires `lua_modules/kwiksher/kwik/` |
+| `env.lua:71-73` auto-runs `source update_kwik.sh` (or `start cmd /k call update_kwik.bat`) when modules are missing, behind a `native.showAlert` prompt | `env.lua` |
+| Both installer scripts use **relative** paths (`./Solar2D`) → must run with cwd = project root | `update_kwik.sh`, `update_kwik.bat:56` |
+| Release artifact is **`kwik5-plugin.tgz`** — verified `20260518-1743`: 13,219,575 B, tar intact, 1013 entries, contains `kwik.lua` + `metadata.lua` + `kwik/` | `gh release download 20260518-1743`, `tar -tzf` |
+| The asset was **renamed** from `plugin-kwik.tgz` (≤ `20260214-1509`) to `kwik5-plugin.tgz` (≥ `20260325-2036`) — exactly when the installer stopped working | `gh release view <tag> --json assets`, 8 tags checked |
+| The release workflow **never builds or uploads a plugin tarball**: its `files:` list is only `UXP/*.ccx` + `version.txt`, and it triggers on push to **`main`** | `.github/workflows/release.yaml` |
+| That workflow copies `update_kwik.sh` / `update_kwik.bat` into the `.ccx` base-proj, so the stale asset name also ships inside the exported bundle | `.github/workflows/release.yaml` "copy install shell" |
+| With B1 fixed, the installer works end-to-end (§3.2) | scratch clone + `bash update_kwik.sh` → exit 0 |
+| Simulator: `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator` | present on this machine |
+| Skins dir `~/Library/Application Support/Corona/Simulator/Skins` does not exist on a clean machine; the script creates it | verified absent |
+| `.git` is 30 MB; tree includes 17 MB PSDs → `--depth 1` is required | `du -sh .git` |
+| Root `com.kwiksher.kwik5.exporter_PS.ccx` is **not** tracked in git | `git ls-files` |
+| `UXP/kwik-exporter/**` is a full exporter source copy (icons, `base-proj`, a 1.6 MB mp4) → safe to strip in the user's project | `git ls-files` |
+
+### 3.1 Defects in the shipped installer scripts
+
+Both `update_kwik.sh` and `update_kwik.bat`:
+
+- **B1 — wrong asset name — FIXED locally 2026-09-28 (not yet committed).** The scripts
+  searched the release JSON for `plugin-kwik.tgz`; the asset has been named
+  `kwik5-plugin.tgz` since `20260325-2036`, so `PLUGIN_URL` resolved empty, the download
+  failed, and the script reported a network error. Both scripts now use
+  `kwik5-plugin.tgz` (11 lines, 6 occurrences in `.sh` + 5 in `.bat`).
+- **B2 — the release pipeline does not publish the plugin (currently patched by hand).**
+  `20260518-1743` now carries a valid `kwik5-plugin.tgz`, but `.github/workflows/
+  release.yaml` uploads only `UXP/*.ccx` + `version.txt` and has no packaging step. The
+  asset is a **manual upload**, so the next automated release will omit it again. "Use the
+  latest release" therefore needs a newest-release-**with**-an-asset fallback.
+- **B3 — RETRACTED, not a bug.** This spec previously claimed that
+  `cp -R "$EXTRACTED_SUBDIR/Solar2D/lua_modules" "$SOLAR2D_DIR"` nests to
+  `Solar2D/lua_modules/lua_modules/`. It does not: the destination path already exists as a
+  directory, so `cp` merges the source's contents into it. Confirmed both by a minimal
+  repro and by a real install run (§3.2). Apologies for the earlier false alarm.
+- **B4 — no pinning, no checksum, no dry run.**
+- **B5 — global side effect, unconditional:** skins are written to the user-global Simulator
+  directory with no prompt and no opt-out.
+- **B6 — JSON parsed with `grep`/`cut`**, so a renamed field silently yields an empty value.
+
+Because of **D-E**, these stay in the shell scripts. See §14 Q1.
+
+### 3.2 End-to-end verification of the fixed installer (2026-09-28)
+
+`git clone --depth 1 --branch develop` into `/tmp/e2e/tpl2`, apply the B1 rename, then
+`bash update_kwik.sh`:
+
+- **exit 0**, `Installation complete. Plugin version: 20260518-1743`
+- `Solar2D/lua_modules/kwiksher/` → `kwik.lua`, `metadata.lua`, `kwik/`, `resources/`
+- `Solar2D/lua_modules` has **40 entries** — `kwiksher` plus 39 third-party modules
+  (`gtween`, `materialui`, `metalua`, `iap_badger`, `lunatest`, …) from the release source tarball
+- **no** `Solar2D/lua_modules/lua_modules/` (B3 retracted)
+- 4 skins installed into `~/Library/Application Support/Corona/Simulator/Skins/`
+
+Conclusion: **B1 alone was the blocker.** Once the rename is on `develop`, `kwik new` is
+viable with D-E unchanged, and `env.lua`'s own installer prompt becomes a no-op because
+`lua_modules/kwiksher/kwik/` will already exist.
+
+## 4. Architecture
+
+```
+kwik5-CLI/
+├── go.mod                    module github.com/<org>/kwik5-CLI
+├── cmd/kwik/main.go          Go host: builds the gopher-lua VM, registers kwik.*,
+│                             runs the embedded lua/cli.lua with os.Args
+├── host/                     thin syscall surface exposed to Lua
+│   ├── exec.go               exec, exec_stream
+│   ├── fs.go                 exists, read, write, mkdir, rm_rf, copy_tree, list
+│   ├── http.go               download(url, dest, {sha256, progress})
+│   ├── platform.go           OS/arch, Simulator discovery, skins dir
+│   └── json.go               encode/decode
+├── lua/                      ALL CLI logic lives here  (go:embed all:lua)
+│   ├── cli.lua               argv parsing + dispatch
+│   ├── lib/{args,log,ui,project,sim}.lua
+│   └── commands/{new,update,run,doctor,version}.lua
+└── tests/
+```
+
+The Go side is deliberately dumb: it owns the VM, the embed, and OS primitives. Subcommand
+behaviour, option parsing, messages, prompts and exit codes are Lua. Adding a command means
+adding a `.lua` file.
+
+### 4.1 Host API contract (Go → Lua)
+
+| Lua | Behaviour |
+|---|---|
+| `kwik.platform()` | `{os="darwin"\|"windows"\|"linux", arch=...}` |
+| `kwik.exec(cmd, opts)` | `{code, stdout, stderr}` — non-streaming; `opts.cwd`, `opts.env` |
+| `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers); returns `code` |
+| `kwik.fs.exists/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
+| `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
+| `kwik.simulator_path()` | resolved Simulator path, or `nil` |
+| `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
+| `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
+| `kwik.json_encode/decode` | used for the manifest and release metadata |
+
+`gopher-lua`'s `os`, `io`, `string`, `table`, `math` libs stay open. Commands should prefer
+`kwik.fs.*` over shelling out to `cp`/`rm` so Windows keeps working.
+
+## 5. Command surface
+
+```
+kwik new <project-name> [flags]     Create a project from the template
+kwik update [path] [flags]          Update modules / skins / exporter in the project
+kwik run [path] [flags]             Launch Solar2D/main.lua in the Simulator
+kwik doctor [path] [flags]          Diagnose environment and project health
+kwik version                        Print CLI, template, and plugin versions
+kwik help [command]
+```
+
+Aliases: `init`→`new`, `sim`/`open`→`run`. `[path]` defaults to the current directory and
+must be a `kwik` project (D-I).
+
+## 6. `kwik new <name>`
+
+```
+1. Resolve target  ./<name>  (or --dir).  Refuse if it exists and is non-empty  → exit 3
+2. git clone --depth 1 --branch <ref> <template-url> <dir>        (default ref: develop)
+3. Strip: .git  .github/  img/  UXP/kwik-exporter/                    (D-D)
+4. git init && git add -A && git commit -m "kwik: new project <name>"
+   (--git=keep keeps template history; --git=none removes and does not re-init)
+5. Install modules: run update_kwik.sh | update_kwik.bat with cwd=<dir>   (D-E)
+6. Download the exporter .ccx into <dir>/UXP/                         (D-H) unless --no-exporter
+7. Write <dir>/.kwik/project.json                                     (§11)
+8. Print next steps: kwik run <dir>, where to find the .ccx, how to open the exporter
+```
+
+Flags:
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--dir <path>` | `./<name>` | Target directory |
+| `--branch <ref>` | `develop` | Template branch/tag (D-J) |
+| `--template <url>` | kwiksher/kwik5-project-template | Override template (dev/testing) |
+| `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
+| `--no-modules` | off | Skip step 5 |
+| `--no-exporter` | off | Skip step 6 |
+| `--force` | off | Allow a non-empty target |
+| `--yes` | off | Non-interactive; assume yes |
+| `--json` | off | Machine-readable result on stdout |
+| `--dry-run` | off | Print the plan, change nothing |
+
+Idempotency: `new` twice into the same path is refused (exit 3) unless `--force`.
+
+## 7. `kwik update [path]`
+
+1. Verify the project (manifest present → else exit 9).
+2. Re-run `update_kwik.sh`/`.bat` with cwd = project root (refreshes
+   `Solar2D/lua_modules/**` and the Simulator skins).
+3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
+4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
+
+Flags: `--force`, `--exporter`, `--no-skins`* , `--yes`, `--json`, `--dry-run`.
+\* `--no-skins` can only be honoured if the scripts are fixed to support it (§14 Q1);
+otherwise the CLI documents that skins are always installed globally (B5).
+
+## 8. `kwik run [path]`
+
+```
+"<simulator>" -no-console YES <path>/Solar2D/main.lua
+```
+
+`--console` omits `-no-console YES` (GUI console window). Pre-flight, in order:
+
+- project valid (manifest)
+- `Solar2D/main.lua` exists
+- `Solar2D/lua_modules/kwiksher/kwik.lua` exists → else refuse and suggest `kwik update`
+  (this is what would otherwise trip `env.lua`'s own installer prompt)
+- Simulator found → else exit 7 with the discovery paths tried
+
+Simulator discovery order: `--solar2d <path>` → `KWIK_SOLAR2D_PATH` → `solar2d.path` in the
+manifest → platform default `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona
+Simulator`. The resolved path is remembered in the manifest on first success.
+
+## 9. `kwik doctor [path]`
+
+Checks, each printed as `ok` / `fail` / `warn` with the fix:
+
+| Check | Fail condition |
+|---|---|
+| `git` on PATH | missing → exit 2 |
+| Project valid | no `.kwik/project.json` → exit 9 (or `warn` when run outside a project) |
+| Template tree intact | `Solar2D/main.lua` missing |
+| Modules installed | `Solar2D/lua_modules/kwiksher/kwik.lua` missing |
+| Module version vs manifest | mismatch → `warn` |
+| Skins installed | a skin file missing from the Simulator skins dir → `warn` |
+| **Simulator available** | path not found or not executable → `fail` (D-C) |
+| GitHub API reachable; latest release has a usable plugin asset | unreachable → `warn`; asset absent → `fail` (B1/B2, see §14). The CLI queries releases itself for this check, independently of what the installer scripts do. |
+| Exporter `.ccx` present in `UXP/` | missing → `warn` |
+
+Exit 0 healthy, 2 if any check failed.
+
+## 10. `kwik version`
+
+Prints CLI version, embedded Lua API version, and — inside a project — the template commit
+and installed plugin tag from the manifest. `--json` supported.
+
+## 11. Project manifest
+
+`<project>/.kwik/project.json` — mandatory, and the gate for D-I:
+
+```json
+{
+  "manifestVersion": 1,
+  "cli": "0.1.0",
+  "project": "MyBook",
+  "createdAt": "2026-09-28T19:45:00Z",
+  "updatedAt": "2026-09-28T19:45:00Z",
+  "template": { "repo": "kwiksher/kwik5-project-template", "ref": "main", "commit": "1eb9878" },
+  "plugin":   { "tag": "20260513-1931" },
+  "exporter": { "file": "UXP/com.kwiksher.kwik5.exporter_PS.ccx" },
+  "solar2d":  { "path": "/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator" }
+}
+```
+
+Ignored by Solar2D. Any command other than `new` / `help` / `version` that does not find it
+exits 9 with `not a kwik project — create one with: kwik new <name>`.
+
+## 12. Platform matrix
+
+| Platform | v1 |
+|---|---|
+| macOS (arm64/amd64) | primary, tested — Simulator at `/Applications/Corona/` |
+| Windows | shells out to `update_kwik.bat`; paths/skins differ. Status: §14 Q3 |
+| Linux | not supported (no Simulator) |
+
+## 13. Error taxonomy
+
+| Exit | Meaning |
+|---|---|
+| 0 | success |
+| 1 | usage error |
+| 2 | `doctor` found a failure |
+| 3 | target exists / conflict (`--force` overrides) |
+| 4 | network / GitHub API failure |
+| 5 | upstream release has no usable plugin asset (B1/B2) |
+| 6 | `git` missing or clone failed |
+| 7 | Simulator not found |
+| 8 | module install failed (`update_kwik.*` returned non-zero) |
+| 9 | not a kwik project (no manifest) |
+| 10 | Lua script error (host-level; includes stack trace) |
+
+Every error prints: what failed, why, and the exact next command.
+
+## 14. Open questions
+
+**Q1 — commit and push the B1 fix?** The rename is applied to the working tree of the local
+`kwik5-project-template` clone (`update_kwik.sh`, `update_kwik.bat`, 11 lines, content-only).
+It is **not committed or pushed**. Until it lands on `develop`, every `kwik new` clones the
+broken script and cannot install modules — D-E means the CLI cannot work around it.
+
+Note: that clone also has ~620 unrelated `100644`→`100755` mode changes (a chmod artifact of
+how it landed on disk). I will stage only the two scripts.
+
+Two follow-ups, both optional:
+
+- **B2 guard**: fall back to the newest release that actually has a plugin asset, plus an
+  optional `KWIK_PLUGIN_TAG` pin. Without it, the next automated release (which will omit the
+  tarball, per B2) breaks every fresh `kwik new` again.
+- **Release pipeline**: teach `release.yaml` to build and upload the tarball, so it stops
+  being a manual upload. The plugin source is not in that repo, so this is more than a
+  two-line change.
+
+**Q2.** Lua packaging: embed the scripts in the binary (`go:embed`, single-file distribution,
+`--lua-dir` override for development) or ship `lua/` loose beside the binary? Default: embed.
+
+**Q3.** Windows in v1, or macOS-first? Since D-E shells out to the `.bat`, Windows is cheap —
+but the skins path, Simulator discovery and `.ccx` flow all need a second code path.
+
+**Q4.** Repo/module path and org for the Go module: `github.com/kwiksher/kwik5-CLI` (upstream
+does not exist yet) or `github.com/ymmtny/kwik5-CLI`? The current `go.mod` still says
+`github.com/ymmtny/kwik5-go`.
+
+## 15. Test plan
+
+- **Go unit:** host functions — `fs.copy_tree`/`rm_rf` on temp dirs, `exec` exit-code and
+  stdout capture, `http.download` with a fake server, `simulator_path()` with a fake
+  `/Applications` root.
+- **Lua unit:** `cli.lua` arg parsing and dispatch via a stubbed `kwik` table.
+- **Integration (network, nightly):** `kwik new test-proj --yes` in a temp dir → assert
+  manifest exists, `Solar2D/lua_modules/kwiksher/kwik.lua` exists, `.github`/`img`/
+  `UXP/kwik-exporter` are gone, then `kwik doctor` exits 0.
+- **Manual:** `kwik run` opens the Simulator on `main.lua` with `print()` visible in the
+  terminal; `env.lua` no longer shows its installer prompt because modules are present.
+- **Regression:** `new` twice → exit 3; `doctor` outside a project → exit 9; `update`
+  with the simulator missing still succeeds.
+
+## 16. Distribution
+
+Single static binary `kwik`; `go install github.com/<org>/kwik5-CLI/cmd/kwik@latest`;
+GoReleaser on tag → GitHub Releases (macOS first); Homebrew tap; `install.sh`.
+
+## 17. Non-goals (v1)
+
+- Installing the `.ccx` (download only — D-H).
+- Reimplementing module installation in Go (D-E).
+- `create_book`-style scaffolding, PSD authoring, exporter UI automation.
+- Building device binaries (Solar2D's own pipeline).
+- Adopting pre-existing/hand-made clones (D-I).
+
+## 18. Implementation status (2026-09-28)
+
+Built and verified on macOS arm64, Go 1.26.4, gopher-lua v1.1.2. Binary `kwik`, 9.4 MB.
+Locked answers: **Q2** embed the Lua in the binary (`--lua-dir` overrides it for
+development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
+
+| Area | State |
+|---|---|
+| Go host (`host/`): `exec`, `spawn`, `fs.*`, `http.download`, simulator/skins discovery, `json`, args | done |
+| Embedded Lua loading (`embed.go`, `cmd/kwik/main.go`) + `--lua-dir` | done |
+| `cli.lua` dispatch, aliases, exit-code contract | done |
+| `kwik version` (+ `--json`), `kwik help` | done |
+| `kwik doctor` (environment, project, release channel; `--offline`) | done |
+| `kwik run` (pre-flight + detached launch, `--console`) | done — not launched in testing |
+| `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
+| `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
+| B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
+| `--json` for `doctor` / `update` | not yet (only `version`, `new`) |
+| `--yes` | parsed, no prompts exist yet |
+| `kwik update --no-skins` | not implemented; needs script support (§7) |
+| Go/Lua unit tests (§15) | not started |
+| Windows / Linux paths (§12) | not exercised |
+
+### 18.1 Verification runs
+
+| Command | Result |
+|---|---|
+| `kwik new TestBook4 --template <local clone with B1 fixed>` | exit 0 — modules installed (plugin `20260518-1743`), exporter 26,416,585 B, `.kwik/project.json` written, `git status` clean, one initial commit |
+| `kwik new X` against upstream `develop` | exit 8 with the exact B1 diagnosis (expected until the fix is pushed) |
+| `kwik doctor TestBook4` | exit 0, every check `ok` |
+| `kwik new TestBook4` (again) | exit 3 (target not empty) |
+| `kwik update TestBook4 --dry-run` | exit 0 |
+| `kwik run <dir with no manifest>` | exit 9 |
+| `kwik bogus` / `kwik new` (no name) | exit 1 |
+
+### 18.2 Ordering decision made during implementation
+
+The initial commit is created **last**, after the exporter download and the manifest
+write, so `kwik new` leaves a clean `git status`. Consequence: `.kwik/project.json` and
+the `.ccx` are tracked (the ccx is 25 MiB), and `kwik update` will show
+`.kwik/project.json` as modified — which is accurate, since it records the plugin tag.
+An alternative is to add `.kwik/` to `.git/info/exclude`; not done.
+
+### 18.3 Repo layout as built
+
+```
+kwik5-CLI/
+├── go.mod, go.sum, .gitignore, SPEC.md, embed.go
+├── cmd/kwik/main.go        Go host: VM, embed, preload, exit code
+├── host/                   exec.go fs.go http.go platform.go json.go host.go
+├── lua/
+│   ├── cli.lua             dispatch + exit-code contract
+│   ├── lib/                args log shell project sim release
+│   └── commands/           new update run doctor version help
+└── kwik                    built binary (gitignored)
+```
+
+The hello-world spike (`main.go`, `hello.lua`, `hello`) was removed from the repo and
+copied to `/tmp/kwik5-spike-backup/` before deletion.
