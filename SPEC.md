@@ -150,12 +150,17 @@ kwik book [flags]                   List the project's books                    
 kwik book new <book> [flags]        Create a book, optionally with its pages      (§19)
 kwik page [<book>] [flags]          List a book's pages                           (§19)
 kwik page add [<book>] [<page>…]    Add pages, optionally with layers and classes (§19)
+kwik layer set <layer> [flags]      Update layer or class properties               (§20)
+kwik page remove <page>…            Remove pages                                   (§20)
+kwik layer remove <layer> [flags]   Remove a layer, or one of its classes          (§20)
+kwik book remove <book>             Remove a whole book                            (§20)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
 ```
 
-Aliases: `init`→`new`, `sim`/`open`→`run`, `book create`→`book new`, `page list`→`page`. `[path]` defaults to the current directory and
+Aliases: `init`→`new`, `sim`/`open`→`run`, `book create`→`book new`, `page list`→`page`,
+`delete`→`remove`. `[path]` defaults to the current directory and
 must be a `kwik` project (D-I).
 
 ## 6. `kwik new <name>`
@@ -461,6 +466,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
 | `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | **spec'd, not implemented** |
+| Modify / remove (§20): `layer set`, `page`/`layer`/`book remove` | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
@@ -778,3 +784,148 @@ project-root-relative ones without ambiguity.*
 
 **Q17.** Once the CLI can do this, do `create_book*` stay in `kwik5-project-template` for users
 on older CLIs, or are they removed?
+
+## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
+
+Status: **spec'd, not implemented.** Extends §19: §19 creates books, pages and class layers;
+this section changes them afterwards and removes them.
+
+### 20.1 What "properties" are, and which files are safe to write
+
+There are two property spaces, and they live in different kinds of file. Which file the CLI
+writes decides whether the change survives the next export, so this comes first:
+
+| Kind | Example | First line | Written by | Safe for the CLI? |
+|---|---|---|---|---|
+| Generated layer | `components/<page>/layers/bg.lua` | `-- $weight=4` | the exporter, from the PSD | **no** — every export rewrites it |
+| Layer property override | `components/<page>/layers/bg_properties.lua` | `local parent,root, M = newModule(...)` | hand-authored; read by the plugin and by the editor | **yes** — the exporter never mentions `_properties` (verified: zero occurrences in `kwik5-exporter`) |
+| Class file | `components/<page>/layers/bg_button.lua` | `local parent,root, M = newModule(...)` | hand-authored or copied; `M.class = "button"` | **yes** — a class is behaviour, not exported geometry |
+| Page scene | `<page>.lua` | `local sceneName = ...` | the exporter / editor; the editor's save path passes layer and class (`util.saveIndex(book, page, props.layer, props.class, model)`) | **unknown — assume no** |
+| Book scene list | `index.lua` | `local scenes = {` | `create_book`, the editor | merge only (§19.5) |
+
+**Layer properties are therefore written to `<layer>_properties.lua`, never to the generated
+layer.** That file is the project's own durable override: the plugin loads the generated layer as
+`M.layerMod` (`kwik/controller/Application.lua:80-84`, which strips the `_properties` suffix) and
+then `M:init` copies the override across:
+
+```lua
+for k, v in pairs(self.properties) do
+  if v ~= nil and v ~= "" then
+    layerMod[k] = v
+  end
+end
+```
+
+So a CLI edit survives the next export, and the Kwik editor already reads the same file
+(`editor/controller/selector/selectLayer.lua:89`). A real example, from
+`kwik5-sample-books/App/snowMan/components/page2/layers/Layer_1_properties.lua`, overrides
+`blendMode, height, width, kind, name, type, x, y, alpha, align, randXStart/End, randYStart/End,
+xScale, yScale, rotation, layerAsBg, isSharedAsset, infinity` (plus text properties).
+
+**That merge rule is also a trap the CLI must expose:** an override that is `nil` **or `""` is
+ignored**, so an empty string cannot be set — it means "no override". So `--unset <key>` writes
+`nil`, and `set key=""` is refused (exit 1) with that explanation.
+
+**Class properties live in `<layer>_<class>.lua`**, whose `M.properties` holds the behaviour's
+parameters. From a real sample (`snowMan/page2/layers/hat_linear.lua`) those are `type, target,
+autoPlay, delay, duration, loop, reverse, resetAtEnd, easing, …` under `M.class = "linear"`, plus
+`M.layerOptions = { referencePoint, deltaX, deltaY }`.
+
+Valid class names are the plugin's layer implementations:
+
+```
+animation base button canvas counter drag dynamictext filter image image_comic
+image_infinity map mask multiplier parallax particles physicsBody physicsCollision
+physicsForce pinch scroll shake shape spin spritesheet swipe sync text textinput
+vector video video_png web
+```
+
+### 20.2 Modify
+
+```
+kwik layer set <layer> [<book>] --pages <pages> key=value [key=value…]
+                                  [--class <name>] [--unset <key>…]
+                                  [--project <path>] [--dry-run] [--json]
+```
+
+- **without `--class`** — updates layer properties, i.e. writes `<layer>_properties.lua`,
+  creating it if the page only has the generated layer.
+- **with `--class`** — updates that class file's `M.properties`; `layerOptions.<key>` addresses
+  `M.layerOptions`.
+
+Editing rules:
+
+- **Textual and minimal.** The target table is located (`M.properties = {`), then a
+  `key = value` line inside it is replaced in place if present, or inserted; comments, ordering
+  and formatting are preserved so the diff is reviewable — the same philosophy as the scripts'
+  `sed`, done properly.
+- **Nested keys use dots**: `layerOptions.deltaX=40`, `infinity.enabled=true`.
+- **Values are typed** — `123` / `1.5` → number, `true` / `false` → boolean, `nil` → nil,
+  everything else → string; `key="quoted"` forces a string. `--json` reports the parsed type of
+  every value, so a caller can see that `alpha=1` became a number and `name=bg` a string.
+- **Refuses rather than guesses**: if the table cannot be located, exit 3 with the file and the
+  table it looked for.
+- Per key, the output says `updated`, `added`, `unchanged` or `removed`; `--dry-run` prints all
+  of it and writes nothing.
+- Book and `--pages` resolution exactly as §19.3, including `--class` requiring `--layer`
+  implicitly (here the layer is the command argument).
+
+### 20.3 Remove
+
+```
+kwik page remove <page>…                       remove pages
+kwik layer remove <layer> [<book>] --pages <pages> [--class <name>]   remove a layer, or one class
+kwik book remove <book>                        remove a whole book
+```
+
+Aliases: `delete` → `remove`.
+
+Rules:
+
+- **Report exactly what will be deleted**, per file and per scene entry, and stop there with
+  `--dry-run`.
+- **All-or-nothing across the scene and index.** If `<page>.lua` or `index.lua` cannot be
+  updated, nothing is deleted: a removed page still named in `index.lua` is worse than a refusal.
+- `page remove` deletes `<page>.lua`, `components/<page>/`, `commands/<page>/`,
+  `models/<page>/`, `assets/images/<page>/`, and the page's name from `index.lua`.
+- `layer remove` deletes `<layer>.lua`, `<layer>_properties.lua` and every `<layer>_<class>.lua`,
+  then removes the layer's entry from each page's scene. With `--class <name>` it narrows to that
+  one class file plus its name in the `class={ … }` list — and removes the `class={ … }` clause
+  entirely when the list becomes empty, so the entry returns to `{ }`.
+- `book remove` refuses when the book is the one `Solar2D/main.lua` selects, or the only book,
+  unless `--force`.
+- Exit 3 when a target does not exist, naming what does exist instead.
+
+### 20.4 The risk this section cannot wish away
+
+Everything the CLI writes here is something the exporter or the Kwik editor also writes. The
+editor's save path renders component files and calls `util.saveIndex(book, page, props.layer,
+props.class, model)`; the exporter owns the generated layer geometry. The **verified exception is
+`_properties.lua`**, which is exactly why `set` writes it.
+
+So **a CLI edit to a scene's `class={ … }` list, or to `index.lua`, may be overwritten by the
+next export or editor save.** Until that is settled (Q19), the durable half of this section is
+`kwik layer set`; the class attach/detach and the `remove` commands carry the stated risk, and
+should say so in their output rather than pretending otherwise.
+
+### 20.5 Open questions
+
+**Q19.** Confirm the provenance of `<page>.lua`: regenerated by the exporter, or only written by
+the editor? It decides whether attach/detach/`remove` may touch the scene at all, or whether those
+operations need a durable override mechanism first.
+
+**Q20.** Confirm that `set` writes `<layer>_properties.lua`, including creating it from scratch
+when a page only has the generated layer. Creating it needs per-layer-type boilerplate
+(`newModule`, `layerMod`, the `M:init` merge), which the CLI would carry as templates — the same
+kind of asset §19 already needs for its scene and class files.
+
+**Q21.** Value typing: infer number/boolean/nil/string, with `"…"` to force a string — confirm.
+
+**Q22.** `--unset` writing `nil`, and `key=""` being refused because the plugin ignores empty
+overrides — confirm.
+
+**Q23.** Removal safety: all-or-nothing when the scene or `index.lua` cannot be updated, and no
+extra `--force` for `remove` — confirm.
+
+**Q24.** Should `set` also accept `--from <file.lua>` to copy a whole property table from another
+layer or class file? Useful for propagating one tuned layer across pages; not v1 unless asked.
