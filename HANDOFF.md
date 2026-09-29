@@ -59,7 +59,7 @@ So the scene shape `lib/scaffold.render_scene` emits is the one the current plug
 
 | Spec | Scope | Questions |
 |---|---|---|
-| §19.9 | `kwik layer` / `kwik layer add` — layer kinds (image vs shape), asset resolution, generated dummy (`--dummy-size s\|m\|l`, `--dummy-color`); **shape is the default** | — |
+| §19.9 | `kwik layer` / `kwik layer add` — layer kinds (image vs shape), asset resolution, generated dummy (`--dummy-size ss\|s\|m\|l\|ll`, `--dummy-color`); **shape is the default** | — |
 | §20 | `kwik layer set`, `page`/`layer`/`book remove` — modify and delete | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 

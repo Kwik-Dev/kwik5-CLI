@@ -890,7 +890,7 @@ on the page is exit 3 unless `--force`.
 kwik layer add <layer> --book <book> --pages <pages>…
         [--shape new_rectangle|new_ellipse|new_text]     # default: new_rectangle
         [--image] [--type png|jpg]                       # image layer instead of a shape
-        [--dummy-size s|m|l|<WxH>] [--dummy-color <name|#rrggbb>] [--no-dummy]
+        [--dummy-size ss|s|m|l|ll|<WxH>] [--dummy-color <name|#rrggbb>] [--no-dummy]
         [--force] [--dry-run] [--json] [--project <path>]
 ```
 
@@ -904,7 +904,7 @@ kwik layer add <layer> --book <book> --pages <pages>…
 
    | flag | values | default |
    |---|---|---|
-   | `--dummy-size` | `s` (¼ of the design canvas), `m` (½), `l` (the whole canvas), or an explicit `<WxH>` | `m` |
+   | `--dummy-size` | `ss` (⅛ of the canvas), `s` (¼), `m` (½), `l` (¾), `ll` (the whole canvas), or an explicit `<WxH>` | `m` |
    | `--dummy-color` | `magenta`, `gray`, `white`, `black`, `red`, `green`, `blue`, `yellow`, `cyan`, `#rrggbb` | `magenta` |
    | `--type` | `png` \| `jpg` | `png` |
 
@@ -912,29 +912,36 @@ kwik layer add <layer> --book <book> --pages <pages>…
    in: **1920 × 1280** for the template's landscape default (`build.settings`
    `orientation.default = "landscapeRight"`), **1280 × 1920** for portrait. It is 4 × Solar2D's
    `config.lua` content size (`320 × 480`) — exactly what `app.getPosition`'s `x * 0.25` maps
-   onto, and what `Scripts/background.lua` hard-codes as `1920/4, 1280/4`. In landscape:
+   onto, and what `Scripts/background.lua` hard-codes as `1920/4, 1280/4`.
 
-   | preset | 1x | `@2x` | `@4x` |
-   |---|---|---|---|
-   | `s` | 480 × 320 | 960 × 640 | 1920 × 1280 |
-   | `m` | 960 × 640 | 1920 × 1280 | 3840 × 2560 |
-   | `l` | 1920 × 1280 | 3840 × 2560 | capped (long edge 4096) |
+   Each preset is a fraction of that canvas's short edge, keeping the canvas aspect ratio
+   (landscape sizes shown):
+
+   | preset | short edge | 1x (landscape) | `@2x` | `@4x` |
+   |---|---|---|---|---|
+   | `ss` | ⅛ | 240 × 160 | 480 × 320 | 960 × 640 |
+   | `s` | ¼ | 480 × 320 | 960 × 640 | 1920 × 1280 |
+   | `m` | ½ | 960 × 640 | 1920 × 1280 | 3840 × 2560 |
+   | `l` | ¾ | 1440 × 960 | 2880 × 1920 | capped (long edge 4096) |
+   | `ll` | 1 (the canvas) | 1920 × 1280 | 3840 × 2560 | capped (long edge 4096) |
 
    The chosen size is also written into the new layer's `width`/`height` (design units), so the
-   dummy is not stretched, and `--dummy-size 800x600` overrides the presets. `magenta` is the
-   default colour because a dummy that has not been replaced yet should be impossible to miss.
+   dummy is not stretched, and `--dummy-size 800x600` overrides the presets — the presets are a
+   shorthand, not a constraint. `magenta` is the default colour because a dummy that has not been
+   replaced yet should be impossible to miss.
 
    The dummy is written at the chosen size **and at 2× and 4×**, as `<layer>@2x.png` /
    `<layer>@4x.png`, matching the `imageSuffix` the project's `config.lua` declares
    (`{["@2x"]=2.0, ["@4x"]=4.0}`), so it is scale-correct. Past a 4096 px long edge the `@4x`
    file is written at the cap instead — for a flat colour that is visually identical, and it
-   keeps an `l` dummy from being a 7680 × 5120 allocation.
+   keeps an `ll` dummy from being a 7680 × 5120 allocation.
 
    `--no-dummy` refuses instead (exit 3), for a caller that would rather be told than get a
    placeholder.
 
    A shape needs no dummy: it is created at the `m` preset with a `gray` fill, and its geometry
-   is then `kwik layer set`'s job (§20).
+   is then `kwik layer set`'s job (§20). The same presets are what the shape uses, so a layer's
+   size means the same thing whichever kind it is.
 
 Generating the dummy, rather than copying a shipped file, is deliberate: the plugin's own
 `resources/template/assets/images/pageX/bg.png` is 1000 × 520, its `@2x`/`@4x` are byte-identical
