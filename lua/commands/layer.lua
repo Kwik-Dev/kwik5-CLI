@@ -129,7 +129,13 @@ end
 -- add
 -- ---------------------------------------------------------------------------
 
--- add_page(root, book, page, name, opts) -> entry, files | nil (raises)
+-- add_page(root, book, page, name, opts) -> report entry (raises on failure)
+--
+-- Three ways to get the code, in `opts`:
+--   src_path      copy an existing layer file (and its class siblings) — the
+--                 `page add --layer` semantics, for adding a real layer
+--   image         render the image-layer template, resolving or generating the asset
+--   (otherwise)   render a shape template
 local function add_page(root, book, page, name, opts)
   local src, path = read_scene(root, book, page)
   if not src then
@@ -150,86 +156,117 @@ local function add_page(root, book, page, name, opts)
     log.failure(3, path .. " already has a layer " .. name, "pass --force to replace its files")
   end
 
-  local canvas = layer.canvas(root)
-  local width, height = layer.parse_size(opts.size, canvas)
-  if not width then
-    log.failure(1, height, USAGE)
-  end
-  local x, y = math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
-
+  local layers = layers_dir(root, book, page)
   local files = {}
-  local source
+  local kind, shape
 
-  if opts.image then
-    local image = layer.find_image(root, book, page, name)
-    local ext = opts.type
-    if image then
-      ext = (image:match("%.(%w+)$") or "png"):lower()
-      if ext == "jpeg" then
-        ext = "jpg"
-      end
-    else
-      if opts.no_dummy then
-        log.failure(3, "no image for " .. name,
-          "put one at assets/images/" .. page .. "/" .. name .. "." .. ext .. ", or drop --no-dummy")
-      end
-      local color = layer.parse_color(opts.color or layer.DUMMY_DEFAULT_COLOR)
-      local written, err = layer.write_dummy(root, book, page, name, {
-        width = width,
-        height = height,
-        type = ext,
-        color = color,
-      })
-      if not written then
-        log.failure(3, err)
-      end
-      for _, f in ipairs(written) do
-        files[#files + 1] = f
-      end
-      image = "dummy"
+  if opts.src_path then
+    local content = kwik.fs.read(opts.src_path)
+    if not content then
+      log.failure(3, "cannot read " .. opts.src_path)
     end
-
-    source = layer.render(root, "new_image", {
-      weight = "",
-      blendMode = "normal",
-      name = name,
-      kind = "pixel",
-      type = ext,
-      x = x, y = y, width = width, height = height,
-      alpha = 1,
-      xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
-      shapedWith = "",
-      randXStart = "nil", randXEnd = "nil", randYStart = "nil", randYEnd = "nil",
-      attachToEdge = "",
-      layerAsBg = "false", isSharedAsset = "false",
-    })
+    files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = content }
+    for _, class in ipairs(opts.src_classes or {}) do
+      local class_content = kwik.fs.read(class.src)
+      if not class_content then
+        log.failure(3, "cannot read " .. class.src)
+      end
+      if opts.replacements and #opts.replacements > 0 then
+        class_content = scaffold.substitute(class_content, opts.replacements, page)
+      end
+      files[#files + 1] = {
+        path = layers .. "/" .. name .. "_" .. class.name .. ".lua",
+        content = class_content,
+      }
+    end
+    kind = "copied"
   else
-    local color = layer.parse_color(opts.color or layer.SHAPE_DEFAULT_COLOR)
-    local template = opts.shape
-    source = layer.render(root, template, {
-      weight = "",
-      name = name,
-      x = x, y = y, width = width, height = height,
-      xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
-      fill = color and layer.rgba_table(color) or nil,
-      text = name, font = "native.systemFont", size = 24, align = "center",
-      imageFile = "", imageFolder = "",
-    })
-  end
+    local canvas = layer.canvas(root)
+    local width, height = layer.parse_size(opts.size, canvas)
+    if not width then
+      log.failure(1, height, USAGE)
+    end
+    local x, y = math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
 
-  if not source then
-    log.failure(3, "cannot render the layer template", "is the plugin installed? run: kwik update")
-  end
+    if opts.image then
+      local ext = opts.type
+      local image = layer.find_image(root, book, page, name)
+      if image then
+        ext = (image:match("%.(%w+)$") or "png"):lower()
+        if ext == "jpeg" then
+          ext = "jpg"
+        end
+      else
+        if opts.no_dummy then
+          log.failure(3, "no image for " .. name,
+            "put one at assets/images/" .. page .. "/" .. name .. "." .. ext .. ", or drop --no-dummy")
+        end
+        local color = layer.parse_color(opts.color or layer.DUMMY_DEFAULT_COLOR)
+        local written, err = layer.write_dummy(root, book, page, name, {
+          width = width,
+          height = height,
+          type = ext,
+          color = color,
+        })
+        if not written then
+          log.failure(3, err)
+        end
+        for _, f in ipairs(written) do
+          files[#files + 1] = { path = f, existing_ok = true }
+        end
+      end
 
-  local layer_file = layers_dir(root, book, page) .. "/" .. name .. ".lua"
+      local rendered = layer.render(root, "new_image", {
+        weight = "",
+        blendMode = "normal",
+        name = name,
+        kind = "pixel",
+        type = ext,
+        x = x, y = y, width = width, height = height,
+        alpha = 1,
+        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+        shapedWith = "",
+        randXStart = "nil", randXEnd = "nil", randYStart = "nil", randYEnd = "nil",
+        attachToEdge = "",
+        layerAsBg = "false", isSharedAsset = "false",
+      })
+      if not rendered then
+        log.failure(3, "cannot render the image layer template", "is the plugin installed? run: kwik update")
+      end
+      files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = rendered }
+      kind = "image"
+    else
+      local color = layer.parse_color(opts.color or layer.SHAPE_DEFAULT_COLOR)
+      local rendered = layer.render(root, opts.shape, {
+        weight = "",
+        name = name,
+        x = x, y = y, width = width, height = height,
+        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+        fill = color and layer.rgba_table(color) or nil,
+        text = name, font = "native.systemFont", size = 24, align = "center",
+        imageFile = "", imageFolder = "",
+      })
+      if not rendered then
+        log.failure(3, "cannot render the layer template", "is the plugin installed? run: kwik update")
+      end
+      files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = rendered }
+      kind = "shape"
+      shape = opts.shape
+    end
+  end
 
   if not opts.dry_run then
-    local _, werr = kwik.fs.write(layer_file, source)
-    if werr then
-      log.failure(10, "cannot write " .. layer_file .. ": " .. tostring(werr))
+    for _, f in ipairs(files) do
+      -- dummy images are written by kwik.image.write; only source files land here
+      if f.content ~= nil then
+        local _, werr = kwik.fs.write(f.path, f.content)
+        if werr then
+          log.failure(10, "cannot write " .. f.path .. ": " .. tostring(werr))
+        end
+      end
     end
     if not existing then
-      local updated, insert_err = scene.insert(src, name, {})
+      local updated, insert_err = scene.insert(src, name, opts.classes or {})
       if not updated then
         log.failure(3, path .. ": " .. tostring(insert_err))
       end
@@ -237,14 +274,17 @@ local function add_page(root, book, page, name, opts)
     end
   end
 
-  files[#files + 1] = layer_file
+  local paths = {}
+  for _, f in ipairs(files) do
+    paths[#paths + 1] = f.path
+  end
   return {
     page = page,
     name = name,
-    kind = opts.image and "image" or "shape",
-    shape = (not opts.image) and opts.shape or nil,
-    size = { width = width, height = height },
-    files = files,
+    kind = kind,
+    shape = shape,
+    classes = opts.classes or {},
+    files = paths,
     replaced = existing ~= nil,
   }
 end
@@ -272,15 +312,65 @@ local function add_layers(ctx, root)
     color = args.value(ctx, "color") or args.value(ctx, "dummy-color"),
   }
 
-  if opts.image and args.value(ctx, "shape") then
-    log.failure(1, "--image and --shape are mutually exclusive", USAGE)
-  end
-  if not opts.image and not layer.SHAPES[opts.shape] then
-    log.failure(1, "unknown shape " .. tostring(opts.shape),
-      "use one of: new_rectangle, new_ellipse, new_text")
-  end
-  if opts.image and not ({ png = true, jpg = true, jpeg = true })[opts.type] then
-    log.failure(1, "unknown image type " .. tostring(opts.type), "use --type png or --type jpg")
+  -- `--layer <file>` copies an existing layer file and its class siblings, the
+  -- same semantics as `page add --layer` (SPEC.md §19.6); without it the layer
+  -- is generated from a template.
+  local source_spec = args.value(ctx, "layer") or args.value(ctx, "src")
+  opts.classes = scaffold.collect_pages(args.list(ctx, "class"), {})
+
+  if source_spec then
+    if opts.image or args.value(ctx, "shape") then
+      log.failure(1, "--layer cannot be combined with --image or --shape",
+        "a copied layer brings its own code")
+    end
+    -- `--layer <file>@blink,button` is the same shorthand `page add` uses
+    local spec, spec_err = scaffold.parse_layer_spec(source_spec)
+    if not spec then
+      log.failure(1, spec_err, USAGE)
+    end
+    for _, c in ipairs(spec.classes) do
+      opts.classes[#opts.classes + 1] = c
+    end
+
+    local path, label = scaffold.resolve_layer(root, spec.path)
+    if not path then
+      log.failure(3, label, "pass a path relative to the project or Solar2D/")
+    end
+    opts.src_path = path
+    opts.source_label = label
+    if #opts.classes > 0 then
+      local resolved, reason = scaffold.class_sources(path, scaffold.basename(path), opts.classes)
+      if not resolved then
+        log.failure(3, reason, "a class file must be a sibling of --layer, named <layer>_<class>.lua")
+      end
+      opts.src_classes = resolved
+    end
+    local replacements, err = scaffold.parse_assignments(args.list(ctx, "replace"))
+    if not replacements then
+      log.failure(1, err, USAGE)
+    end
+    if args.bool(ctx, "no-replace") then
+      opts.replacements = {}
+    elseif #replacements > 0 then
+      opts.replacements = replacements
+    else
+      opts.replacements = scaffold.DEFAULT_REPLACEMENTS
+    end
+  else
+    if #opts.classes > 0 then
+      log.failure(1, "--class needs a layer to copy",
+        "attach classes with page add or the editor, or pass --layer <file.lua>")
+    end
+    if opts.image and args.value(ctx, "shape") then
+      log.failure(1, "--image and --shape are mutually exclusive", USAGE)
+    end
+    if not opts.image and not layer.SHAPES[opts.shape] then
+      log.failure(1, "unknown shape " .. tostring(opts.shape),
+        "use one of: new_rectangle, new_ellipse, new_text")
+    end
+    if opts.image and not ({ png = true, jpg = true, jpeg = true })[opts.type] then
+      log.failure(1, "unknown image type " .. tostring(opts.type), "use --type png or --type jpg")
+    end
   end
 
   local report = { book = book, layer = name, dry_run = opts.dry_run, pages = {} }

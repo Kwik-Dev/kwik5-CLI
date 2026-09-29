@@ -93,13 +93,15 @@ reference scene — so the documented command cannot drift from what the test do
 
 `animation_support.lua` reproduces `kwik5-sample-books/Solar2D/App/animation`
 **once** — the first suite to run calls `prepare()`; the rest reuse the build — so
-eleven suites cost one build. It is built with the CLI:
+eleven suites cost one build. It is built with the CLI, one layer at a time:
 
 1. `kwik book new animation <pages> --no-layer --select`
-2. `kwik page add animation <page> --force` once per page, with that page's
-   layers and classes (`--layer <file>@<class>,<class>`) and `--command` for
-   `linear`
-3. the reference's assets and command modules are copied in — exporter and asset
+2. `kwik page add animation <page> --force --no-layer [--command …]` — the page
+   skeleton, carrying `linear`'s `eventPlay`
+3. `kwik layer add <layer> --book animation --pages <page> --layer <file>@<class>`
+   per layer — copying the reference's own exported layer file and its class
+   siblings (`SPEC.md` §19.6), which is the incremental path a real project takes
+4. the reference's assets and command modules are copied in — exporter and asset
    outputs, not something the CLI synthesises
 
 The **target is read from the reference itself** (`index.lua` and each
