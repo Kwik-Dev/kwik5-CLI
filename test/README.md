@@ -55,9 +55,26 @@ Reproduces `kwik5-sample-books/Solar2D/App/animation` with the CLI:
    outputs, not something the CLI synthesises
 
 The **target is read from the reference itself** (`index.lua` and each
-`<page>.lua`), not hardcoded. Per page it asserts the layers, classes, commands,
-the layer/class files, the generated scene's names, and the component skeleton;
+`<page>.lua`), not hardcoded.
+
+Per page it asserts:
+
+| assertion | what it proves |
+|---|---|
+| the scene declares exactly the reference layers, in order, with their classes | the reproduction is complete |
+| the scene declares the reference commands | `linear` needs `eventPlay` |
+| every `<layer>.lua` and `<layer>_<class>.lua` is **byte-identical** to the reference | the files are the reference's, not a lookalike |
+| `components/<page>/layers/` holds exactly those files — no extras, none missing | the file set matches the scene |
+| each class file's `name`, `class`, `properties`, `layerOptions`, `from`, `to`, `actions` parse equal to the reference's | the declarative properties survive |
+| the component skeleton exists | the editor's layout, not just the scene |
+
 plus the book skeleton, `index.lua` order, and `assets/model.lua`.
+
+Byte comparison normalises the one rewrite the CLI applies to class files
+(`emitter_gemini.lua` → `<page>.json`, SPEC.md §19.4) before comparing, and
+reports the first differing byte with a short window rather than dumping both
+files. The animation book's class files contain no such reference, so in practice
+the comparison is exact.
 
 | variable | default | meaning |
 |---|---|---|

@@ -129,6 +129,104 @@ local function layers_key(layers)
   return table.concat(parts, ";")
 end
 
+-- first byte at which two strings differ (nil when they are equal)
+local function first_diff(a, b)
+  local n = math.min(#a, #b)
+  for i = 1, n do
+    if a:sub(i, i) ~= b:sub(i, i) then
+      return i
+    end
+  end
+  if #a ~= #b then
+    return n + 1
+  end
+  return nil
+end
+
+-- assert_same reports the first differing byte and a short window around it,
+-- instead of dumping two whole layer files into the failure message.
+local function assert_same(label, expected, actual)
+  if expected == nil or actual == nil then
+    lunatest.fail(string.format(
+      "%s: expected %s, actual %s",
+      label, tostring(expected ~= nil), tostring(actual ~= nil)))
+    return
+  end
+  if expected == actual then
+    return
+  end
+  local at = first_diff(expected, actual) or 1
+  local from = math.max(1, at - 40)
+  lunatest.fail(string.format(
+    "%s differs at byte %d\n  expected: %q\n  actual:   %q",
+    label, at,
+    expected:sub(from, math.min(#expected, at + 40)),
+    actual:sub(from, math.min(#actual, at + 40))))
+end
+
+-- the CLI rewrites the scripts' hardcoded emitter reference inside class files
+-- (SPEC.md §19.4); the reference has none, so this is normally the identity.
+local function expected_class_content(reference, page)
+  return (reference:gsub("emitter_gemini%.lua", page .. ".json"))
+end
+
+-- find the `{ … }` table assigned to `key`, tolerating both class shapes:
+-- `M.properties = { … }` and `local M = { properties = { … } }`.
+local function find_block(src, key)
+  local names = { key, (key:gsub("^M%.", "")) }
+  for _, name in ipairs(names) do
+    local init = 1
+    while true do
+      local s = src:find(name, init, true)
+      if not s then
+        break
+      end
+      local rest = s + #name
+      if src:sub(rest):match("^%s*=%s*{") then
+        local open = src:find("{", rest, true)
+        local depth, i = 0, open
+        repeat
+          local c = src:sub(i, i)
+          if c == "{" then
+            depth = depth + 1
+          elseif c == "}" then
+            depth = depth - 1
+          end
+          i = i + 1
+        until depth == 0
+        return src:sub(open, i - 1)
+      end
+      init = s + 1
+    end
+  end
+  return nil
+end
+
+-- the declarative part of a class file: what the Kwik runtime reads
+local function class_facts(src)
+  local name, class = src:match('name%s*=%s*"([^"]*)"'), src:match('class%s*=%s*"([^"]*)"')
+  return {
+    name = name,
+    class = class,
+    properties = find_block(src, "properties"),
+    layerOptions = find_block(src, "layerOptions"),
+    from = find_block(src, "M.from"),
+    to = find_block(src, "M.to"),
+    actions = find_block(src, "actions"),
+  }
+end
+
+local CLASS_KEYS = { "name", "class", "properties", "layerOptions", "from", "to", "actions" }
+
+local function sorted_names(names)
+  local copy = {}
+  for _, n in ipairs(names) do
+    copy[#copy + 1] = n
+  end
+  table.sort(copy)
+  return table.concat(copy, ",")
+end
+
 -- ---------------------------------------------------------------------------
 -- target (read at load time, so the per-page tests exist before lunatest scans)
 -- ---------------------------------------------------------------------------
@@ -344,6 +442,55 @@ else
           lunatest.assert_true(
             scene:find('"' .. class .. '"', 1, true) ~= nil,
             "scene does not name class " .. class)
+        end
+      end
+    end
+
+    M["test_" .. page .. "_layer_files_are_identical_to_the_reference"] = function()
+      local ref_layers = ANIM .. "/components/" .. page .. "/layers"
+      local gen_layers = page_dir() .. "/layers"
+      for _, layer in ipairs(ref.layers[page]) do
+        local file = layer.name .. ".lua"
+        assert_same(file, read(ref_layers .. "/" .. file), read(gen_layers .. "/" .. file))
+        for _, class in ipairs(layer.classes) do
+          local class_file = layer.name .. "_" .. class .. ".lua"
+          assert_same(
+            class_file,
+            expected_class_content(read(ref_layers .. "/" .. class_file), page),
+            read(gen_layers .. "/" .. class_file))
+        end
+      end
+    end
+
+    M["test_" .. page .. "_layers_dir_holds_exactly_the_scene_files"] = function()
+      local expected = {}
+      for _, layer in ipairs(ref.layers[page]) do
+        expected[#expected + 1] = layer.name .. ".lua"
+        for _, class in ipairs(layer.classes) do
+          expected[#expected + 1] = layer.name .. "_" .. class .. ".lua"
+        end
+      end
+      local actual = kwik.fs.list(page_dir() .. "/layers") or {}
+      lunatest.assert_equal(sorted_names(expected), sorted_names(actual))
+    end
+
+    M["test_" .. page .. "_class_files_keep_their_properties"] = function()
+      local ref_layers = ANIM .. "/components/" .. page .. "/layers"
+      local gen_layers = page_dir() .. "/layers"
+      for _, layer in ipairs(ref.layers[page]) do
+        for _, class in ipairs(layer.classes) do
+          local class_file = layer.name .. "_" .. class .. ".lua"
+          local expected = class_facts(read(ref_layers .. "/" .. class_file))
+          local actual = class_facts(read(gen_layers .. "/" .. class_file))
+          for _, key in ipairs(CLASS_KEYS) do
+            lunatest.assert_equal(
+              tostring(expected[key]), tostring(actual[key]),
+              class_file .. " " .. key)
+          end
+          -- where the file declares M.class, it must be the class the scene names
+          if actual.class then
+            lunatest.assert_equal(class, actual.class, class_file .. " M.class")
+          end
         end
       end
     end
