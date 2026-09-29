@@ -1,13 +1,16 @@
 -- commands/run — launch Solar2D/main.lua in the Solar2D Simulator.
 --
--- Three modes, because different callers need different things:
+-- The default is deliberately bare: launch the Simulator on the project's
+-- main.lua and change nothing else. `--editor` reproduces the book-development
+-- workflow of kwik5-sample-books/Scripts/startSolar2D.command (SPEC.md §8.1).
+--
+-- Three output modes, because different callers need different things:
 --
 --   default    detached, the Simulator's output goes to
 --              <project>/.kwik/logs/simulator.log. Returns immediately, so a
 --              coding agent can read the log at a fixed path.
 --   --follow   attached: output is streamed to the terminal *and* teed into the
---              same log, blocking until the Simulator exits. For a human who
---              wants to watch.
+--              same log, blocking until the Simulator exits.
 --   --console  the Simulator's own GUI console window instead (then the log may
 --              stay nearly empty, since output goes to that window).
 --
@@ -16,6 +19,7 @@
 -- project fails here with an actionable message instead of a dialog.
 
 local args = require("lib.args")
+local editor = require("lib.editor")
 local log = require("lib.log")
 local project = require("lib.project")
 local shell = require("lib.shell")
@@ -27,6 +31,7 @@ function M.run(ctx)
   local root = ctx.positional[1] or "."
   local manifest = project.require_project(root)
 
+  -- Pre-flight ------------------------------------------------------------
   local main_lua = root .. "/Solar2D/main.lua"
   if not kwik.fs.is_file(main_lua) then
     log.failure(3, "not a Solar2D project: " .. main_lua .. " is missing")
@@ -52,6 +57,60 @@ function M.run(ctx)
     )
   end
 
+  -- Editor mode -----------------------------------------------------------
+  -- --scale is a shortcut for it, since it implies both a skin and a main.lua edit.
+  local scale_arg = args.value(ctx, "scale")
+  local want_editor = args.bool(ctx, "editor") or scale_arg ~= nil
+  local skin = args.value(ctx, "skin")
+
+  if want_editor then
+    scale_arg = scale_arg or "1x"
+
+    local mapped, err = editor.skin_for_scale(scale_arg)
+    if not mapped then
+      log.failure(1, tostring(err), "usage: kwik run --editor [--scale 1x|2x]")
+    end
+    if skin then
+      log.warn("--skin %s overrides the skin implied by --scale %s", skin, scale_arg)
+    else
+      skin = mapped
+    end
+
+    -- 1. machine-global relaunch-on-refresh setting
+    local refresh = args.value(ctx, "refresh", "on")
+    if refresh ~= "on" and refresh ~= "off" then
+      log.failure(1, "--refresh expects on or off, got " .. tostring(refresh))
+    end
+    local refreshed, rerr = editor.set_refresh(refresh == "on")
+    if refreshed then
+      log.ok("relaunch-on-refresh set to %s (machine-wide)", refresh)
+    else
+      log.warn("could not set relaunch-on-refresh: %s", tostring(rerr))
+    end
+
+    -- 2. patch Solar2D/main.lua, only when the scale differs
+    local number = editor.scale_number(scale_arg)
+    local changed, serr = editor.set_scale(root, number)
+    if changed == nil then
+      log.failure(3, tostring(serr), "edit Solar2D/main.lua by hand, or run without --scale")
+    elseif changed then
+      log.ok("scale set to %s in Solar2D/main.lua", scale_arg)
+    else
+      log.note("scale already %s in Solar2D/main.lua", scale_arg)
+    end
+
+    -- 3. --singleton: stop running Simulators first
+    if args.bool(ctx, "singleton") then
+      local stopped = editor.stop_simulators(simpath)
+      if stopped > 0 then
+        log.ok("stopped %d running Simulator process(es)", stopped)
+      else
+        log.note("no running Simulator to stop")
+      end
+    end
+  end
+
+  -- Command ---------------------------------------------------------------
   local use_console = args.bool(ctx, "console")
   local follow = args.bool(ctx, "follow")
 
@@ -60,13 +119,25 @@ function M.run(ctx)
     -- Send print() to stdout rather than a GUI window, so it can be captured.
     cmd = cmd .. " -no-console YES"
   end
+  if skin then
+    cmd = cmd .. " -skin " .. shell.quote(skin)
+  end
   cmd = cmd .. " " .. shell.quote(main_lua)
 
-  local log_path = project.log_path(root)
-  project.ensure_gitignored(root, project.LOG_DIR .. "/")
+  -- Log -------------------------------------------------------------------
+  local custom_log = args.value(ctx, "log-file")
+  local log_path = custom_log or project.log_path(root)
+  if not custom_log then
+    -- Only the project's own log needs ignoring; a custom path is the caller's
+    -- business.
+    project.ensure_gitignored(root, project.LOG_DIR .. "/")
+  end
 
   log.step("launching %s", simpath)
   log.note("simulator from: %s", source)
+  if skin then
+    log.note("skin: %s", skin)
+  end
 
   local code = 0
   if follow then
@@ -89,9 +160,28 @@ function M.run(ctx)
     log.note("or re-run attached: kwik run %s --follow", root)
   end
 
+  -- Editor mode: bring the Simulator forward, optionally open the log
+  if want_editor then
+    if not args.bool(ctx, "no-activate") then
+      if not editor.activate() then
+        log.note("could not activate the Simulator window (harmless)")
+      end
+    end
+    if args.bool(ctx, "open-log") then
+      local opened, oerr = editor.open_log(log_path)
+      if opened then
+        log.ok("opened %s in VS Code", log_path)
+      else
+        log.warn("could not open the log: %s", tostring(oerr))
+      end
+    end
+  end
+
+  -- Manifest --------------------------------------------------------------
   -- Remember where the Simulator was found and where its log lives. Only a
-  -- discovered path is remembered: --solar2d and KWIK_SOLAR2D_PATH are explicit
-  -- per-invocation choices and must not become the project's default.
+  -- discovered path and the default log path are remembered: --solar2d,
+  -- KWIK_SOLAR2D_PATH and --log-file are per-invocation choices and must not
+  -- become the project's defaults.
   if manifest.solar2d == nil then
     manifest.solar2d = {}
   end
@@ -100,7 +190,7 @@ function M.run(ctx)
     manifest.solar2d.path = simpath
     changed = true
   end
-  if manifest.solar2d.log ~= project.LOG_FILE then
+  if not custom_log and manifest.solar2d.log ~= project.LOG_FILE then
     manifest.solar2d.log = project.LOG_FILE
     changed = true
   end

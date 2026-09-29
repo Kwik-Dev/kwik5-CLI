@@ -346,7 +346,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 0 | success |
 | 1 | usage error |
 | 2 | `doctor` found a failure |
-| 3 | target exists / conflict (`--force` overrides) |
+| 3 | target exists / conflict (`--force` overrides), or the project is not in the state a flag requires (e.g. `--scale` with no `scale = N` in `main.lua`) |
 | 4 | network / GitHub API failure |
 | 5 | upstream release has no usable plugin asset (B1/B2) |
 | 6 | `git` missing or clone failed |
@@ -427,7 +427,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik version` (+ `--json`), `kwik help` | done |
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
-| `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | **spec'd, not implemented** |
+| `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |

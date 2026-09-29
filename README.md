@@ -40,7 +40,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 |---|---|
 | `kwik new <name>` | create a project from the template |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
-| `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output |
+| `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
@@ -56,7 +56,9 @@ All commands except `new`, `version` and `help` require a project created by `kw
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
 update  --exporter     --dry-run
-run     --solar2d <path>   --console   --follow
+run     --solar2d <path>   --console   --follow   --log-file <path>
+        --editor   --scale <1x|2x>   --skin <name>   --singleton
+        --refresh <on|off>   --open-log   --no-activate
 doctor  --solar2d <path>   --offline
 version --json
 ```
@@ -163,6 +165,46 @@ $K run MyBook && tail -f MyBook/.kwik/logs/simulator.log
 Note that `--console` sends output to the Simulator's window, so the log stays nearly empty
 in that mode. The log is rewritten on every run (not appended), and `.kwik/logs/` is added
 to the project's `.gitignore` so a run never dirties `git status`.
+
+The log file exists the moment `run` returns, but the child's first output lands a moment
+later — an agent should read it after a short pause, or poll for content rather than assume
+an empty file means failure.
+
+### Editor mode (`--editor`)
+
+Book development needs more than a bare launch, and
+`kwik5-sample-books/Scripts/startSolar2D.command` already encodes that workflow, so
+`--editor` reproduces it instead of inventing a second one:
+
+```bash
+$K run MyBook --editor --scale 2x      # KwikEditorLandscape2x, main.lua scale set to 2
+$K run MyBook --editor --singleton     # stop running Simulators first
+$K run MyBook --editor --refresh off   # disable relaunch-on-resource-change
+$K run MyBook --editor --follow        # the foreground variant, streamed + logged
+$K run MyBook --editor --open-log      # open the log in VS Code when it starts
+```
+
+| What it does | Flag |
+|---|---|
+| `defaults write …relaunchSimulatorOptionForResourceChangeNotification -int 1\|2` | `--refresh on` (default) / `--refresh off` |
+| `-scale 1x`/`2x` → skin `KwikEditorLandscape` / `KwikEditorLandscape2x` | `--scale` (default `1x`) |
+| patches the first `scale = N` in `Solar2D/main.lua` | implied by `--scale` |
+| `pgrep` + `kill` running Simulators | `--singleton` |
+| launches with `-skin <skin>` | implied |
+| `osascript` brings the Simulator forward | on by default, `--no-activate` to skip |
+| `code "$LOG"` | `--open-log` (opt-in) |
+
+Three things to know before using it:
+
+- **It edits `Solar2D/main.lua`**, a tracked file, whenever the scale differs — so
+  `git status` will show it. It is idempotent: same scale, no write.
+- **`--refresh` writes a machine-wide macOS default**, not a project setting.
+- **`--singleton` kills Simulator processes** on this machine (only ones whose command line
+  matches the Simulator binary).
+
+`--scale` implies `--editor`. `--skin` also works on its own, so a bare run can take a skin
+without the rest of the workflow. The log path stays `.kwik/logs/simulator.log` rather than
+the script's `tmp.log`; pass `--log-file tmp.log` if a tool expects that name.
 
 ## Exit codes
 

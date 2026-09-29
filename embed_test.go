@@ -351,6 +351,139 @@ func TestSimResolveSkipsStaleManifestPath(t *testing.T) {
 	}
 }
 
+// TestEditorSkinMapping pins the script's -scale to skin mapping (SPEC.md §8.1).
+func TestEditorSkinMapping(t *testing.T) {
+	cases := []struct {
+		scale string
+		skin  string
+	}{
+		{"1x", "KwikEditorLandscape"},
+		{"1", "KwikEditorLandscape"},
+		{"2x", "KwikEditorLandscape2x"},
+		{"2", "KwikEditorLandscape2x"},
+	}
+
+	for _, c := range cases {
+		t.Run(c.scale, func(t *testing.T) {
+			L := newLuaState(t)
+			err := L.DoString(`
+				local editor = require("lib.editor")
+				local skin, err = editor.skin_for_scale(` + luaString(c.scale) + `)
+				if skin == nil then return "error: " .. tostring(err) end
+				local n = editor.scale_number(` + luaString(c.scale) + `)
+				return skin .. "|" .. tostring(n)
+			`)
+			if err != nil {
+				t.Fatalf("lua error: %v", err)
+			}
+			want := c.skin + "|" + strings.TrimSuffix(c.scale, "x")
+			if got := lua.LVAsString(L.Get(-1)); got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestEditorRejectsInvalidScale(t *testing.T) {
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local skin, err = editor.skin_for_scale("3x")
+		if skin ~= nil then return "expected no skin" end
+		if type(err) ~= "string" then return "expected an error string" end
+		return "ok"
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("invalid scale: %s", got)
+	}
+}
+
+// TestEditorSetScale covers the sed replacement the script performs: the first
+// `scale = N` is patched, the surrounding formatting is preserved, and a second
+// call with the same value is a no-op.
+func TestEditorSetScale(t *testing.T) {
+	// Mirrors the template's Solar2D/main.lua, indentation included.
+	original := "local env = require(\"env\")\nenv.props = {\n    name = env.book,\n    scale      = 1,\n    editor = true,\n}\n"
+
+	dir := t.TempDir()
+	mustWriteLua(t, filepath.Join(dir, "Solar2D", "main.lua"), original)
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local root = ` + luaString(dir) + `
+
+		local before = editor.current_scale(root)
+		local first = editor.set_scale(root, 2)
+		local second = editor.set_scale(root, 2)
+		local after = editor.current_scale(root)
+		local body = kwik.fs.read(editor.main_lua(root))
+
+		return table.concat({
+			tostring(before), tostring(first), tostring(second), tostring(after),
+			tostring(body:find("scale      = 2,", 1, true) ~= nil),
+			tostring(body:find("editor = true,", 1, true) ~= nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// current 1, changed, then a no-op, now 2, formatting preserved, rest intact.
+	want := "1|true|false|2|true|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestEditorSetScalePatchesOnlyTheFirstMatch matches the script's
+// `sed '1,/scale = N/s/.../'`: only the first occurrence changes.
+func TestEditorSetScalePatchesOnlyTheFirstMatch(t *testing.T) {
+	original := "scale = 1\n...\nscale = 1\n"
+	dir := t.TempDir()
+	mustWriteLua(t, filepath.Join(dir, "Solar2D", "main.lua"), original)
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local root = ` + luaString(dir) + `
+		editor.set_scale(root, 2)
+		return kwik.fs.read(editor.main_lua(root))
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "scale = 2\n...\nscale = 1\n" {
+		t.Errorf("got %q, want only the first occurrence patched", got)
+	}
+}
+
+// TestEditorSetScaleWithoutAssignmentFails: launching at an unknown scale would
+// be worse than failing, so this is an error rather than a silent no-op.
+func TestEditorSetScaleWithoutAssignmentFails(t *testing.T) {
+	dir := t.TempDir()
+	mustWriteLua(t, filepath.Join(dir, "Solar2D", "main.lua"), "env.props = {}\n")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local changed, err = editor.set_scale(` + luaString(dir) + `, 2)
+		if changed ~= nil then return "expected nil, got " .. tostring(changed) end
+		if type(err) ~= "string" then return "expected an error string" end
+		if editor.current_scale(` + luaString(dir) + `) ~= nil then return "expected no current scale" end
+		return "ok"
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("missing assignment: %s", got)
+	}
+}
+
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
