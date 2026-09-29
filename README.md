@@ -79,7 +79,7 @@ layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|
            --size <ss|s|m|l|ll|WxH>   --dummy-size <same>   --color <name|#rrggbb>
            --dummy-color <name|#rrggbb>   --no-dummy   --force
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
-layer set  <layer> key=value…   --unset <key>…   --class <name>
+layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer remove <layer>   --class <name>   --images
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
@@ -260,6 +260,7 @@ $K layer add logo --image --book MyBook --pages page1 \
         --dummy-size l --dummy-color gray                 # no asset? a placeholder is generated
 $K layer set star --book MyBook --pages page1 width=200 alpha=0.5
 $K layer set hat --class linear --book MyBook --pages page1 duration=900 layerOptions.deltaX=40
+$K layer set hat --class linear --book MyBook --pages page1 --props-file props.json
 $K layer set star --book MyBook --pages page1 --unset alpha
 $K layer remove star --book MyBook --pages page1
 $K layer remove logo --images --book MyBook --pages page1
@@ -285,6 +286,22 @@ $K layer remove logo --images --book MyBook --pages page1
   `M.properties`, and `layerOptions.<key>` addresses `M.layerOptions`. Values are typed —
   `200` a number, `true` a boolean, `star` a string, `"3"` a forced string — and `--unset`
   writes `nil`.
+- **`--props-file <path>` (alias `--props`) reads the properties from a file** instead of the
+  argument list, for a long or reused set. Two forms: a **JSON object** with nested keys
+  flattened by dots, or `key=value` **lines** with `#` comments and blanks ignored. An
+  explicit `key=value` argument (or `--unset`) still wins over the same key from the file.
+
+  ```jsonc
+  // props.json
+  { "duration": 900, "loop": 2, "layerOptions": { "deltaX": 40 } }
+  ```
+
+  ```properties
+  # props.txt
+  duration=900
+  loop=2
+  layerOptions.deltaX=40
+  ```
 - **`layer remove` deletes the code and the scene entry**; the image is **kept** unless
   `--images` is given, because an asset may be shared or expensive to regenerate. With
   `--class` only that class goes, and the layer stays.

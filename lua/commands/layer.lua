@@ -19,7 +19,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -447,8 +447,27 @@ local function render_value(raw)
 end
 
 -- locate `key = { … }` and return open/close offsets of the table.
+--
+-- Two shapes are produced by the plugin's class templates: the animation one
+-- writes `M.properties = { … }`, the filter one nests it in the module table
+-- (`local M = { properties = { … } }`). Try the qualified name first, then the
+-- bare one, so `layer set --class filter` edits the nested table rather than
+-- refusing.
 local function locate_table(src, key)
-  local _, after = src:find(key:gsub("%W", "%%%1") .. "%s*=%s*{")
+  local names = { key }
+  local bare = key:match("^M%.(.+)$")
+  if bare then
+    names[#names + 1] = bare
+  end
+
+  local after
+  for _, name in ipairs(names) do
+    local _, open = src:find(name:gsub("%W", "%%%1") .. "%s*=%s*{")
+    if open then
+      after = open
+      break
+    end
+  end
   if not after then
     return nil
   end
@@ -466,6 +485,47 @@ local function locate_table(src, key)
     i = i + 1
   until depth == 0
   return after, i - 1
+end
+
+-- mask_comments(src) -> src', each comment byte replaced by a space and
+-- newlines kept, so byte offsets are unchanged. gopher-lua's pattern engine
+-- cannot express "comments between the previous entry and the key" as a
+-- quantified group, so the key is searched for in the masked text instead.
+local function mask_comments(src)
+  local out, i, n = {}, 1, #src
+  while i <= n do
+    local c = src:sub(i, i)
+    if c == '"' or c == "'" then
+      local j = i + 1
+      while j <= n do
+        local d = src:sub(j, j)
+        if d == "\\" then
+          j = j + 2
+        elseif d == c then
+          j = j + 1
+          break
+        else
+          j = j + 1
+        end
+      end
+      out[#out + 1] = src:sub(i, j - 1)
+      i = j
+    elseif c == "-" and src:sub(i + 1, i + 1) == "-" then
+      local nl = src:find("\n", i, true)
+      if nl then
+        out[#out + 1] = string.rep(" ", nl - i)
+        out[#out + 1] = "\n"
+        i = nl + 1
+      else
+        out[#out + 1] = string.rep(" ", n - i + 1)
+        i = n + 1
+      end
+    else
+      out[#out + 1] = c
+      i = i + 1
+    end
+  end
+  return table.concat(out)
 end
 
 -- set_key(src, table_key, key, value_source) -> src | nil, reason
@@ -486,10 +546,16 @@ local function set_key(src, table_key, key, value_source)
   -- A synthetic leading comma lets one pattern handle the first entry
   -- (`M.properties = { width = 200 }`) and the ones after it. gopher-lua does
   -- not match `(^[%s]*key…)(…)` — an anchored capture plus a second capture —
-  -- so the anchor is avoided rather than used.
-  local replaced, count = ("," .. body):gsub(
-    "([,][%s]*" .. kpat .. "%s*=%s*)([^,}]+)", "%1" .. value)
-  if count > 0 then
+  -- so the anchor is avoided rather than used. Comment lines between the
+  -- previous entry and the key (the plugin's defaults are full of them) are
+  -- masked out, so a key after `-- 'Linear'` is replaced and not duplicated.
+  local padded = "," .. body
+  local masked = "," .. mask_comments(body)
+  local s, e, mpre = masked:find("([,][%s]*" .. kpat .. "%s*=%s*)([^,}]+)")
+  if s then
+    -- take the prefix from the original, so a masked comment keeps its text
+    local pre = padded:sub(s, s + #mpre - 1)
+    local replaced = padded:sub(1, s - 1) .. pre .. value .. padded:sub(e + 1)
     return src:sub(1, open) .. replaced:sub(2) .. src:sub(close)
   end
 
@@ -505,6 +571,80 @@ local function set_key(src, table_key, key, value_source)
     .. tail .. src:sub(close)
 end
 
+-- render_json_value(value) -> lua source, type. A JSON value is already typed,
+-- so it needs no `render_value` guessing.
+local function render_json_value(value)
+  local t = type(value)
+  if t == "number" then
+    return tostring(value), "number"
+  end
+  if t == "boolean" then
+    return value and "true" or "false", "boolean"
+  end
+  if t == "string" then
+    local escaped = value:gsub("\\", "\\\\"):gsub('"', '\\"')
+    return '"' .. escaped .. '"', "string"
+  end
+  return "nil", "nil"
+end
+
+-- flatten_props(value, prefix, out) walks a decoded JSON object, turning nested
+-- keys into the dotted form `set` understands (`layerOptions = { deltaX = 40 }`
+-- becomes `layerOptions.deltaX`).
+local function flatten_props(value, prefix, out)
+  if type(value) ~= "table" then
+    local source, kind = render_json_value(value)
+    out[#out + 1] = { key = prefix, source = source, kind = kind, action = "set" }
+    return
+  end
+  for k, v in pairs(value) do
+    local key = prefix and (prefix .. "." .. tostring(k)) or tostring(k)
+    flatten_props(v, key, out)
+  end
+end
+
+-- read_props_file(path) -> { pairs } | raises exit 3
+--
+-- Two forms, chosen by the first non-blank character:
+--   * `{ … }`          a JSON object, nested keys flattened with dots
+--   * anything else    `key=value` lines, `#` comments and blanks ignored
+local function read_props_file(path)
+  local content, err = kwik.fs.read(path)
+  if content == nil then
+    log.failure(3, "cannot read props file " .. path .. ": " .. tostring(err))
+  end
+
+  local pairs_list = {}
+  if content:match("^%s*{") then
+    local obj, derr = kwik.json_decode(content)
+    if type(obj) ~= "table" then
+      log.failure(3, path .. " is not a JSON object: " .. tostring(derr),
+        'expected a JSON object like {"duration": 500}')
+    end
+    flatten_props(obj, nil, pairs_list)
+    return pairs_list
+  end
+
+  for line in (content .. "\n"):gmatch("([^\n]*)\n") do
+    local text = line:gsub("^%s+", ""):gsub("%s+$", "")
+    if text ~= "" and text:sub(1, 1) ~= "#" then
+      local k, v = text:match("^([^=]+)=(.*)$")
+      if not k then
+        log.failure(3, path .. ": not a key=value line: " .. text,
+          "use `key=value` lines or a JSON object")
+      end
+      local source, kind = render_value(v)
+      pairs_list[#pairs_list + 1] = {
+        key = k:gsub("%s+$", ""),
+        source = source,
+        kind = kind,
+        action = "set",
+      }
+    end
+  end
+  return pairs_list
+end
+
 local function set_layers(ctx, root)
   local name = ctx.positional[2]
   if name == nil or name == "" then
@@ -512,6 +652,15 @@ local function set_layers(ctx, root)
   end
 
   local pairs_list = {}
+
+  -- `--props-file` (alias `--props`) first, so explicit positionals win
+  local props_path = args.value(ctx, "props-file") or args.value(ctx, "props")
+  if props_path then
+    for _, p in ipairs(read_props_file(props_path)) do
+      pairs_list[#pairs_list + 1] = p
+    end
+  end
+
   for i = 3, #ctx.positional do
     local k, v = ctx.positional[i]:match("^([^=]+)=(.*)$")
     if not k then
@@ -523,8 +672,25 @@ local function set_layers(ctx, root)
   for _, k in ipairs(args.list(ctx, "unset")) do
     pairs_list[#pairs_list + 1] = { key = k, source = "nil", kind = "nil", action = "unset" }
   end
+
+  -- last one wins: a positional (or --unset) beats the same key in --props-file,
+  -- and the created-from-scratch file gets one line per key
+  local by_key, order = {}, {}
+  for _, p in ipairs(pairs_list) do
+    if by_key[p.key] == nil then
+      order[#order + 1] = p.key
+    end
+    by_key[p.key] = p
+  end
+  local deduped = {}
+  for _, k in ipairs(order) do
+    deduped[#deduped + 1] = by_key[k]
+  end
+  pairs_list = deduped
+
   if #pairs_list == 0 then
-    log.failure(1, "nothing to set", "pass key=value pairs, or --unset <key>")
+    log.failure(1, "nothing to set",
+      "pass key=value pairs, a --props-file, or --unset <key>")
   end
 
   local class = args.value(ctx, "class")
