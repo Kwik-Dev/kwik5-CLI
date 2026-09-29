@@ -50,6 +50,7 @@
 -- `kwik test` puts this directory on `package.path`, so `require` finds it.
 
 local cli = require("cli")
+local layer = require("lib.layer")
 
 local HOME = kwik.env("HOME") or ""
 local M = {}
@@ -61,6 +62,18 @@ if env_ref == "" then
 end
 M.REF = env_ref or (HOME .. "/GitHub/kwik5-sample-books")
 M.ANIM = M.REF .. "/Solar2D/App/animation"
+
+-- KWIK_TEST_PROJECT names a real project to build into and keep, instead of
+-- the throwaway directory under TMPDIR. Use it to reproduce every book into one
+-- project you can open in the Simulator.
+local env_project = kwik.env("KWIK_TEST_PROJECT")
+if env_project == "" then
+  env_project = nil
+end
+if env_project and env_project:sub(1, 1) ~= "/" then
+  env_project = (kwik.env("PWD") or ".") .. "/" .. env_project
+end
+M.PROJECT = env_project
 
 -- ---------------------------------------------------------------------------
 -- reference parsing
@@ -623,8 +636,106 @@ function M.layer_specs(page)
       name = l.name,
       classes = l.classes,
       shape = shape,
+      size = M.reference_size(src),
       src = dir .. "/" .. l.name .. ".lua",
     }
+  end
+  return out
+end
+
+-- reference_size(src) -> the preset nearest the reference layer's own width and
+-- height. The reference mixes plain numbers and arithmetic (`1920/4`), and the
+-- presets are fractions of the landscape canvas, so a page is reproduced at the
+-- closest of ss/s/m/l/ll rather than at a single default.
+function M.reference_size(src)
+  local function number(text)
+    local e = (text or ""):gsub("%-%-.*$", ""):gsub(",", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    local a, op, b = e:match("^([%d%.]+)%s*([%+%-%*/])%s*([%d%.]+)$")
+    if a then
+      a, b = tonumber(a), tonumber(b)
+      if op == "+" then return a + b end
+      if op == "-" then return a - b end
+      if op == "*" then return a * b end
+      if op == "/" then return a / b end
+    end
+    return tonumber(e)
+  end
+
+  local function value(field)
+    return number(src:match(field .. "%s*=%s*([^\n]+)"))
+  end
+
+  local w, h = value("width"), value("height")
+  if not w or not h then
+    return nil
+  end
+  local canvas = layer.CANVAS.landscape
+  local best, name
+  for preset in pairs(layer.SIZES) do
+    local pw, ph = layer.preset_size(preset, canvas)
+    local distance = math.abs(w - pw) + math.abs(h - ph)
+    if not best or distance < best then
+      best, name = distance, preset
+    end
+  end
+  return name
+end
+
+function M.reference_color(src)
+  local body = src:match("color%s*=%s*{([^}]*)}")
+  local r, g, b = (body or ""):match("([%d%.]+)%s*,%s*([%d%.]+)%s*,%s*([%d%.]+)")
+  if not r then
+    return nil
+  end
+  local function hex(v)
+    return string.format("%02x", math.floor(tonumber(v) * 255 + 0.5))
+  end
+  return "#" .. hex(r) .. hex(g) .. hex(b)
+end
+
+-- reference_xy(src) -> x, y | nil
+function M.reference_xy(src)
+  local function number(text)
+    local e = (text or ""):gsub("%-%-.*$", ""):gsub(",", " "):gsub("^%s+", ""):gsub("%s+$", "")
+    local a, op, b = e:match("^([%d%.]+)%s*([%+%-%*/])%s*([%d%.]+)$")
+    if a then
+      a, b = tonumber(a), tonumber(b)
+      if op == "+" then return a + b end
+      if op == "-" then return a - b end
+      if op == "*" then return a * b end
+      if op == "/" then return a / b end
+    end
+    return tonumber(e)
+  end
+  return number(src:match("x%s*=%s*([^\n]+)")), number(src:match("y%s*=%s*([^\n]+)"))
+end
+
+-- geometry_from_command(text) -> { [layer] = { size, x, y, color } }
+function M.geometry_from_command(text)
+  local out = {}
+  for line in (text or ""):gmatch("[^\n]+") do
+    local name = line:match("layer add%s+([%w_]+)")
+    if name then
+      out[name] = {
+        size = line:match("%-%-size%s+([%w_]+)"),
+        x = tonumber(line:match("%-%-x%s+([%-%d%.]+)")),
+        y = tonumber(line:match("%-%-y%s+([%-%d%.]+)")),
+        color = line:match("%-%-color%s+([#%w]+)"),
+      }
+    end
+  end
+  return out
+end
+
+-- size_from_command(text) -> { [layer] = preset } from the raw block's --size
+function M.size_from_command(text)
+  local out = {}
+  for line in (text or ""):gmatch("[^\n]+") do
+    local name = line:match("layer add%s+([%w_]+)")
+    local size = name and line:match("%-%-size%s+([%w_]+)")
+    if name and size then
+      out[name] = size
+    end
   end
   return out
 end
@@ -650,6 +761,92 @@ function M.layers_from_command(text)
   end
   return out
 end
+
+-- ---------------------------------------------------------------------------
+-- the runtime contract of a class file
+-- ---------------------------------------------------------------------------
+
+-- A permissive stand-in for what the plugin's globals return: any index or call
+-- yields another one, so a class body can be evaluated without the runtime.
+local function permissive()
+  local t = {}
+  setmetatable(t, {
+    __index = function(_, k)
+      local v = permissive()
+      rawset(t, k, v)
+      return v
+    end,
+    __call = function()
+      return permissive()
+    end,
+  })
+  return t
+end
+
+-- class_contract(path) -> { wrapper, class, layer, kind, entry, from_to } | nil, reason
+--
+-- A generated class is deliberately not the exporter's bytes (it uses the
+-- plugin's default effect, not the PSD's), so the two are compared on what the
+-- runtime needs rather than on text: the mixin the module hands itself to
+-- (`components.kwik.layer_<x>`) and, for an effect class, a populated
+-- `filterTable` entry. `loadfile` alone is not enough — a class that compiles but
+-- indexes a nil `filterTable` entry only fails once the Simulator loads the page.
+local function class_contract(path)
+  local src = read(path)
+  if not src then
+    return nil, path .. " does not exist"
+  end
+  -- the mixin is the last thing the chunk does; look only at the tail so a
+  -- mention in a comment cannot be mistaken for it (and avoid escaped-paren
+  -- patterns, which gopher-lua's 5.1 pattern engine rejects)
+  local tail = src:sub(-400)
+  local s, e = tail:find("components%.kwik%.[%w_]+")
+  local wrapper = s and tail:sub(s, e) or nil
+  local chunk = loadfile(path)
+  if not chunk then
+    return nil, path .. " does not compile"
+  end
+  local env = setmetatable({
+    newModule = function() return permissive(), permissive(), {} end,
+    require = function()
+      return { set = function(m) return m end, new = function(m) return m end }
+    end,
+  }, {
+    __index = function()
+      return nil
+    end,
+  })
+  setfenv(chunk, env)
+  local ok, mod = pcall(chunk)
+  if not ok then
+    return nil, path .. " does not run: " .. tostring(mod)
+  end
+  if type(mod) ~= "table" then
+    return nil, path .. " did not return a module"
+  end
+  local kind, effect
+  for _, k in ipairs({ "filter", "composite", "generator" }) do
+    if type(mod[k]) == "table" and mod[k].effect then
+      kind, effect = k, mod[k].effect
+    end
+  end
+  return {
+    wrapper = wrapper,
+    class = mod.class,
+    layer = mod.layer,
+    kind = kind,
+    entry = kind ~= nil and mod.filterTable ~= nil
+      and mod.filterTable[kind .. "." .. effect] ~= nil,
+    from_to = mod.from ~= nil and mod.to ~= nil,
+  }
+end
+
+local function runtime_component(root, class)
+  return root .. "/Solar2D/lua_modules/kwiksher/kwik/components/kwik/layer_" .. class .. ".lua"
+end
+
+-- exposed so a spec can point the checker at a broken file directly
+M.class_contract = class_contract
 
 local function load_reference()
   if not kwik.fs.is_dir(M.ANIM) then
@@ -677,26 +874,47 @@ end
 -- ---------------------------------------------------------------------------
 
 local function make_project(root)
-  kwik.fs.write(root .. "/.kwik/project.json",
-    '{"manifestVersion":1,"project":"sample-books"}\n')
-  kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
-    'local env = require("env")',
-    '--env.book = "commented-out"',
-    'env.book   = ""',
-    'env.page = ""',
-    '',
-    'if env.setPlugin(env.mode) then',
-    '  require("kwiksher.kwik").bootstrap({ name = env.book, gotoPage = env.page })',
-    'end',
-    '',
-  }, "\n"))
+  -- An existing project (KWIK_TEST_PROJECT) keeps its manifest, main.lua and
+  -- installed templates; only the throwaway directory is scaffolded.
+  if not kwik.fs.is_file(root .. "/.kwik/project.json") then
+    kwik.fs.write(root .. "/.kwik/project.json",
+      '{"manifestVersion":1,"project":"sample-books"}\n')
+  end
+  if not kwik.fs.is_file(root .. "/Solar2D/main.lua") then
+    kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
+      'local env = require("env")',
+      '--env.book = "commented-out"',
+      'env.book   = ""',
+      'env.page = ""',
+      '',
+      'if env.setPlugin(env.mode) then',
+      '  require("kwiksher.kwik").bootstrap({ name = env.book, gotoPage = env.page })',
+      'end',
+      '',
+    }, "\n"))
+  end
 
   -- the plugin's own templates: `shape/` for the layer body, `<group>/` for a
   -- generated class. Copied from the reference so `layer add` renders the real
   -- thing rather than a fixture.
-  kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX",
-    root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX")
+  local tpl = root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX"
+  if not kwik.fs.is_dir(tpl) then
+    kwik.fs.copy_tree(
+      M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX", tpl)
+  end
+
+  -- the plugin's runtime components (`components.kwik.layer_<x>`). A generated
+  -- class hands itself to one of these, the same way a real project has them, and
+  -- `lib.classes` only appends the mixin when the component is there.
+  local runtime = root .. "/Solar2D/lua_modules/kwiksher/kwik/components/kwik"
+  if not kwik.fs.is_dir(runtime) then
+    local src = M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/components/kwik"
+    for _, f in ipairs(kwik.fs.list(src) or {}) do
+      if f:match("^layer_[%w_]+%.lua$") then
+        kwik.fs.copy_tree(src .. "/" .. f, runtime .. "/" .. f)
+      end
+    end
+  end
 end
 
 -- make_reference_project(root) writes a kwik manifest next to the reference's
@@ -787,14 +1005,20 @@ function M.prepare()
   M.ref = ref
 
   local tmp = kwik.env("TMPDIR") or "/tmp"
-  state.root = tmp .. "/kwik-lunatest-animation"
   state.ref_root = tmp .. "/kwik-lunatest-animation-ref"
-  kwik.fs.rm_rf(state.root)
+  if M.PROJECT then
+    state.root = M.PROJECT
+  else
+    state.root = tmp .. "/kwik-lunatest-animation"
+    kwik.fs.rm_rf(state.root)
+  end
   kwik.fs.rm_rf(state.ref_root)
 
   local ok, build_err = pcall(build)
   if not ok then
-    kwik.fs.rm_rf(state.root)
+    if not M.PROJECT then
+      kwik.fs.rm_rf(state.root)
+    end
     kwik.fs.rm_rf(state.ref_root)
     state.root, state.ref_root = nil, nil
     error("could not reproduce the animation book: " .. tostring(build_err), 0)
@@ -806,7 +1030,7 @@ end
 
 function M.cleanup()
   if kwik.env("KWIK_E2E_KEEP") ~= "1" then
-    if state.root then
+    if state.root and not M.PROJECT then
       kwik.fs.rm_rf(state.root)
     end
     if state.ref_root then
@@ -936,7 +1160,7 @@ function M.page_tests(suite, page, commands, modifications, props)
 
   -- From scratch, so the file is the CLI's rendering of the plugin's template
   -- for that kind — not a copy of the exporter's geometry (that is the opt-in
-  -- import path, exercised in import_spec.lua).
+  -- import path, covered in test/internal/layer/add_shape_spec.lua).
   suite.test_layer_files_are_generated_from_the_template = function()
     guard()
     for _, spec in ipairs(M.layer_specs(page)) do
@@ -980,6 +1204,101 @@ function M.page_tests(suite, page, commands, modifications, props)
         end
         lunatest.assert_true(loadfile(file) ~= nil,
           spec.name .. "_" .. c .. ".lua does not compile")
+      end
+    end
+  end
+
+  suite.test_layer_sizes_are_the_reference_nearest_preset = function()
+    guard()
+    local sizes = M.size_from_command(M.page_command(page))
+    for _, spec in ipairs(M.layer_specs(page)) do
+      if spec.size then
+        lunatest.assert_equal(spec.size, sizes[spec.name],
+          spec.name .. " should be --size " .. spec.size
+            .. " (the preset nearest the reference's own width/height)")
+      end
+    end
+  end
+
+  suite.test_layer_geometry_is_reference_placed_and_visible = function()
+    guard()
+    local facts = M.geometry_from_command(M.page_command(page))
+
+    -- The reference gives rect_0 and ellipse_0 the same grey, so they vanish into
+    -- each other and into a grey bg. Each of the three standard layers must carry
+    -- an explicit fill, and no two may share one.
+    local seen = {}
+    for _, name in ipairs({ "bg", "rect_0", "ellipse_0" }) do
+      local got = facts[name]
+      if got then
+        lunatest.assert_true(got.color ~= nil, name .. " should carry an explicit --color")
+        if got.color then
+          lunatest.assert_true(seen[got.color] == nil,
+            name .. " and " .. tostring(seen[got.color]) .. " share the colour " .. got.color)
+          seen[got.color] = name
+        end
+      end
+    end
+
+    for _, spec in ipairs(M.layer_specs(page)) do
+      local src = read(spec.src) or ""
+      local got = facts[spec.name] or {}
+      local rx, ry = M.reference_xy(src)
+      if rx and ry then
+        if spec.name == "bg" then
+          -- the reference bg centres itself with getCenter; a shape goes through
+          -- getPosition, so the canvas centre is what centres it
+          lunatest.assert_equal(960, got.x, "bg should be --x 960 (the canvas centre)")
+          lunatest.assert_equal(640, got.y, "bg should be --y 640 (the canvas centre)")
+        else
+          lunatest.assert_equal(rx, got.x, spec.name .. " should be --x " .. rx)
+          lunatest.assert_equal(ry, got.y, spec.name .. " should be --y " .. ry)
+        end
+      end
+    end
+  end
+
+  -- The strongest class check: a generated class must give the Simulator what
+  -- the runtime asks for, not merely compile. The reference's own class file
+  -- supplies the mixin name where it declares one; where it does not (the
+  -- reference is inconsistent), the plugin's component must still be wired.
+  suite.test_class_files_match_the_runtime_contract = function()
+    guard()
+    for _, spec in ipairs(M.layer_specs(page)) do
+      for _, c in ipairs(spec.classes) do
+        local gen_path = M.page_dir(page) .. "/layers/" .. spec.name .. "_" .. c .. ".lua"
+        local gen, gen_err = class_contract(gen_path)
+        lunatest.assert_true(gen ~= nil, gen_err or gen_path)
+
+        local ref_path = M.ANIM .. "/components/" .. page .. "/layers/"
+          .. spec.name .. "_" .. c .. ".lua"
+        if kwik.fs.is_file(ref_path) then
+          local ref, ref_err = class_contract(ref_path)
+          lunatest.assert_true(ref ~= nil, ref_err or ref_path)
+          if gen and ref and ref.wrapper then
+            lunatest.assert_equal(ref.wrapper, gen.wrapper,
+              spec.name .. "_" .. c .. ".lua returns through "
+                .. tostring(gen.wrapper) .. ", the reference returns through "
+                .. tostring(ref.wrapper))
+          end
+          if gen and ref and ref.class and gen.class then
+            lunatest.assert_equal(ref.class, gen.class,
+              spec.name .. "_" .. c .. ".lua declares the wrong class")
+          end
+        end
+
+        if gen then
+          if kwik.fs.is_file(runtime_component(M.REF, c)) then
+            lunatest.assert_true(gen.wrapper ~= nil,
+              spec.name .. "_" .. c .. ".lua does not wire components.kwik.layer_" .. c)
+          end
+          if gen.kind then
+            lunatest.assert_true(gen.entry,
+              spec.name .. "_" .. c .. ".lua has no filterTable entry for its effect")
+            lunatest.assert_true(gen.from_to,
+              spec.name .. "_" .. c .. ".lua has no to/from")
+          end
+        end
       end
     end
   end
@@ -1166,6 +1485,46 @@ function M.flags_tests(suite)
     local main = read(state.root .. "/Solar2D/main.lua") or ""
     lunatest.assert_match("env%.book%s*=%s*\"animation\"", main)
     lunatest.assert_match("--env%.book = \"commented%-out\"", main)
+  end
+end
+
+-- consistency_tests(suite) is the end-of-run invariant: once every spec has had
+-- its turn at the shared project, the whole book must still match the reference.
+--
+-- The per-page assertions in page_tests() run inside that page's own suite, so a
+-- spec that runs later can mutate a page whose checks have already passed and stay
+-- green — a spec that adds a scratch layer, say — and nothing looked at that page
+-- again. `zz_consistency_spec.lua` (which loads last) is the only caller; it
+-- re-reads every page with the CLI's own reader and re-checks the file set, so
+-- that class of drift fails instead of hiding.
+function M.consistency_tests(suite)
+  if reference_missing() then
+    only_skip(suite)
+    return
+  end
+  suite.suite_setup = M.prepare
+
+  suite.test_every_page_still_matches_the_reference = function()
+    M.need_reference()
+    for _, page in ipairs(M.ref.pages) do
+      local expected, expected_err = layer_list(state.ref_root, page)
+      local actual, actual_err = layer_list(state.root, page)
+      lunatest.assert_true(expected ~= nil, expected_err or ("no layer list for " .. page))
+      lunatest.assert_true(actual ~= nil, actual_err or ("no layer list for " .. page))
+      lunatest.assert_equal(expected, actual,
+        page .. " no longer matches the reference (a later spec changed it?)")
+
+      local expected_files = {}
+      for _, layer in ipairs(M.layers(page)) do
+        expected_files[#expected_files + 1] = layer.name .. ".lua"
+        for _, c in ipairs(layer.classes) do
+          expected_files[#expected_files + 1] = layer.name .. "_" .. c .. ".lua"
+        end
+      end
+      local actual_files = kwik.fs.list(M.page_dir(page) .. "/layers") or {}
+      lunatest.assert_equal(sorted_names(expected_files), sorted_names(actual_files),
+        page .. " has extra or missing layer files")
+    end
   end
 end
 

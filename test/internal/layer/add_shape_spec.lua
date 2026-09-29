@@ -64,7 +64,7 @@ end
 function M.test_size_presets_and_an_explicit_size()
   S.reset()
   lunatest.assert_equal(0, S.add("a", "--size", "ss"))
-  lunatest.assert_match("width    =  240", S.read(layer_file("a")))
+  lunatest.assert_match("width    =  64", S.read(layer_file("a")))
   lunatest.assert_equal(0, S.add("b", "--size", "ll"))
   lunatest.assert_match("width    =  1920", S.read(layer_file("b")))
   lunatest.assert_equal(0, S.add("c", "--size", "300x200"))

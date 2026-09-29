@@ -17,9 +17,9 @@ M.props = {
 
 local t1 = [[
 kwik page add interaction shake --force --no-layer --project $PROJECT
-kwik layer add bg --book interaction --pages shake --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book interaction --pages shake --project $PROJECT --shape new_rectangle --class tremble
-kwik layer add ellipse_0 --book interaction --pages shake --project $PROJECT --shape new_ellipse --class shake
+kwik layer add bg --book interaction --pages shake --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book interaction --pages shake --project $PROJECT --shape new_rectangle --class tremble --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book interaction --pages shake --project $PROJECT --shape new_ellipse --class shake --size ss --x 800 --y 272 --color blue
 kwik command add shakeAction --book interaction --pages shake --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/shake/shakeAction.lua
 ]]
 

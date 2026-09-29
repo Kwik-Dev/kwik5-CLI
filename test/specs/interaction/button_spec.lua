@@ -13,13 +13,13 @@ M.props = {
 
 local t1 = [[
 kwik page add interaction button --force --no-layer --project $PROJECT
-kwik layer add kwkcover --book interaction --pages button --project $PROJECT --shape new_rectangle
-kwik layer add kwkwitch --book interaction --pages button --project $PROJECT --shape new_rectangle --class button
-kwik layer add kwkmask --book interaction --pages button --project $PROJECT --shape new_rectangle
-kwik layer add readMe --book interaction --pages button --project $PROJECT --shape new_rectangle --class button
-kwik layer add Candice --book interaction --pages button --project $PROJECT --shape new_rectangle
-kwik layer add langTxt --book interaction --pages button --project $PROJECT --shape new_rectangle
-kwik layer add over --book interaction --pages button --project $PROJECT --shape new_rectangle
+kwik layer add kwkcover --book interaction --pages button --project $PROJECT --shape new_rectangle --size ll
+kwik layer add kwkwitch --book interaction --pages button --project $PROJECT --shape new_rectangle --class button --size ss
+kwik layer add kwkmask --book interaction --pages button --project $PROJECT --shape new_rectangle --size ss
+kwik layer add readMe --book interaction --pages button --project $PROJECT --shape new_rectangle --class button --size ss
+kwik layer add Candice --book interaction --pages button --project $PROJECT --shape new_rectangle --size m
+kwik layer add langTxt --book interaction --pages button --project $PROJECT --shape new_rectangle --size ss
+kwik layer add over --book interaction --pages button --project $PROJECT --shape new_rectangle --size ss
 kwik command add actEn --book interaction --pages button --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/button/actEn.lua
 kwik command add actJp --book interaction --pages button --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/button/actJp.lua
 kwik command add actWitch --book interaction --pages button --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/button/actWitch.lua

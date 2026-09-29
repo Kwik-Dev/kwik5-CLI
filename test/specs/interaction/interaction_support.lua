@@ -49,6 +49,17 @@ end
 M.REF = env_ref or (HOME .. "/GitHub/kwik5-sample-books")
 M.INT = M.REF .. "/Solar2D/App/interaction"
 
+-- KWIK_TEST_PROJECT names a real project to build into and keep, instead of
+-- the throwaway directory under TMPDIR.
+local env_project = kwik.env("KWIK_TEST_PROJECT")
+if env_project == "" then
+  env_project = nil
+end
+if env_project and env_project:sub(1, 1) ~= "/" then
+  env_project = (kwik.env("PWD") or ".") .. "/" .. env_project
+end
+M.PROJECT = env_project
+
 M.BOOK = "interaction"
 M.reason = nil
 M.ready = false
@@ -382,28 +393,43 @@ end
 -- the page spec's `kwik command add --force … --from …` is idempotent on it, so
 -- the scene stays byte-identical.
 local function make_project(root)
-  kwik.fs.write(root .. "/.kwik/project.json",
-    '{"manifestVersion":1,"project":"interaction"}\n')
-  kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
-    'local env = require("env")',
-    '--env.book = "commented-out"',
-    'env.book   = ""',
-    'env.page = ""',
-    '',
-  }, "\n"))
+  if not kwik.fs.is_file(root .. "/.kwik/project.json") then
+    kwik.fs.write(root .. "/.kwik/project.json",
+      '{"manifestVersion":1,"project":"interaction"}\n')
+  end
+  if not kwik.fs.is_file(root .. "/Solar2D/main.lua") then
+    kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
+      'local env = require("env")',
+      '--env.book = "commented-out"',
+      'env.book   = ""',
+      'env.page = ""',
+      '',
+    }, "\n"))
+  end
 
   -- the plugin's component templates (shape/ for a layer, <group>/ for a class)
   -- and command template, plus the verb catalog: `layer add`, `command set` and
-  -- the render path all need them
+  -- the render path all need them. An existing project already has them.
+  local dirs = {
+    { M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX",
+      root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX" },
+    { M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX",
+      root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX" },
+    { M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action",
+      root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action" },
+  }
+  for _, d in ipairs(dirs) do
+    if not kwik.fs.is_dir(d[2]) then
+      kwik.fs.copy_tree(d[1], d[2])
+    end
+  end
+
+  -- `_model.lua` is the CLI's verb catalog and must be readable Lua. A
+  -- released plugin ships it (and the rest of the editor) as Lua 5.1 bytecode,
+  -- which the CLI's reader cannot load, so always take the reference's source.
   kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX",
-    root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX")
-  kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX",
-    root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX")
-  kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action",
-    root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action")
+    M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action/_model.lua",
+    root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action/_model.lua")
 
   local argv = { "book", "new", M.BOOK }
   for _, page in ipairs(state.ref.pages) do
@@ -459,14 +485,20 @@ function M.prepare()
   state.ref = ref
 
   local tmp = kwik.env("TMPDIR") or "/tmp"
-  M.root = tmp .. "/kwik-lunatest-interaction"
   M.ref_root = tmp .. "/kwik-lunatest-interaction-ref"
-  kwik.fs.rm_rf(M.root)
+  if M.PROJECT then
+    M.root = M.PROJECT
+  else
+    M.root = tmp .. "/kwik-lunatest-interaction"
+    kwik.fs.rm_rf(M.root)
+  end
   kwik.fs.rm_rf(M.ref_root)
 
   local ok, build_err = pcall(build)
   if not ok then
-    kwik.fs.rm_rf(M.root)
+    if not M.PROJECT then
+      kwik.fs.rm_rf(M.root)
+    end
     kwik.fs.rm_rf(M.ref_root)
     M.root, M.ref_root = nil, nil
     error("could not reproduce the interaction pages: " .. tostring(build_err), 0)
@@ -478,7 +510,7 @@ end
 
 function M.cleanup()
   if kwik.env("KWIK_E2E_KEEP") ~= "1" then
-    if M.root then
+    if M.root and not M.PROJECT then
       kwik.fs.rm_rf(M.root)
     end
     if M.ref_root then

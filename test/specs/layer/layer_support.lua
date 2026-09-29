@@ -27,6 +27,17 @@ end
 M.REF = env_ref or (HOME .. "/GitHub/kwik5-sample-books")
 M.LAYER = M.REF .. "/Solar2D/App/layer"
 
+-- KWIK_TEST_PROJECT names a real project to build into and keep, instead of
+-- the throwaway directory under TMPDIR.
+local env_project = kwik.env("KWIK_TEST_PROJECT")
+if env_project == "" then
+  env_project = nil
+end
+if env_project and env_project:sub(1, 1) ~= "/" then
+  env_project = (kwik.env("PWD") or ".") .. "/" .. env_project
+end
+M.PROJECT = env_project
+
 M.BOOK = "layer"
 M.reason = nil
 M.ready = false
@@ -314,20 +325,27 @@ end
 -- ---------------------------------------------------------------------------
 
 local function make_project(root)
-  kwik.fs.write(root .. "/.kwik/project.json",
-    '{"manifestVersion":1,"project":"layer"}\n')
-  kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
-    'local env = require("env")',
-    '--env.book = "commented-out"',
-    'env.book   = ""',
-    'env.page = ""',
-    '',
-  }, "\n"))
+  if not kwik.fs.is_file(root .. "/.kwik/project.json") then
+    kwik.fs.write(root .. "/.kwik/project.json",
+      '{"manifestVersion":1,"project":"layer"}\n')
+  end
+  if not kwik.fs.is_file(root .. "/Solar2D/main.lua") then
+    kwik.fs.write(root .. "/Solar2D/main.lua", table.concat({
+      'local env = require("env")',
+      '--env.book = "commented-out"',
+      'env.book   = ""',
+      'env.page = ""',
+      '',
+    }, "\n"))
+  end
 
-  -- the plugin's shape templates: `layer add` renders a real layer
-  kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX",
-    root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX")
+  -- the plugin's shape templates: `layer add` renders a real layer. An existing
+  -- project already has them.
+  local tpl = root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX"
+  if not kwik.fs.is_dir(tpl) then
+    kwik.fs.copy_tree(
+      M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX", tpl)
+  end
 
   local argv = { "book", "new", M.BOOK }
   for _, page in ipairs(state.ref.pages) do
@@ -382,14 +400,20 @@ function M.prepare()
   state.ref = ref
 
   local tmp = kwik.env("TMPDIR") or "/tmp"
-  M.root = tmp .. "/kwik-lunatest-layer"
   M.ref_root = tmp .. "/kwik-lunatest-layer-ref"
-  kwik.fs.rm_rf(M.root)
+  if M.PROJECT then
+    M.root = M.PROJECT
+  else
+    M.root = tmp .. "/kwik-lunatest-layer"
+    kwik.fs.rm_rf(M.root)
+  end
   kwik.fs.rm_rf(M.ref_root)
 
   local ok, build_err = pcall(build)
   if not ok then
-    kwik.fs.rm_rf(M.root)
+    if not M.PROJECT then
+      kwik.fs.rm_rf(M.root)
+    end
     kwik.fs.rm_rf(M.ref_root)
     M.root, M.ref_root = nil, nil
     error("could not reproduce the layer pages: " .. tostring(build_err), 0)
@@ -401,7 +425,7 @@ end
 
 function M.cleanup()
   if kwik.env("KWIK_E2E_KEEP") ~= "1" then
-    if M.root then
+    if M.root and not M.PROJECT then
       kwik.fs.rm_rf(M.root)
     end
     if M.ref_root then
