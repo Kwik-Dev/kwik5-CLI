@@ -146,16 +146,16 @@ adding a `.lua` file.
 kwik new <project-name> [flags]     Create a project from the template
 kwik update [path] [flags]          Update modules / skins / exporter in the project
 kwik run [path] [flags]             Launch Solar2D/main.lua in the Simulator
-kwik book new <book> [flags]        Create a book with pages                        (§19)
-kwik book page add [<book>] [<page>…]   Add pages, optionally with a class layer    (§19)
-kwik book page list [<book>]        List a book's pages                             (§19)
-kwik book list                      List the project's books                        (§19)
+kwik book [flags]                   List the project's books                      (§19)
+kwik book new <book> [flags]        Create a book, optionally with its pages      (§19)
+kwik page [<book>] [flags]          List a book's pages                           (§19)
+kwik page add [<book>] [<page>…]    Add pages, optionally with layers and classes (§19)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
 ```
 
-Aliases: `init`→`new`, `sim`/`open`→`run`, `book create`→`book new`, `book add`→`book page add`. `[path]` defaults to the current directory and
+Aliases: `init`→`new`, `sim`/`open`→`run`, `book create`→`book new`, `page list`→`page`. `[path]` defaults to the current directory and
 must be a `kwik` project (D-I).
 
 ## 6. `kwik new <name>`
@@ -460,7 +460,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
-| `kwik book` (§19): `book new`, `book page add`, `book page list`, `book list` | **spec'd, not implemented** |
+| `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
@@ -581,30 +581,45 @@ separates the nouns, which makes `create_book` and `create_book_class` *the same
 the layer/class flags optional:
 
 ```
-kwik book new <book> [--pages <pages>]
-                     [--layer <file.lua>] [--class <name>[,<name>…]] [--no-layer]
-                     [--replace <from>=<to>] [--no-replace] [--select]
-                     [--project <path>] [--force] [--dry-run] [--json]
+kwik book                          list the project's books
+kwik book new <book> [<page>…]     create a book, optionally with its first pages
 
-kwik book page add [<book>] [<page>…] [--book <book>] [--pages <pages>]
-                     [--layer <file.lua>] [--class <name>[,<name>…]] [--no-layer]
-                     [--replace <from>=<to>] [--no-replace]
-                     [--project <path>] [--force] [--dry-run] [--json]
-
-kwik book page list [<book>] [--project <path>] [--json]
-kwik book list [--project <path>] [--json]
+kwik page [<book>]                 list a book's pages
+kwik page add [<book>] [<page>…]   add pages, optionally with a layer and classes
 ```
+
+Flags, for `book new` and `page add` alike:
+
+```
+[--book <book>] [--pages <pages>]
+[--layer <file.lua>] [--class <name>[,<name>…]] [--no-layer]
+[--replace <from>=<to>] [--no-replace] [--select]
+[--project <path>] [--force] [--dry-run] [--json]
+```
+
+`--select` follows the noun: on `book new` it points the simulator at the new book
+(`env.book` in `Solar2D/main.lua`), on `page add` at the new page (`env.page`).
 
 | Script | CLI |
 |---|---|
-| `create_book.command [dst] [book] [pages…]` | `kwik book new <book> --pages …` |
-| `create_book_class.command --book --pages --src --class` | `kwik book page add <book> --pages … --layer <file> --class <name>` |
+| `create_book.command [dst] [book] [pages…]` | `kwik book new <book> <page>…` |
+| `create_book_class.command --book --pages --src --class` | `kwik page add <book> <page>… --layer <file> --class <name>` |
 
-- `new` creates the book and its initial pages; `page add` adds pages to a book, creating it
+**Why `kwik page add` and not `kwik book page add`.** The book is already selected by
+`--book` (or resolved, §19.3), so a `book` level in the command path would carry no information
+`--book` does not — the project is the only real container. Flat nouns also match the scripts,
+match how the project already thinks (`App/<book>/<page>.lua`, `env.page`), and leave room for
+`kwik layer` later without going a level deeper.
+
+- Bare `kwik book` and bare `kwik page` **list**, mirroring `git branch` / `git remote`. Creation
+  is always an explicit verb (`new`, `add`), so a typo cannot silently create directories; a
+  mistyped `kwik page MyBook page1` is a usage error pointing at `kwik page add`.
+  `kwik page list` is accepted as an explicit alias for the bare form.
+- `book new` creates the book and its first pages; `page add` adds pages to a book, creating it
   if it does not exist (which is what `create_book_class` does with its `mkdir -p`).
-- `page list` and `list` exist for discoverability and for agents: they report what is on disk
-  and what `index.lua` names, so a caller never has to parse the Lua itself.
-- Aliases: `create` → `new`, `add` → `page add`.
+- Listing exists for discoverability and for agents: it reports what is on disk and what
+  `index.lua` names, so a caller never has to parse the Lua itself.
+- Aliases: `book create` → `book new`.
 
 **`<pages>`** accepts commas, whitespace, repeated `--pages`, and bare positionals:
 `--pages a,b`, `--pages "a b"`, and `a b c` all mean the same list. Duplicates are dropped and
@@ -710,15 +725,20 @@ Other rules:
   for the default layer.
 - The port is portable by construction: substitutions happen in Lua, so the BSD-`sed` /
   PowerShell divergence disappears, and the path quoting bugs cannot recur.
-- **Future commands this shape leaves room for** (not v1): `kwik book page remove`,
-  `kwik book layer add` (add a layer to pages that already exist — the same `--layer`/`--class`
+- **Future commands this shape leaves room for** (not v1): `kwik page remove`,
+  `kwik layer add` (add a layer to pages that already exist — the same `--layer`/`--class`
   semantics as above), and `kwik book select`.
 
 ### 19.7 Decisions needed before implementing
 
-**Q9.** Confirm the shape: `kwik book new` / `kwik book page add` / `kwik book page list` /
-`kwik book list`, rather than a flat `kwik page add`. *Proposal: as spec'd — it keeps the
-book/page/layer nouns visible and makes `--class` an option on pages, which is what it is.*
+**Q9.** ~~Confirm the shape~~ — **resolved: flat.** `kwik book` / `kwik book new` / `kwik page` /
+`kwik page add`, not `kwik book page add`, at the owner's suggestion. The book is already
+selected by `--book`, so a `book` level in the command path carried no information it did not.
+
+**Q18.** Bare-noun semantics: `kwik page` with no subcommand **lists** (proposed, mirroring
+`git branch`), or **adds** the pages given as positionals? Listing is proposed because an
+implicit action is magic — `kwik page MyBook page1` should be a usage error pointing at
+`kwik page add`, not an accidental directory tree.
 
 **Q10.** Confirm `--class` being repeatable (superset of the scripts, which allow one).
 *Proposal: yes.*
@@ -734,9 +754,10 @@ book/page/layer nouns visible and makes `--class` an option on pages, which is w
 **Q13.** The `emitter_gemini.lua` rewrite: default-on for parity with `--no-replace` to disable
 (proposed), opt-in only, or dropped entirely now that `--replace` exists?
 
-**Q14.** Should `kwik book new` also point the simulator at the new book by updating
-`env.book` in `Solar2D/main.lua`? *Proposal: opt-in `--select` — the scripts never did this,
-and it edits a tracked file, so it should be asked for, reported, and idempotent.*
+**Q14.** Should the create commands also point the simulator at what they made, by updating
+`env.book` (from `book new`) or `env.page` (from `page add`) in `Solar2D/main.lua`?
+*Proposal: opt-in `--select` — the scripts never did this, and it edits a tracked file, so it
+should be asked for, reported, and idempotent.*
 
 **Q15.** Confirm `--layer` resolution: absolute, else project root, else `Solar2D/`, printing
 the one that matched. *Proposal: yes — it accepts both the readme's paths and
