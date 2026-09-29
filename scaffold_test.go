@@ -120,28 +120,40 @@ func TestScaffoldMergeIndex(t *testing.T) {
 	}
 }
 
-// TestScaffoldRenderScene pins the three scene shapes.
+// TestScaffoldRenderScene pins the scene shapes: one layer, several layers, and
+// none.
 func TestScaffoldRenderScene(t *testing.T) {
 	L := newLuaState(t)
 
 	err := L.DoString(`
 		local scaffold = require("lib.scaffold")
-		local plain = scaffold.render_scene("bg", {})
-		local classed = scaffold.render_scene("rect_0", { "particles", "button" })
-		local bare = scaffold.render_scene(nil, {})
-		local function layers(src)
-			return src:match("layers = ([^\n]+),")
+		local function layer(name, classes)
+			return { name = name, classes = classes or {} }
+		end
+		local plain = scaffold.render_scene({ layer("bg") })
+		local classed = scaffold.render_scene({ layer("rect_0", { "particles", "button" }) })
+		local multi = scaffold.render_scene({
+			layer("bg"), layer("rect_0", { "blink" }), layer("ellipse_0"),
+		}, { "eventPlay" })
+		local bare = scaffold.render_scene({})
+		local function field(src, key)
+			local s = src:find(key .. " = ", 1, true)
+			if not s then return "<missing>" end
+			local e = src:find("\n", s, true)
+			return (src:sub(s + #key + 3, e - 1):gsub(",$", ""))
 		end
 		return table.concat({
-			layers(plain),
-			layers(classed),
-			layers(bare),
+			field(plain, "layers"),
+			field(classed, "layers"),
+			field(multi, "layers"),
+			field(multi, "commands"),
+			field(bare, "layers"),
 		}, "|")
 	`)
 	if err != nil {
 		t.Fatalf("lua error: %v", err)
 	}
-	want := `{ { bg={} } }|{ { rect_0 = { class= { "particles", "button" } } } }|{ }`
+	want := `{ { bg={} } }|{ { rect_0 = { class= { "particles", "button" } } } }|{ { bg={} }, { rect_0 = { class= { "blink" } } }, { ellipse_0={} } }|{ "eventPlay" }|{ }`
 	if got := lua.LVAsString(L.Get(-1)); got != want {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
@@ -308,6 +320,50 @@ func TestScaffoldForceOverwritesOnlyThePage(t *testing.T) {
 	}
 	if model := mustRead(t, filepath.Join(book, "assets", "model.lua")); !strings.Contains(model, "hand = true") {
 		t.Error("model.lua was overwritten")
+	}
+}
+
+// TestScaffoldMultiLayerPage: a page can be created with several layers, each
+// with its own classes, in one pass (the animation book needs this).
+func TestScaffoldMultiLayerPage(t *testing.T) {
+	root := scaffoldProject(t)
+	mustWriteLua(t, filepath.Join(root, "layers", "rect_0.lua"), "local M = {}\nreturn M\n")
+	mustWriteLua(t, filepath.Join(root, "layers", "rect_0_blink.lua"), "local M = { class = \"blink\" }\nreturn M\n")
+	mustWriteLua(t, filepath.Join(root, "layers", "ellipse_0.lua"), "local M = {}\nreturn M\n")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local scaffold = require("lib.scaffold")
+		local report = scaffold.scaffold(` + luaString(root) + `, "B", { "p1" }, {
+			layers = {
+				{ path = "layers/rect_0.lua", classes = { "blink" } },
+				{ path = "layers/ellipse_0.lua", classes = {} },
+			},
+			commands = { "eventPlay" },
+		})
+		local scene = kwik.fs.read(` + luaString(root) + ` .. "/Solar2D/App/B/p1.lua")
+		return table.concat({
+			report.pages[1].layers[1].name,
+			table.concat(report.pages[1].layers[1].classes, ","),
+			report.pages[1].layers[2].name,
+			table.concat(report.pages[1].commands, ","),
+			tostring(scene:find("rect_0 = { class= { \"blink\" } }", 1, true) ~= nil),
+			tostring(scene:find("commands = { \"eventPlay\" }", 1, true) ~= nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	want := "rect_0|blink|ellipse_0|eventPlay|true|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	layers := filepath.Join(root, "Solar2D", "App", "B", "components", "p1", "layers")
+	for _, f := range []string{"rect_0.lua", "rect_0_blink.lua", "ellipse_0.lua"} {
+		if !fileExists(filepath.Join(layers, f)) {
+			t.Errorf("layer file %s was not written", f)
+		}
 	}
 }
 

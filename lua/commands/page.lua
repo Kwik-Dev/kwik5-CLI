@@ -121,10 +121,17 @@ local function add_pages(ctx, root)
   scaffold.log_report(root, report)
 
   if args.bool(ctx, "select") then
-    local changed, serr = scaffold.set_env(root, "page", pages[#pages])
+    local changed, serr = scaffold.set_env(root, "book", book)
     if changed == nil then
-      log.warn("could not select page %s: %s", pages[#pages], serr)
+      log.warn("could not select book %s: %s", book, serr)
     elseif changed then
+      log.ok("Solar2D/main.lua now selects book %s", book)
+    end
+
+    local pchanged, perr = scaffold.set_env(root, "page", pages[#pages])
+    if pchanged == nil then
+      log.warn("could not select page %s: %s", pages[#pages], perr)
+    elseif pchanged then
       log.ok("Solar2D/main.lua now selects page %s", pages[#pages])
     end
   end
