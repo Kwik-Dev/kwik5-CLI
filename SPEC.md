@@ -156,6 +156,8 @@ kwik layer add <layer> [flags]      Add a layer (a shape by default) to pages   
 kwik layer set <layer> [flags]      Update layer or class properties               (§20)
 kwik page remove <page>…            Remove pages                                   (§20)
 kwik layer remove <layer> [flags]   Remove a layer, or one of its classes          (§20)
+kwik layer get <layer> [flags]      Show a layer's files (path, size, digest)      (§19.9)
+kwik layer diff <layer> [flags]     Diff a layer's files against another project   (§19.9)
 kwik book remove <book>             Remove a whole book                            (§20)
 kwik book rename <book> <new>       Rename a book                                  (§21)
 kwik page rename <page> <new>       Rename a page                                  (§21)
@@ -891,8 +893,8 @@ suite reads exporter output.
 Status: **implemented** — `lua/lib/layer.lua` (kinds, sizes, templates, dummy
 images), `lua/lib/scene.lua` (the `layers` list inside a page scene, both shapes),
 `lua/lib/mustache.lua` (the plugin's templates are Mustache), `host/image.go`
-(`kwik.image.write`), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`),
-and `test/internal/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
+(`kwik.image.write`), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`, `get`,
+`diff`), and `test/internal/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
 `kwik layer set` / `kwik layer remove` (§20) and `kwik layer rename` (§21) have to agree on:
 a layer draws one of two things, and the CLI must know which before it can create or change one.
 
@@ -900,6 +902,22 @@ a layer draws one of two things, and the CLI must know which before it can creat
 |---|---|---|---|
 | **image** | `components.kwik.layer_image` | **yes** — `assets/images/<page>/<layer>.png` (or `.jpg`), with optional `@2x`/`@4x` | `resources/template/components/pageX/shape/new_image.lua`, `layer/layer_image.lua` |
 | **shape** (default) | `components.kwik.layer_shape` — `createRectangle` / `createCircle`, or `display.newText` for text | **no** — drawn as a vector | `shape/new_rectangle.lua`, `new_ellipse.lua`, `new_text.lua`, `layer/layer_shape.lua`, `layer_text.lua` |
+
+**A class file must be runnable, not just parseable.** `lua/lib/classes.lua` renders a
+class from the plugin's `<group>/defaults/<class>.lua` plus a `<group>/layer_*.lua`
+template, and the result has to give the runtime what it asks for: the module returns itself
+through its `components.kwik.layer_<x>` mixin (the template usually ends with that; the CLI
+appends it when a template omits it, as `animation/layer_filter.lua` does), and an effect
+class (`filter`/`composite`/`generator`) carries a populated `filterTable` entry for its
+effect — the plugin's own `defaults/filters.json` supplies the parameters. The animation
+specs assert this contract against the reference's own class file, because a class that
+merely compiles can still fail the moment the Simulator loads the page.
+
+`kwik layer list` reads only the **scene**, so it cannot show that: it reports which layers
+and classes a page names, not what their files contain. `kwik layer get <layer>` prints each
+own file's path, size and digest (`--class`, `--content`, `--json`), and `kwik layer diff
+<layer> --against <project>` prints a unified line diff for every code/`_properties`/class
+file that differs between two projects.
 
 The discriminator is the template the layer file came from, and it is visible in the file
 itself:
@@ -943,10 +961,9 @@ and the report says `source = "exporter"` when the file starts with `-- $weight=
    image, and none of them is touched.
 2. otherwise **generate a dummy**, so the layer renders immediately and can be replaced later by
    dropping a real file of the same name. It is a flat image, sized and coloured by flag:
-
    | flag | values | default |
    |---|---|---|
-   | `--dummy-size` | `ss` (⅛ of the canvas), `s` (¼), `m` (½), `l` (¾), `ll` (the whole canvas), or an explicit `<WxH>` | `m` |
+   | `--dummy-size` | `ss` (a fixed 64 × 64), `s` (¼ of the canvas), `m` (½), `l` (¾), `ll` (the whole canvas), or an explicit `<WxH>` | `m` |
    | `--dummy-color` | `magenta`, `gray`, `white`, `black`, `red`, `green`, `blue`, `yellow`, `cyan`, `#rrggbb` | `magenta` |
    | `--type` | `png` \| `jpg` | `png` |
 
@@ -956,12 +973,13 @@ and the report says `source = "exporter"` when the file starts with `-- $weight=
    `config.lua` content size (`320 × 480`) — exactly what `app.getPosition`'s `x * 0.25` maps
    onto, and what `Scripts/background.lua` hard-codes as `1920/4, 1280/4`.
 
-   Each preset is a fraction of that canvas's short edge, keeping the canvas aspect ratio
-   (landscape sizes shown):
+   Each preset is a fraction of that canvas, keeping its aspect ratio — except `ss`, which is a
+   fixed small swatch (the reference's own `rect_0`/`ellipse_0` are 62 × 59 and 67 × 67, so a
+   canvas fraction would dwarf them). Landscape sizes shown:
 
-   | preset | short edge | 1x (landscape) | `@2x` | `@4x` |
+   | preset | basis | 1x (landscape) | `@2x` | `@4x` |
    |---|---|---|---|---|
-   | `ss` | ⅛ | 240 × 160 | 480 × 320 | 960 × 640 |
+   | `ss` | fixed | 64 × 64 | 128 × 128 | 256 × 256 |
    | `s` | ¼ | 480 × 320 | 960 × 640 | 1920 × 1280 |
    | `m` | ½ | 960 × 640 | 1920 × 1280 | 3840 × 2560 |
    | `l` | ¾ | 1440 × 960 | 2880 × 1920 | capped (long edge 4096) |
@@ -980,6 +998,12 @@ and the report says `source = "exporter"` when the file starts with `-- $weight=
 
    `--no-dummy` refuses instead (exit 3), for a caller that would rather be told than get a
    placeholder.
+
+   **A `path` class gets a generated curve the same way.** The runtime reads `path.filename` at
+   `create` time and returns without `buildAnim` when the file is missing, so
+   `kwik layer add --class path` writes `<book>/assets/images/<page>/<layer>_Path_open.json` — a
+   four-point curve around the layer — when the exporter's own curve is not present, and fills
+   `path.filename` with it. An existing file is left alone; `--dry-run` plans both files.
 
    A shape needs no dummy: it is created at the `m` preset with a `gray` fill, and its geometry
    is then `kwik layer set`'s job (§20). The same presets are what the shape uses, so a layer's

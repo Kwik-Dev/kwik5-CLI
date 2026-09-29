@@ -44,6 +44,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
 | `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
+| `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command remove` | remove a command action from pages |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
@@ -84,6 +85,10 @@ layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+layer get  <layer>   --class <name>   --content   --json
+           --book <b>   --pages <a,b>   --project <path>
+layer diff <layer>   --against <project>   --class <name>   --json
+           --book <b>   --pages <a,b>   --project <path>
 layer remove <layer>   --class <name>   --images
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 command    --book <b>   --pages <a,b>   --json   --project <path>
@@ -273,12 +278,16 @@ $K layer set hat --class linear --book MyBook --pages page1 --props-file props.j
 $K layer set star --book MyBook --pages page1 --unset alpha
 $K layer remove star --book MyBook --pages page1
 $K layer remove logo --images --book MyBook --pages page1
+$K layer get star --book MyBook --pages page1            # path, size and digest of each file
+$K layer get star --book MyBook --pages page1 --content  # …and the file itself
+$K layer diff star --book MyBook --pages page1 --against <reference>   # line diff, built vs reference
 ```
 
 - **`layer add` creates a shape by default** — a shape needs no asset, so it can always
   succeed. `--shape new_rectangle|new_ellipse|new_text` picks it; `--image` makes an image
-  layer instead. `--size ss|s|m|l|ll|<WxH>` sets the geometry (fractions of the canvas, which
-  is 1920×1280 in landscape) and `--color <name|#rrggbb>` the fill. Generated layers **tile the
+  layer instead. `--size ss|s|m|l|ll|<WxH>` sets the geometry (`ss` is a fixed 64×64 swatch;
+  `s`/`m`/`l`/`ll` are fractions of the canvas, 1920×1280 in landscape) and
+  `--color <name|#rrggbb>` the fill. Generated layers **tile the
   page** (2×2 for the default `m`), so they do not stack; `--x`/`--y`/`--rotation` place one
   explicitly instead.
 - **From scratch is the default; importing an exporter's file is opt-in.** `--layer
@@ -292,6 +301,11 @@ $K layer remove logo --images --book MyBook --pages page1
   `.jpeg` is used as it is. If there is none, a flat dummy is **generated** at 1x/2x/4x —
   `--dummy-size` (default `m`) and `--dummy-color` (default `magenta`, so an unreplaced dummy
   is obvious). `--no-dummy` refuses (exit 3) instead of placing a placeholder.
+- **A `path` class gets its curve generated.** The runtime reads `path.filename` while building
+  the layer and fails without it, so `kwik layer add --class path` writes
+  `assets/images/<page>/<layer>_Path_open.json` (a small four-point curve around the layer)
+  when the exporter's own curve is not there, and points the class at it — the same idea as a
+  dummy image. An existing file is left alone.
 - **`layer set` writes the durable override**, `<layer>_properties.lua`, creating it when the
   page only has the generated layer. With `--class <name>` it writes the class file's
   `M.properties`, and `layerOptions.<key>` addresses `M.layerOptions`. Values are typed —
@@ -316,6 +330,13 @@ $K layer remove logo --images --book MyBook --pages page1
 - **`layer remove` deletes the code and the scene entry**; the image is **kept** unless
   `--images` is given, because an asset may be shared or expensive to regenerate. With
   `--class` only that class goes, and the layer stays.
+- **`layer get` and `layer diff` look at the files, not the scene.** `kwik layer list`
+  reports only which layers and classes a page *names*; a class file that is empty, or
+  generated from a template that no longer renders what the runtime needs, looks identical
+  there. `layer get <layer>` prints each file's path, size and a DJB2 digest (`--class c`,
+  `--content`, `--json`), and `layer diff <layer> --against <project>` compares the layer's
+  code, `_properties` and class files between two projects and prints a unified line diff for
+  each one that differs. `diff` exits 0 either way; the summary says how many differ.
 - Every verb takes `--dry-run` and `--json`. `set` and `remove` need `--pages`; `add`
   defaults to every page in the book.
 - A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than

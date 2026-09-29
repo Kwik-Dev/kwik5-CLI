@@ -16,3 +16,5 @@
 !/test/specs/**
 !/test/internal/
 !/test/internal/**
+!/test/e2e/
+!/test/e2e/**
