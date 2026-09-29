@@ -484,6 +484,70 @@ func TestEditorSetScaleWithoutAssignmentFails(t *testing.T) {
 	}
 }
 
+// TestTemplateMergeMissing is the core of `--force` (ISSUES.md #2): a merge may
+// only add what is missing, and must never overwrite or delete what is already
+// in the target.
+func TestTemplateMergeMissing(t *testing.T) {
+	src := t.TempDir()
+	dst := t.TempDir()
+
+	// Template checkout, including a .git that must never be copied.
+	mustWriteLua(t, filepath.Join(src, "README.md"), "template readme")
+	mustWriteLua(t, filepath.Join(src, "Solar2D", "main.lua"), "template main")
+	mustWriteLua(t, filepath.Join(src, "img", "logo.png"), "template image")
+	mustWriteLua(t, filepath.Join(src, ".git", "HEAD"), "ref: refs/heads/develop")
+
+	// The user's directory, with a same-named file and a same-named directory.
+	mustWriteLua(t, filepath.Join(dst, "README.md"), "my readme")
+	mustWriteLua(t, filepath.Join(dst, "img", "mine.png"), "my image")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local template = require("lib.template")
+		local added, kept = template.merge_missing(` + luaString(src) + `, ` + luaString(dst) + `)
+		return table.concat({
+			table.concat(added, ","),
+			table.concat(kept, ","),
+			kwik.fs.read(` + luaString(filepath.Join(dst, "README.md")) + `),
+			kwik.fs.read(` + luaString(filepath.Join(dst, "Solar2D", "main.lua")) + `),
+			kwik.fs.read(` + luaString(filepath.Join(dst, "img", "mine.png")) + `),
+			tostring(kwik.fs.is_file(` + luaString(filepath.Join(dst, "img", "logo.png")) + `)),
+			tostring(kwik.fs.exists(` + luaString(filepath.Join(dst, ".git")) + `)),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// fs.list is sorted, so: src has .git, README.md, Solar2D, img; dst keeps
+	// README.md and img (untouched) and gains Solar2D only. The template's
+	// img/logo.png is NOT copied into the user's img/, and .git never lands.
+	want := "Solar2D|README.md,img|my readme|template main|my image|false|false"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+func TestTemplateMergeIntoEmptyDirAddsEverything(t *testing.T) {
+	src := t.TempDir()
+	dst := t.TempDir()
+	mustWriteLua(t, filepath.Join(src, "a.txt"), "a")
+	mustWriteLua(t, filepath.Join(src, "nested", "b.txt"), "b")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local template = require("lib.template")
+		local added, kept = template.merge_missing(` + luaString(src) + `, ` + luaString(dst) + `)
+		return #added .. "|" .. #kept .. "|" .. kwik.fs.read(` + luaString(filepath.Join(dst, "nested", "b.txt")) + `)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "2|0|b" {
+		t.Errorf("got %q, want %q", got, "2|0|b")
+	}
+}
+
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil

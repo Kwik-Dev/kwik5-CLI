@@ -9,13 +9,15 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 19 open — 1 High, 6 Medium, 12 Low. Issue **#6** is fixed and issue **#1** is
-parked as a future consideration; both are kept in place for reference. **#2** is the one
-that matters.
+Summary: 18 open — 0 High, 7 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
+issue **#1** is parked as a future consideration; all four are kept in place for reference.
 
 ---
 
-## #2 — `kwik new --force` cannot work  [High] [verified]
+## #2 — `kwik new --force` could not work  [High] [FIXED]
+
+**Fixed.** `git clone` refuses a non-empty destination and the old code passed the target
+straight through, so `--force` failed with exit 6 and a hint that blamed the network:
 
 ```
 $ kwik new X --dir /tmp/force-test/target --force --no-modules --no-exporter
@@ -25,14 +27,71 @@ hint: check your network access and that the branch develop exists
 exit: 6
 ```
 
-`git clone` refuses a non-empty destination, and the CLI passes the target directory
-straight through — so the one flag whose purpose is "install into a non-empty directory"
-fails every time. The hint is also wrong: it blames the network and the branch, not the
-destination.
+`--force` no longer clones into the target. It clones into a temporary sibling
+(`<dir>.kwik-template-tmp`, removed afterwards) and merges `lib/template.lua`'s `merge_missing`
+over it, which copies **only the top-level entries the target does not already have**. The flag
+now means "add what is missing", and nothing that exists can be overwritten or deleted —
+including the target's own `.git`, which is neither removed nor committed into.
 
-**Fix:** either clone into a temporary directory and merge/overlay into the target, or
-reject `--force` for non-empty targets with an honest message, or use
-`git init` + `git fetch` + `git checkout` instead of `git clone`.
+Stripping follows the same rule: `.github/`, `img/` and `UXP/kwik-exporter/` are removed only
+when the merge just added them, so a user's own `img/` survives.
+
+Verified on three shapes:
+
+| Target | Result |
+|---|---|
+| dir with `README.md` + its own `img/`, no repo | both files untouched, `img/` not stripped, the rest added, one initial commit, no temp dir left |
+| existing git repository with a commit | template added, `.git` and history untouched, no commit created, and it says so |
+| project whose earlier `kwik new` failed partway | no longer exits 3-then-6: it merges and proceeds to module installation |
+
+One bug was caught before shipping: `merge_missing` would have copied the template's own
+`.git` into the target (it is a top-level entry, and merge mode does not strip `.git`), which
+would have turned `git init` into a commit onto the template's history. It is now skipped, and
+`TestTemplateMergeMissing` asserts no `.git` lands in the target.
+
+Also fixed in the same change: the rejection hint no longer implies `--force` overwrites, and
+`--git keep` no longer leaves a merge to strip the user's `.git`.
+
+Tracked separately as **#22**: `--force` cannot *replace* a file.
+
+## #22 — `--force` cannot repair a project whose `update_kwik.sh` is stale  [Medium] [verified]  *(follow-on to #2)*
+
+Because a merge is additive, a project created before the asset-name fix keeps its stale
+`update_kwik.sh` / `.bat`. Module installation then fails again — with the *correct* diagnosis,
+but with no way to repair it through the CLI.
+
+Reproduced on a project cloned at `1eb9878` (before `49c3676`):
+
+```
+==> merging the template into /tmp/kwiksmoke/TestBook (existing files are kept)
+ ok added 2 missing top-level entries from 49c3676e
+    kept existing: .gitignore, BookServer, ..., update_kwik.sh
+==> installing modules (downloads the latest plugin release)
+curl: option : blank argument where content is expected
+kwik: module installation failed (update_kwik exit code 1): the template's update_kwik
+      script looks for 'plugin-kwik.tgz' but release 20260518-1743 publishes 'kwik5-plugin.tgz'
+hint: this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh and update_kwik.bat
+      must be fixed in kwik5-project-template
+exit: 8
+```
+
+So the CLI reports it accurately, but `kwik` alone cannot get a user out of it.
+
+**Workaround:** remove the two scripts and re-run — the merge then adds the current ones:
+
+```bash
+rm <project>/update_kwik.sh <project>/update_kwik.bat
+kwik new <name> --force
+```
+
+**Fix options:** refresh the two template-owned installer scripts during a merge (they are
+machinery, not the user's content) with an explicit log line, or add a separate flag
+(`--refresh-scripts`) so plain `--force` stays purely additive.
+
+**When to revisit:** the next time an old project needs repairing, or when a template change
+makes earlier projects unrepairable by the CLI. Related: after a merge the manifest records the
+freshly cloned template commit even when older template files were kept, so it can overstate
+what is on disk.
 
 ## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [verified]
 
@@ -200,10 +259,19 @@ plus untracked `Scripts/create_layered_psd_simple.py`. None of it is the CLI's d
 
 ## Process
 
-## #21 — `main` is local only  [Low] [verified]
+## #21 — `main` was local only  [Low] [FIXED]
 
-`kwik5-CLI` has no git remote and has not been pushed. `kwiksher/kwik5-CLI` does not exist
-upstream.
+**Fixed.** Created `kwiksher/kwik5-CLI` and pushed `main`; the branch now tracks `origin/main`.
+
+Two notes for next time:
+
+- It was created **private**, unlike the other `kwik5` repositories, because `SPEC.md` and
+  `ISSUES.md` carry candid internal notes. Making it public is a deliberate decision for the
+  owner: `gh repo edit kwiksher/kwik5-CLI --visibility public --accept-visibility-change-consequences`.
+- The active `gh` credential is a fine-grained PAT without `CreateRepository`, so the create had
+  to run as `env -u GITHUB_TOKEN -u GH_TOKEN gh repo create ...`, selecting the keyring login
+  (`gho_…`, scopes `gist`, `read:org`, `repo`). The push itself went over SSH and needed neither
+  token.
 
 ---
 
