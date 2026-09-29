@@ -119,6 +119,43 @@ function M.test_layer_is_mutually_exclusive_with_image()
   lunatest.assert_equal(1, S.add("rect_0", "--layer", src, "--image"))
 end
 
+-- run a command and return its `--json` payload
+local function json_run(argv)
+  local out = {}
+  local real_print = print
+  print = function(line)
+    out[#out + 1] = line
+  end
+  local code = S.run(argv)
+  print = real_print
+  return code, kwik.json_decode(table.concat(out, "\n"))
+end
+
+function M.test_a_generated_layer_is_reported_as_generated()
+  S.reset()
+  local code, payload = json_run({
+    "layer", "add", "star", "--book", S.BOOK, "--pages", S.PAGE,
+    "--project", S.root, "--json",
+  })
+  lunatest.assert_equal(0, code)
+  lunatest.assert_equal("shape", payload.pages[1].kind)
+  lunatest.assert_equal("generated", payload.pages[1].source)
+end
+
+-- The exporter-import path is opt-in (§19.8.1): the CLI only reads exported
+-- layer files when a --layer argument points at one, and it says so.
+function M.test_importing_an_exporter_file_is_reported_as_exporter()
+  S.reset()
+  local src = S.REF .. "/Solar2D/App/animation/components/blink/layers/rect_0.lua"
+  local code, payload = json_run({
+    "layer", "add", "rect_0", "--book", S.BOOK, "--pages", S.PAGE,
+    "--project", S.root, "--layer", src .. "@blink", "--json",
+  })
+  lunatest.assert_equal(0, code)
+  lunatest.assert_equal("imported", payload.pages[1].kind)
+  lunatest.assert_equal("exporter", payload.pages[1].source)
+end
+
 function M.test_unknown_shape_and_size_are_usage_errors()
   S.reset()
   lunatest.assert_equal(1, S.add("star", "--shape", "new_blob"))

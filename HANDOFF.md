@@ -23,7 +23,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `6952605` = `origin/main`, working tree clean, 1 branch, 36 tracked files |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **102 cases**, `go vet` clean; `kwik test` → **139 lunatest cases** (real CLI dispatch) |
+| Tests | `go test ./...` → 2 packages ok, **102 cases**, `go vet` clean; `kwik test` → **141 lunatest cases** (real CLI dispatch) |
 | History | 15 commits on `main`: initial CLI, tests, README, ISSUES, `run` logging, `--editor`, spec §19/§20/§21; the §19 implementation is on a branch |
 
 ## 3. What works today (implemented and verified)
@@ -32,7 +32,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 |---|---|
 | `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules via the template's own `update_kwik.sh` → fetch the `.ccx` into `UXP/` → write `.kwik/project.json` → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
-| `kwik layer` (§19.9, §20) | done — `list`, `add` (shape default; `--layer <file>[@class]` to copy an existing layer + class siblings; `--image` with a reused asset or a generated dummy: `--dummy-size ss|s|m|l|ll`, `--dummy-color`, `--no-dummy`), `set` (`_properties.lua` / class file, typed values, `--unset`), `remove` (`--class`, `--images`). Scenes are edited textually in both shapes and refused when unreadable |
+| `kwik layer` (§19.9, §20) | done — `list`, `add` (**from scratch is the default**; `--layer <file>[@class]` is the opt-in import path for exporter output, §19.8.1, reported as `source = "exporter"`; `--image` with a reused asset or a generated dummy: `--dummy-size ss|s|m|l|ll`, `--dummy-color`, `--no-dummy`), `set` (`_properties.lua` / class file, typed values, `--unset`), `remove` (`--class`, `--images`). Scenes are edited textually in both shapes and refused when unreadable |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua` and `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (one page, all layers, `@class` per layer) and `--command` fills the scene's commands |
 | `kwik test` / `test/specs/animation/` | done — lunatest specs (the library the Solar2D projects bundle) run headlessly inside the binary; one spec per animation page plus book/flags, sharing one build; reproduces `kwik5-sample-books/App/animation` end to end |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow` tees to the terminal, `--console` uses the GUI console. `--editor` ports `startSolar2D.command` (scale → skin, `Solar2D/main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
@@ -172,7 +172,7 @@ parked as a future consideration. The ones most worth doing:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik          # binary: ./kwik
 go test ./...                        # 102 cases
-./kwik test                          # 139 lunatest cases against the real CLI
+./kwik test                          # 141 lunatest cases against the real CLI
 ./kwik version
 ./kwik --lua-dir lua version         # run Lua from disk, no rebuild (dev loop)
 ./kwik doctor <project> --offline     # fast, no network

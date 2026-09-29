@@ -165,6 +165,7 @@ local function add_page(root, book, page, name, opts)
     if not content then
       log.failure(3, "cannot read " .. opts.src_path)
     end
+    opts.exporter = layer.is_exporter_file(content)
     files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = content }
     for _, class in ipairs(opts.src_classes or {}) do
       local class_content = kwik.fs.read(class.src)
@@ -179,7 +180,7 @@ local function add_page(root, book, page, name, opts)
         content = class_content,
       }
     end
-    kind = "copied"
+    kind = "imported"
   else
     local canvas = layer.canvas(root)
     local width, height = layer.parse_size(opts.size, canvas)
@@ -282,6 +283,7 @@ local function add_page(root, book, page, name, opts)
     page = page,
     name = name,
     kind = kind,
+    source = opts.src_path and (opts.exporter and "exporter" or "file") or "generated",
     shape = shape,
     classes = opts.classes or {},
     files = paths,
@@ -384,8 +386,13 @@ local function add_layers(ctx, root)
   end
   log.step("%s %s on %d page(s) of %s", opts.dry_run and "would add" or "added",
     report.pages[1].kind .. " layer " .. name, #pages, book)
+  if report.pages[1].source == "exporter" then
+    log.warn("imported from the exporter's output: the next export rewrites %s.lua",
+      name)
+  end
   for _, p in ipairs(report.pages) do
-    log.note("%s: %s%s", p.page, p.kind, p.shape and (" (" .. p.shape .. ")") or "")
+    log.note("%s: %s, %s%s", p.page, p.source, p.kind,
+      p.shape and (" (" .. p.shape .. ")") or "")
     for _, f in ipairs(p.files) do
       log.note("  %s", f)
     end
