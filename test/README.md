@@ -67,14 +67,29 @@ animation/
 └── tremble_spec.lua        ┘
 ```
 
-A page spec is three lines:
+A page spec is three lines plus a header that shows how the page is built:
 
 ```lua
+--- blink_spec.lua
+-- Reproduced with (test_reproducing_command prints this command and checks its
+-- parameters against the reference scene):
+--
+-- kwik page add animation blink --force --project <project> \
+--   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/bg.lua \
+--   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/rect_0.lua --class blink \
+--   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/ellipse_0.lua
+
 local S = require("animation_support")
 local M = {}
 S.page_tests(M, "blink")
 return M
 ```
+
+Each page suite has a `test_reproducing_command` that **prints** the exact
+command (the one `build()` runs, with `<project>` and `$KWIK_SAMPLE_BOOKS` for
+readability) and asserts its `--layer`/`--class` parameters round-trip the
+reference scene — so the documented command cannot drift from what the test does.
+`book_spec.lua` does the same for `kwik book new`.
 
 `animation_support.lua` reproduces `kwik5-sample-books/Solar2D/App/animation`
 **once** — the first suite to run calls `prepare()`; the rest reuse the build — so
@@ -94,6 +109,7 @@ Per page it asserts:
 
 | assertion | what it proves |
 |---|---|
+| the printed `kwik page add` command describes the reference scene | the documentation is verified |
 | the scene declares exactly the reference layers, in order, with their classes | the reproduction is complete |
 | the scene declares the reference commands | `linear` needs `eventPlay` |
 | every `<layer>.lua` and `<layer>_<class>.lua` is **byte-identical** to the reference | the files are the reference's, not a lookalike |

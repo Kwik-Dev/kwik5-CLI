@@ -23,7 +23,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `6952605` = `origin/main`, working tree clean, 1 branch, 36 tracked files |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `kwik test` → **80 lunatest cases** (real CLI dispatch) |
+| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `kwik test` → **90 lunatest cases** (real CLI dispatch) |
 | History | 15 commits on `main`: initial CLI, tests, README, ISSUES, `run` logging, `--editor`, spec §19/§20/§21; the §19 implementation is on a branch |
 
 ## 3. What works today (implemented and verified)
@@ -170,7 +170,7 @@ parked as a future consideration. The ones most worth doing:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik          # binary: ./kwik
 go test ./...                        # 95 cases
-./kwik test                          # 80 lunatest cases against the real CLI
+./kwik test                          # 90 lunatest cases against the real CLI
 ./kwik version
 ./kwik --lua-dir lua version         # run Lua from disk, no rebuild (dev loop)
 ./kwik doctor <project> --offline     # fast, no network

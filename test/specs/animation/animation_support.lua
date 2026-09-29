@@ -271,6 +271,106 @@ function M.commands(page)
   return M.ref and M.ref.commands[page]
 end
 
+-- ---------------------------------------------------------------------------
+-- the command that creates a page
+-- ---------------------------------------------------------------------------
+
+-- page_args(page) is the exact `--layer`/`--command` tail handed to `page add`,
+-- with classes attached as `--layer <file>@class,class`. It is what build()
+-- runs, so the command shown by a spec is the command that ran.
+function M.page_args(page)
+  local args = {}
+  local page_dir = M.ANIM .. "/components/" .. page .. "/layers"
+  for _, layer in ipairs(M.layers(page) or {}) do
+    local spec = page_dir .. "/" .. layer.name .. ".lua"
+    if #layer.classes > 0 then
+      spec = spec .. "@" .. table.concat(layer.classes, ",")
+    end
+    args[#args + 1] = "--layer"
+    args[#args + 1] = spec
+  end
+  if #(M.commands(page) or {}) > 0 then
+    args[#args + 1] = "--command"
+    args[#args + 1] = table.concat(M.commands(page), ",")
+  end
+  return args
+end
+
+-- layers_from_args reads that tail back into { name, classes }, which is how a
+-- spec proves the shown command describes the reference scene.
+function M.layers_from_args(args)
+  local out = {}
+  for i = 1, #args do
+    if args[i] == "--layer" then
+      local spec = args[i + 1]
+      local path, classes = spec:match("^(.-)@(.*)$")
+      if not path then
+        path, classes = spec, nil
+      end
+      local name = (path:match("([^/]+)$") or path):gsub("%.lua$", "")
+      local list = {}
+      if classes then
+        for c in classes:gmatch("[^,]+") do
+          list[#list + 1] = c
+        end
+      end
+      out[#out + 1] = { name = name, classes = list }
+    end
+  end
+  return out
+end
+
+-- the readable spelling: one `--layer` per layer, with a `--class` after the
+-- layer it belongs to (the bare form attaches to the last --layer), and
+-- $KWIK_SAMPLE_BOOKS / <project> for the paths.
+local function display_path(path)
+  if path:sub(1, #M.REF) == M.REF then
+    return "$KWIK_SAMPLE_BOOKS" .. path:sub(#M.REF + 1)
+  end
+  return path
+end
+
+function M.layer_commands(page, project)
+  local lines = {}
+  for _, layer in ipairs(M.layers(page) or {}) do
+    local line = "  --layer "
+      .. display_path(M.ANIM .. "/components/" .. page .. "/layers/" .. layer.name .. ".lua")
+    if #layer.classes > 0 then
+      line = line .. " --class " .. table.concat(layer.classes, ",")
+    end
+    lines[#lines + 1] = line
+  end
+  if #(M.commands(page) or {}) > 0 then
+    lines[#lines + 1] = "  --command " .. table.concat(M.commands(page), ",")
+  end
+  return lines, (project or "<project>")
+end
+
+function M.page_command(page, project)
+  local lines, proj = M.layer_commands(page, project)
+  local cmd = { "kwik page add animation " .. page .. " --force --project " .. proj }
+  for _, line in ipairs(lines) do
+    cmd[#cmd + 1] = line
+  end
+  return table.concat(cmd, " \\\n")
+end
+
+function M.book_args(project)
+  local args = { "book", "new", "animation" }
+  for _, page in ipairs(M.ref and M.ref.pages or {}) do
+    args[#args + 1] = page
+  end
+  args[#args + 1] = "--no-layer"
+  args[#args + 1] = "--select"
+  args[#args + 1] = "--project"
+  args[#args + 1] = project or "<project>"
+  return args
+end
+
+function M.book_command(project)
+  return "kwik " .. table.concat(M.book_args(project), " ")
+end
+
 local function load_reference()
   if not kwik.fs.is_dir(M.ANIM) then
     return nil, "reference not found: " .. M.ANIM .. " (set KWIK_SAMPLE_BOOKS)"
@@ -312,29 +412,16 @@ local function build()
   local root = state.root
   make_project(root)
 
-  local argv = { "book", "new", "animation", "--no-layer", "--select", "--project", root }
-  for _, page in ipairs(M.ref.pages) do
-    argv[#argv + 1] = page
-  end
+  local argv = M.book_args(root)
   local code = cli.main(argv)
   if code ~= 0 then
     error("book new exited " .. tostring(code), 0)
   end
 
   for _, page in ipairs(M.ref.pages) do
-    local page_dir = M.ANIM .. "/components/" .. page .. "/layers"
     local page_argv = { "page", "add", "animation", page, "--force", "--project", root }
-    for _, layer in ipairs(M.ref.layers[page]) do
-      local spec = page_dir .. "/" .. layer.name .. ".lua"
-      if #layer.classes > 0 then
-        spec = spec .. "@" .. table.concat(layer.classes, ",")
-      end
-      page_argv[#page_argv + 1] = "--layer"
-      page_argv[#page_argv + 1] = spec
-    end
-    if #M.ref.commands[page] > 0 then
-      page_argv[#page_argv + 1] = "--command"
-      page_argv[#page_argv + 1] = table.concat(M.ref.commands[page], ",")
+    for _, arg in ipairs(M.page_args(page)) do
+      page_argv[#page_argv + 1] = arg
     end
     local page_code = cli.main(page_argv)
     if page_code ~= 0 then
@@ -426,6 +513,18 @@ function M.page_tests(suite, page)
     if not M.layers(page) then
       lunatest.skip("page " .. page .. " is not in the reference")
     end
+  end
+
+  suite.test_reproducing_command = function()
+    guard()
+    -- The command that creates this page, with one --layer per layer and the
+    -- class attached to it (or the @class shorthand build() actually runs).
+    print("")
+    print(M.page_command(page))
+    -- ...and its parameters are the reference scene, not a hand-written note.
+    lunatest.assert_equal(
+      layers_key(M.layers(page)),
+      layers_key(M.layers_from_args(M.page_args(page))))
   end
 
   suite.test_scene_declares_the_reference_layers = function()
@@ -550,6 +649,22 @@ function M.book_tests(suite)
 
   local function guard()
     M.need_reference()
+  end
+
+  suite.test_reproducing_command = function()
+    guard()
+    print("")
+    print(M.book_command())
+    -- the command names exactly the reference pages, in order
+    local args = M.book_args()
+    local pages = {}
+    for i = 4, #args do
+      if args[i] == "--no-layer" then
+        break
+      end
+      pages[#pages + 1] = args[i]
+    end
+    lunatest.assert_equal(table.concat(M.ref.pages, ","), table.concat(pages, ","))
   end
 
   suite.test_index_lists_the_reference_pages_in_order = function()
