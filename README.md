@@ -41,6 +41,8 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik new <name>` | create a project from the template; `--force` merges into an existing directory without overwriting |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
+| `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
+| `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
@@ -60,6 +62,14 @@ run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate
 doctor  --solar2d <path>   --offline
+book    --project <path>   --json
+book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
+          --replace <from>=<to>   --no-replace   --force   --force-index
+          --select   --dry-run   --json   --project <path>
+page    --project <path>
+page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
+          --replace <from>=<to>   --no-replace   --force   --force-index
+          --select   --dry-run   --json   --project <path>
 version --json
 ```
 
@@ -142,6 +152,65 @@ What is guaranteed:
 - if there is no repository yet, one is created and the initial commit covers everything
 
 It cannot *replace* a file, including a stale template script — see [ISSUES.md](ISSUES.md) #22.
+
+## Create a book and its pages
+
+`kwik book` and `kwik page` port `Scripts/create_book.command` and
+`Scripts/create_book_class.command`, without the shell scripts and without their
+platform divergence. They lay down **code only**: no PSDs, images, audio or
+video. Assets are yours (or a coding agent's) to copy in.
+
+```bash
+$K book                            # list the project's books
+$K book MyBook                     # …with its pages, flagging any mismatch with index.lua
+$K book new MyBook page1 page2     # a book skeleton + two pages (default layer: bg)
+$K page MyBook                     # list one book's pages
+$K page add MyBook page3           # add a page to an existing book
+$K page add MyBook page4 --layer layers/rect_0.lua --class particles
+```
+
+`book new` creates the same book-level skeleton the Kwik editor's own
+`create_book` does (`assets/audios/{long,short,sync/{en,jp}}`, `assets/fonts`,
+`assets/images`, `assets/particles`, `assets/sprites`, `assets/thumbnails`,
+`assets/videos`, `assets/www`, `commands/`, `components/`, `models/`). Each page
+gets `components/<page>/{audios/{long,short,sync},groups,layers,page,timers,variables,joints}`,
+`assets/images/<page>/`, `commands/<page>/`, `models/<page>/`, `<page>.lua`, and
+the default `components/<page>/layers/bg.lua`.
+
+`index.lua` is always **merged**, never replaced: new pages are appended in order
+and existing ones are left alone. A hand-written `index.lua` the parser cannot
+read is refused (exit 3) rather than guessed at; `--force-index` regenerates it
+destructively.
+
+### Book and page options
+
+```
+book new   <book> [<page>…]     page add   [<book>] [<page>…]
+  --pages <a,b>   --layer <file.lua>   --src <file.lua>
+  --class <a,b>   --no-layer           --replace <from>=<to>
+  --no-replace    --force              --force-index
+  --select        --dry-run            --json    --project <path>
+```
+
+- **`--layer`** is resolved absolute, else against the project root, else against
+  `Solar2D/` (the scripts' working directory); the one that matched is printed.
+  It is copied to `components/<page>/layers/<layer>.lua`, and the scene names it.
+- **`--class`** is repeatable and comma-separated. For each name `c`, the sibling
+  `<file-dir>/<layer>_c.lua` must exist; a missing sibling is exit 3 naming the
+  exact path, never a half-built page.
+- Inside a class file the scripts' hardcoded rewrite is applied by default:
+  `emitter_gemini.lua` → `<page>.json`. `--replace from=to` adds or overrides
+  entries (`{page}` expands to the page name), and `--no-replace` disables it.
+- **`--no-layer`** writes a bare skeleton with `layers = { }`.
+- **`--select`** also points the Simulator at what was made by updating `env.book`
+  (and `env.page`) in `Solar2D/main.lua`. It is opt-in because it edits a tracked
+  file, and it is idempotent.
+- **`--force`** overwrites an existing page's files. It never touches `index.lua`
+  or `assets/model.lua`, and without it an existing page is reported and skipped.
+
+**Book resolution** when no book is named: `--book` → `env.book` in
+`Solar2D/main.lua` → the only directory under `Solar2D/App/` → exit 3 listing the
+candidates.
 
 ## Run, inspect, update
 
@@ -275,7 +344,7 @@ $K new Broken --template https://github.com/kwiksher/kwik5-project-template.git 
 
 ```bash
 go test ./...                           # expect: ok / ok
-go test ./... -v                        # 52 named cases
+go test ./... -v                        # 94 cases (including subtests)
 go test -run TestCopyTree -v ./host     # a single group
 go vet ./...
 ```
@@ -283,7 +352,9 @@ go vet ./...
 Coverage: the host syscall surface (`fs.copy_tree` merge semantics, `exec` exit codes,
 `cwd`, env-override precedence, `spawn`, JSON encoding rules, Simulator/skins discovery)
 and the Lua contracts (`lib/args` parsing, the manifest round trip, the exit-9 structured
-failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua-dir`).
+failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua-dir`, and
+`lib/scaffold`: index parsing/merging, scene rendering, the class-sibling rule, the
+no-overwrite and dry-run rules).
 
 ## Development
 

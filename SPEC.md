@@ -468,7 +468,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
-| `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | **spec'd, not implemented** |
+| `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | done |
 | Modify / remove (§20): `layer set`, `page`/`layer`/`book remove` | **spec'd, not implemented** |
 | Rename (§21): `book`/`page`/`layer rename` | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
@@ -524,8 +524,10 @@ copied to `/tmp/kwik5-spike-backup/` before deletion.
 
 ## 19. Book and page scaffolding (`kwik book`)
 
-Status: **spec'd, not implemented.** Ports `Scripts/create_book.command` and
-`Scripts/create_book_class.command` (and the `.bat` twins, which are behaviourally identical)
+Status: **implemented** — `lua/lib/scaffold.lua`, `lua/commands/book.lua`,
+`lua/commands/page.lua`, `scaffold_test.go` (2026-09-29). Ports
+`Scripts/create_book.command` and `Scripts/create_book_class.command`
+(and the `.bat` twins, which are behaviourally identical)
 into the CLI, the same way `--editor` ports `startSolar2D.command`.
 
 ### 19.1 What the two scripts do today (verified)
@@ -792,6 +794,36 @@ project-root-relative ones without ambiguity.*
 
 **Q17.** Once the CLI can do this, do `create_book*` stay in `kwik5-project-template` for users
 on older CLIs, or are they removed?
+
+### 19.8 Resolved at implementation (2026-09-29)
+
+- **Q10 yes** — `--class` is repeatable and comma-separated.
+- **Q11 editor parity** — the default layer is the plugin's `bg.lua`, with
+  `Scripts/background.lua` reachable as `--layer Scripts/background.lua`, and
+  `--no-layer` for a bare skeleton.
+- **Q12 refuse, with `--force-index`** — an `index.lua` the parser cannot read is exit 3;
+  `--force-index` regenerates it destructively.
+- **Q13 default-on** — `emitter_gemini.lua` → `<page>.json`; disable with `--no-replace`,
+  extend with `--replace from=to` (`{page}` expands to the page name).
+- **Q14 opt-in `--select`** — updates `env.book` (and `env.page`) in `Solar2D/main.lua`,
+  reports the change and is idempotent.
+- **Q15/Q16 yes** — layer and book resolution as proposed.
+- **Q17 unanswered here** — removing `create_book*` from `kwik5-project-template` is an
+  upstream decision; the CLI does not depend on them.
+
+Two deliberate departures from §19.5's letter:
+
+- **Book skeleton.** §21.5 corrects `book new` to the editor's full book-level skeleton
+  (which `Scripts/create_book.command` does not create); that is what shipped, and Q29 is
+  therefore **yes**.
+- **`index.lua` quoting.** The scripts emit `'page1', 'page2',` on one line; the CLI emits
+  the editor's one-per-line double-quoted form, which the reference books use and which the
+  parser accepts in either style. Headers and comments are preserved when merging.
+
+The generated `<page>.lua` keeps the scripts' inline shape from §19.5, so a CLI-made page
+is byte-comparable with one the shell scripts make. The editor's newer
+`resources/template/pageX.lua` renders a `local model = {...}` shape instead; adopting it
+would change every generated scene and is a separate decision.
 
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 
@@ -1080,4 +1112,4 @@ answer before `layer rename` can claim to be complete.
 
 **Q29.** Should `kwik book new` create the editor's book-level skeleton (§21.5) even though
 `Scripts/create_book.command` — which §19 ports — does not? It changes what a CLI-made project
-contains.
+contains. — **resolved: yes**; implemented in §19.8.

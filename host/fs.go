@@ -20,6 +20,12 @@ func fsIsFileFn(L *lua.LState) int {
 	return ok(L, lua.LBool(err == nil && st.Mode().IsRegular()))
 }
 
+// fsIsDirFn implements kwik.fs.is_dir(path) -> bool (directory only).
+func fsIsDirFn(L *lua.LState) int {
+	st, err := os.Stat(L.CheckString(1))
+	return ok(L, lua.LBool(err == nil && st.IsDir()))
+}
+
 // fsReadFn implements kwik.fs.read(path) -> data | nil, err.
 func fsReadFn(L *lua.LState) int {
 	data, err := os.ReadFile(L.CheckString(1))

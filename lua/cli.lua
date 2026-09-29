@@ -14,6 +14,8 @@ local COMMANDS = {
   update = "commands.update",
   run = "commands.run",
   doctor = "commands.doctor",
+  book = "commands.book",
+  page = "commands.page",
   version = "commands.version",
   help = "commands.help",
 }
