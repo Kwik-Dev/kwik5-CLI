@@ -44,8 +44,10 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
 | `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
+| `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
+| `kwik command remove` | remove a command action from pages |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
-| `kwik test [file]` | run the lunatest specs in `test/specs/` |
+| `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
@@ -76,13 +78,20 @@ page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --select   --dry-run   --json   --project <path>
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
-           --size <ss|s|m|l|ll|WxH>   --dummy-size <same>   --color <name|#rrggbb>
+           --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
+           --dummy-size <same>   --color <name|#rrggbb>
            --dummy-color <name|#rrggbb>   --no-dummy   --force
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer remove <layer>   --class <name>   --images
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+command    --book <b>   --pages <a,b>   --json   --project <path>
+command add <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
+           --force   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+command set <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
+           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+command remove <name>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 version --json
 ```
 
@@ -254,7 +263,7 @@ things, and only one of them needs pixels:
 
 ```bash
 $K layer --book MyBook                                   # list a page's layers, in scene order
-$K layer add star --book MyBook --pages page1 page2       # a rectangle, 960x640, centred
+$K layer add star --book MyBook --pages page1 page2       # a rectangle, 960x640, tiled
 $K layer add label --shape new_text --book MyBook --pages page1
 $K layer add logo --image --book MyBook --pages page1 \
         --dummy-size l --dummy-color gray                 # no asset? a placeholder is generated
@@ -269,7 +278,9 @@ $K layer remove logo --images --book MyBook --pages page1
 - **`layer add` creates a shape by default** — a shape needs no asset, so it can always
   succeed. `--shape new_rectangle|new_ellipse|new_text` picks it; `--image` makes an image
   layer instead. `--size ss|s|m|l|ll|<WxH>` sets the geometry (fractions of the canvas, which
-  is 1920×1280 in landscape) and `--color <name|#rrggbb>` the fill.
+  is 1920×1280 in landscape) and `--color <name|#rrggbb>` the fill. Generated layers **tile the
+  page** (2×2 for the default `m`), so they do not stack; `--x`/`--y`/`--rotation` place one
+  explicitly instead.
 - **From scratch is the default; importing an exporter's file is opt-in.** `--layer
   <file.lua>[@<class>,…]` copies an existing layer file and its class siblings, the same
   semantics as `page add --layer`. That is the only way the CLI ever reads an
@@ -309,6 +320,38 @@ $K layer remove logo --images --book MyBook --pages page1
   defaults to every page in the book.
 - A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than
   rewritten, and `remove` is all-or-nothing across pages.
+
+### Command actions
+
+A page's `commands` list names **ActionCommands** — the editor's `kwik/editor/action` shape
+`{ name, actions = [ { command = "<class>.<verb>", params = { … } } ] }`, e.g. `animation.play`,
+`audio.play`, `page.gotoPage`. Each name maps to `commands/<page>/<name>.lua` plus
+`models/<page>/commands/<name>.json` (SPEC.md §19.10).
+
+`book new` / `page add --command <name>[,<name>…]` record the names in the scene. `kwik command`
+manages them afterwards:
+
+```bash
+$K command --book MyBook --pages page1               # list, with a module/model check
+$K command add nextPage --book MyBook --pages page1 \
+   --actions-file next.json                          # render from an action list
+$K command add actEn --book MyBook --pages page1 \
+   --from commands/page1/actEn.lua                   # or import a module verbatim
+$K command set actEn --book MyBook --pages page1 \
+   --actions '[{"command":"animation.play","params":{"target":"star"}}]'  # edit its actions
+$K command remove nextPage --book MyBook --pages page1
+```
+
+- **`--actions <json>` / `--actions-file <path>`** renders `commands/<page>/<name>.lua` from the
+  plugin's `actionX.lua` template and writes the model JSON. Every `<class>.<verb>` is checked
+  against the plugin's `editor/action/_model.lua`; an unknown one is exit 3 listing what exists.
+  The JSON is the bare action list or the editor's `{ name, actions }` object.
+- **`--from <file.lua>`** is the opt-in import (like `layer --layer`): the module is copied
+  byte-for-byte and its `ActionCommand.model` becomes the model JSON.
+- **`--empty`** writes a command with no actions, for a hand-written `:execute`.
+- **`command set`** re-renders the module and model from the new action list and leaves the scene
+  entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
+  (exit 3) unless `--force` when the command is already there; the list is a set.
 
 ## Run, inspect, update
 
@@ -458,9 +501,10 @@ structured failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua
 `lib/scaffold`: index parsing/merging, scene rendering, the class-sibling rule, multi-layer
 pages, the no-overwrite and dry-run rules).
 
-The `test/specs/` suites are lunatest specs run headlessly by `kwik test`. They drive the CLI's
-own dispatch (`cli.main`) and reproduce `kwik5-sample-books/Solar2D/App/animation` end to end —
-see [test/README.md](test/README.md).
+The `test/specs/` recipes and the `test/internal/` tests are lunatest specs run headlessly by
+`kwik test`. They drive the CLI's own dispatch (`cli.main`) and reproduce
+`kwik5-sample-books/Solar2D/App/animation` and `…/interaction` end to end — see
+[test/README.md](test/README.md).
 
 ## Development
 

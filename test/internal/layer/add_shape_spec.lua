@@ -1,7 +1,7 @@
 --- add_shape_spec.lua
 -- `kwik layer add` for the default kind: a shape, which needs no pixel asset.
 
-local S = require("layer_support")
+local S = require("crud_support")
 local M = {}
 
 S.suite(M)
@@ -24,15 +24,41 @@ function M.test_creates_a_rectangle_by_default()
   lunatest.assert_equal("bg,star", S.scene_names())
 end
 
-function M.test_geometry_is_the_m_preset_centred_on_the_canvas()
+function M.test_geometry_is_the_m_preset_tiled_on_the_canvas()
   S.reset()
   lunatest.assert_equal(0, S.add("star"))
   local src = S.read(layer_file("star"))
-  -- landscape canvas is 1920x1280, so m is 960x640 and the centre is 960,640
+  -- landscape canvas is 1920x1280, so m is 960x640 and two fit per row/column;
+  -- the project already has `bg`, so `star` takes the next cell (top-right)
   lunatest.assert_match("width    =  960", src)
   lunatest.assert_match("height    =  640", src)
-  lunatest.assert_match("x        = 960", src)
-  lunatest.assert_match("y        = 640", src)
+  lunatest.assert_match("x        = 1440", src)
+  lunatest.assert_match("y        = 320", src)
+end
+
+function M.test_layers_tile_instead_of_stacking_on_the_centre()
+  S.reset()
+  lunatest.assert_equal(0, S.add("a"))
+  lunatest.assert_equal(0, S.add("b"))
+  -- bg is top-left, `a` top-right, `b` bottom-left: no two share a position
+  lunatest.assert_match("x        = 1440", S.read(layer_file("a")))
+  lunatest.assert_match("y        = 320", S.read(layer_file("a")))
+  lunatest.assert_match("x        = 480", S.read(layer_file("b")))
+  lunatest.assert_match("y        = 960", S.read(layer_file("b")))
+end
+
+function M.test_an_explicit_position_and_rotation()
+  S.reset()
+  lunatest.assert_equal(0, S.add("star", "--x", "100", "--y", "200", "--rotation", "45"))
+  local src = S.read(layer_file("star"))
+  lunatest.assert_match("x        = 100", src)
+  lunatest.assert_match("y        = 200", src)
+  lunatest.assert_match("rotation = 45", src)
+end
+
+function M.test_a_non_numeric_position_is_a_usage_error()
+  S.reset()
+  lunatest.assert_equal(1, S.add("star", "--x", "left"))
 end
 
 function M.test_size_presets_and_an_explicit_size()

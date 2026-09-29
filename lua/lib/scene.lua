@@ -345,4 +345,116 @@ function M.set_classes(src, name, classes)
   return src:sub(1, e.first - 1) .. replaced .. src:sub(e.last + 1)
 end
 
+-- ---------------------------------------------------------------------------
+-- the scene's `commands = { "a", "b" }` list
+-- ---------------------------------------------------------------------------
+
+-- locate the `commands = { … }` list of a scene, in either shape.
+function M.locate_commands(src)
+  if not src then
+    return nil, "no scene"
+  end
+  local s, open = src:find("commands%s*=%s*{")
+  if not s then
+    return nil, "no `commands = { … }` list"
+  end
+  local close = match_brace(src, open)
+  if not close then
+    return nil, "`commands = {` is never closed"
+  end
+  return { open = open, close = close }
+end
+
+-- parse_commands(src) -> { name, … } | nil, reason
+function M.parse_commands(src)
+  local block, reason = M.locate_commands(src)
+  if not block then
+    return nil, reason
+  end
+  local names = {}
+  for name in src:sub(block.open + 1, block.close - 1):gmatch("['\"]([^'\"]+)['\"]") do
+    names[#names + 1] = name
+  end
+  return names
+end
+
+-- has_command(src, name) -> bool
+function M.has_command(src, name)
+  for _, n in ipairs(M.parse_commands(src) or {}) do
+    if n == name then
+      return true
+    end
+  end
+  return false
+end
+
+-- insert_command(src, name) -> src', added | nil, reason
+--
+-- Idempotent: an already-named command returns the source unchanged with
+-- added = false.
+function M.insert_command(src, name)
+  local block, reason = M.locate_commands(src)
+  if not block then
+    return nil, reason
+  end
+  if M.has_command(src, name) then
+    return src, false
+  end
+
+  local inner = src:sub(block.open + 1, block.close - 1)
+  if trim(inner) == "" then
+    return src:sub(1, block.open) .. ' "' .. name .. '" ' .. src:sub(block.close), true
+  end
+  if inner:find("\n") then
+    return src:sub(1, block.close - 1) .. '\n      "' .. name .. '",' .. src:sub(block.close), true
+  end
+
+  -- inline: keep the list on one line, with a comma before the new entry
+  local head = src:sub(1, block.close - 1)
+  local tail = head:match("([ \t]*)$") or ""
+  local body = head:sub(1, #head - #tail)
+  if body:sub(-1) ~= "," then
+    body = body .. ","
+  end
+  return body .. ' "' .. name .. '"' .. tail .. src:sub(block.close), true
+end
+
+-- remove_command(src, name) -> src' | nil, reason
+function M.remove_command(src, name)
+  local block, reason = M.locate_commands(src)
+  if not block then
+    return nil, reason
+  end
+  local inner = src:sub(block.open + 1, block.close - 1)
+
+  local start, stop
+  for _, quote in ipairs({ '"', "'" }) do
+    local quoted = quote .. name .. quote
+    local s, e = inner:find(quoted, 1, true)
+    if s then
+      start, stop = s, e
+      break
+    end
+  end
+  if not start then
+    return nil, "no command " .. name
+  end
+
+  if inner:sub(stop + 1):match("^%s*,") then
+    -- drop the entry and the comma that followed it
+    local comma = inner:find(",", stop + 1, true)
+    inner = inner:sub(1, start - 1) .. inner:sub(comma + 1)
+  else
+    -- last entry: drop the comma that preceded it
+    local before = inner:sub(1, start - 1)
+    local comma = before:match(",%s*$")
+    if comma then
+      before = before:sub(1, #before - #comma)
+    end
+    inner = before .. inner:sub(stop + 1)
+  end
+
+  return src:sub(1, block.open) .. inner .. src:sub(block.close)
+end
+
 return M

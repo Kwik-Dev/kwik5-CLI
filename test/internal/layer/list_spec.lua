@@ -1,7 +1,7 @@
 --- list_spec.lua
 -- `kwik layer` — the read half of layer CRUD.
 
-local S = require("layer_support")
+local S = require("crud_support")
 local M = {}
 
 S.suite(M)

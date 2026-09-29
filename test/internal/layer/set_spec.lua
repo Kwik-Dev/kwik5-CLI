@@ -1,7 +1,7 @@
 --- set_spec.lua
 -- `kwik layer set` — the update half of layer CRUD (SPEC.md §20).
 
-local S = require("layer_support")
+local S = require("crud_support")
 local M = {}
 
 S.suite(M)

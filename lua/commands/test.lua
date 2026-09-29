@@ -5,6 +5,10 @@
 -- CLI from the inside: `require("cli").main(argv)` runs the real dispatch and
 -- exit-code contract, and `kwik.fs` inspects the result.
 --
+-- Specs live in two places, scanned by default in this order: `test/specs/`
+-- (the public recipes) and `test/internal/` (the internal tests). Positional
+-- files or directories, or `--dir`, override the default.
+--
 -- lunatest was written for Solar2D, so two small things are shimmed:
 --   * `getEnv(3)` (Corona) is answered with the global environment, which is
 --     what makes top-level `test_*` functions in a spec discoverable;
@@ -16,7 +20,7 @@ local log = require("lib.log")
 
 local M = {}
 
-local DEFAULT_DIR = "test/specs"
+local DEFAULT_DIRS = { "test/specs", "test/internal" }
 local DEFAULT_LUNATEST = "test/lunatest.lua"
 
 local function find_lunatest(root, override)
@@ -57,7 +61,7 @@ local function collect_specs(dir, files)
   end
 end
 
-local function spec_files(positional, dir)
+local function spec_files(positional, dirs)
   local files = {}
   for _, p in ipairs(positional) do
     if kwik.fs.is_dir(p) then
@@ -71,7 +75,11 @@ local function spec_files(positional, dir)
     return files
   end
 
-  collect_specs(dir, files)
+  for _, dir in ipairs(dirs) do
+    if kwik.fs.is_dir(dir) then
+      collect_specs(dir, files)
+    end
+  end
   table.sort(files)
   return files
 end
@@ -157,11 +165,14 @@ end
 
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
-  local dir = args.value(ctx, "dir", DEFAULT_DIR)
-
-  local specs = spec_files(ctx.positional, dir)
+  local dirs = args.list(ctx, "dir")
+  if #dirs == 0 then
+    dirs = DEFAULT_DIRS
+  end
+  local specs = spec_files(ctx.positional, dirs)
   if #specs == 0 then
-    log.failure(1, "no spec files found", "usage: kwik test [<spec.lua>…] [--dir test/specs]")
+    log.failure(1, "no spec files found",
+      "usage: kwik test [<spec.lua>…] [--dir test/specs] [--dir test/internal]")
   end
 
   local lunatest_path, tried = find_lunatest(root, args.value(ctx, "lunatest"))

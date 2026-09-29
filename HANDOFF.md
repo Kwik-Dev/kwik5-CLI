@@ -24,7 +24,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | `main` | `21f7652` = `origin/main` (unchanged this session) |
 | Branch | `feat/book-page-scaffolding` @ `5e6776e`, 13 commits, clean tree, **not pushed** |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **102 cases**, `go vet`/`gofmt` clean; `kwik test` → **143 lunatest cases**, 561 assertions |
+| Tests | `go test ./...` → 2 packages ok, `go vet`/`gofmt` clean; `kwik test` → **226 passed, 0 failed, 0 error(s), 3 skipped** across 27 specs (see §3 “Test status”) |
 | Commits | `9569edc` §19 book/page → `28073bb` multi-layer pages + first e2e → `d5a2ec4` lunatest in `test/` → `df5eba8` byte-identical files + properties → `23ed73a` one spec per page → `64f9597` print the command → `e607ded`/`19d0fad`/`99cec3c` spec §19.9 layer kinds + dummy presets → `7faf0c7` layer CRUD → `d14806d` animation specs via `layer add --layer` → `cd96eac` §19.8.1 two paths → `5e6776e` generate classes from scratch |
 
 ## 3. What works today (implemented and verified)
@@ -35,7 +35,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua`, `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (`file@class` per layer) and `--command` fills the scene's commands |
 | `kwik layer` (§19.9, §20) | done — `list`, `add`, `set`, `remove` (below) |
-| `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under `--dir` (default `test/specs`), accepts files or a directory, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>` |
+| `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under the default dirs (`test/specs`, then `test/internal`), or under files/`--dir` you pass, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>` |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
 | `kwik version` / `help` | done |
@@ -82,6 +82,50 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
 - `kwik new RealBook` against upstream installs plugin `20260518-1743` with a clean tree and
   `doctor` exits 0. `run`'s launch path is otherwise verified with `--solar2d /bin/echo`.
 
+### Test status
+
+`go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
+`./kwik test` — **226 passed, 0 failed, 0 error(s), 3 skipped** across 27 specs; every spec
+also passes **on its own** (each is run per file below).
+
+**Public recipes** — `test/specs/`:
+
+- [x] `animation/book_spec.lua` — 6 passed
+- [x] `animation/blink_spec.lua` — 11 passed
+- [x] `animation/bounce_spec.lua` — 11 passed
+- [x] `animation/filter_spec.lua` — 11 passed
+- [x] `animation/linear_spec.lua` — 11 passed
+- [x] `animation/path_spec.lua` — 11 passed
+- [x] `animation/pulse_spec.lua` — 11 passed
+- [x] `animation/rotation_spec.lua` — 11 passed
+- [x] `animation/switch_spec.lua` — 11 passed
+- [x] `animation/tremble_spec.lua` — 11 passed
+- [x] `animation/flags_spec.lua` — 3 passed
+- [x] `animation/import_spec.lua` — 2 passed
+- [x] `interaction/book_spec.lua` — 2 passed
+- [x] `interaction/button_spec.lua` — 9 passed, 1 skipped (no action-bearing command)
+- [x] `interaction/shake_spec.lua` — 10 passed
+- [x] `interaction/spin_spec.lua` — 9 passed, 1 skipped
+- [x] `interaction/swipe_spec.lua` — 9 passed, 1 skipped
+- [x] `layer/book_spec.lua` — 2 passed
+- [x] `layer/properties_spec.lua` — 5 passed
+- [x] `layer/addCode_spec.lua` — 5 passed
+- [x] `layer/lang_spec.lua` — 5 passed
+
+**Internal** — `test/internal/`:
+
+- [x] `layer/add_shape_spec.lua` — 17 passed
+- [x] `layer/add_image_spec.lua` — 7 passed
+- [x] `layer/list_spec.lua` — 4 passed
+- [x] `layer/set_spec.lua` — 15 passed
+- [x] `layer/remove_spec.lua` — 7 passed
+- [x] `layer/scene_spec.lua` — 10 passed
+
+**Go unit tests** (`go test ./...`):
+
+- [x] root package (`action_test.go`, `scaffold_test.go`, `embed_test.go`) — ok
+- [x] `host` package (`fs`, `json`, `exec`, `platform`, `image`) — ok
+
 ## 4. What is only spec'd (no code yet)
 
 | Spec | Scope | Questions |
@@ -119,7 +163,7 @@ These cost real time. All were hit in this or the previous session.
      `no`/`full` there.
 
 2. **`test/` mixes committed specs and scratch projects.** `/test/*` is ignored with
-   `!/test/README.md`, `!/test/lunatest.lua`, `!/test/specs/**` re-included. `test/sample-books`
+   `!/test/README.md`, `!/test/lunatest.lua`, `!/test/specs/**`, `!/test/internal/**` re-included. `test/sample-books`
    is a 40 MB project fixture (reference `Solar2D/` minus `App/`/`Photoshop/`, the `kwiksher`
    plugin resolved from a symlink into a real dir, `Scripts/`, a manifest); `test/MyBook` is the
    owner's. `kwik doctor test/sample-books --offline` exits 0 and it boots.
@@ -199,15 +243,23 @@ These cost real time. All were hit in this or the previous session.
 
 **Tests**
 
-- `test/specs/layer/` = from scratch (kinds, presets, dummies, conflicts) + the import reporting.
-  `layer_support.lua` copies the plugin's `shape/` templates and reads PNG sizes from the IHDR
+- Layout: **public recipes** under `test/specs/` (`animation/`, `interaction/`, `layer/`), one
+  `<page>_spec.lua` per page with `M.props` + `t1` (create) + `t2` (modify) + `S.page_tests(…)`;
+  **internal** under `test/internal/` (`layer/` CRUD edge cases) and the Go `*_test.go`.
+  `kwik test` scans `test/specs` then `test/internal` by default.
+- `test/internal/layer/` = from scratch (kinds, presets, dummies, conflicts) + the import reporting.
+  `crud_support.lua` copies the plugin's `shape/` templates and reads PNG sizes from the IHDR
   header (no decoder needed).
 - `test/specs/animation/` = one spec per page, building the book **from scratch**
   (`book new --no-layer`, `page add --no-layer`, one `kwik layer add --shape … --class …` per
   layer) and checking the scene against the reference plus that every generated file is the
   template's output and compiles. `import_spec.lua` is the single opt-in `--layer` case
   (byte-identical). Byte-identity is **not** asserted for the generated layers, by design.
-- `animation_support.lua` builds once and the suites share it; `_G.KWIK_TEST_CLEANUP` removes the
+- `test/specs/interaction/` = the reference `interaction` pages built from scratch, then their
+  action commands added (`command add --from`); `t2` edits a command (`command set $PROPS`) and
+  restores it. `test/specs/layer/` = the reference `layer` book's CRUD recipes (`add`/`set`/
+  `remove`).
+- Each `*_support.lua` builds once and the suites share it; `_G.KWIK_TEST_CLEANUP` removes the
   temp project. `KWIK_E2E_KEEP=1` keeps it.
 - **`kwik test` needs a fresh `go build -o kwik ./cmd/kwik`** (see gotcha 0).
 
@@ -259,9 +311,10 @@ parked. The ones most worth doing:
 ```bash
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
-go test ./...                         # 102 cases
-./kwik test                           # 143 lunatest cases against the real CLI
+go test ./...                         # 2 packages (unit + contract tests)
+./kwik test                           # public recipes + internal tests: 226 passed
 ./kwik test test/specs/layer/         # one group (a directory works)
+./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
 ./kwik version
 ./kwik doctor <project> --offline     # fast, no network

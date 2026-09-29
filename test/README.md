@@ -7,6 +7,21 @@ Two layers:
 | `go test ./...` | unit and contract tests for the Go host and the Lua libs |
 | `kwik test` | lunatest specs that drive the real CLI, headlessly |
 
+## Public recipes vs internal tests
+
+The specs come in two kinds, and the difference is deliberate:
+
+| | |
+|---|---|
+| **public recipes** | `test/specs/animation/`, `test/specs/interaction/` and `test/specs/layer/` — one `<page>_spec.lua` per page of a sample book. Each is a self-contained, copy-pasteable recipe in the same shape: `M.props`, `t1` (create the page), `t2` (modify it), `S.page_tests(M, "<page>", t1, t2)`. They document how the CLI reproduces a book. |
+| **internal tests** | `test/internal/layer/` (CRUD edge cases), the `*_support.lua` modules (the build/assert machinery the recipes `require`), and the Go `*_test.go` unit tests. |
+
+A public recipe carries only the raw CLI commands a user would type; everything
+else — reference parsing, the shared build, the assertions — lives in the support
+module beside it. `$PROJECT` expands to the recipe's temporary project and
+`$KWIK_SAMPLE_BOOKS` to the reference checkout, so the blocks are copyable shell
+commands too.
+
 ## lunatest specs
 
 `test/lunatest.lua` is the same library the Solar2D projects bundle
@@ -15,15 +30,17 @@ it inside the CLI's own Lua VM — no Lua interpreter, no Node, no npm.
 
 ```bash
 cd kwik5-CLI
-./kwik test                                              # every *_spec.lua under test/specs/
+./kwik test                                              # every *_spec.lua under test/specs/ and test/internal/
 ./kwik test test/specs/animation/blink_spec.lua          # one spec
+./kwik test test/internal/                               # only the internal tests
 ./kwik test --verbose                                    # keep the CLI's own output
 ./kwik test --json                                       # machine-readable summary
 ```
 
-Specs are discovered as `*_spec.lua` at any depth under `--dir` (default
-`test/specs`), and each spec's directory is put on `package.path`, so a spec can
-`require` a support module that sits next to it.
+Specs are discovered as `*_spec.lua` at any depth under the default dirs
+(`test/specs`, then `test/internal`), or under whatever files/dirs/`--dir` you
+pass. Each spec's directory is put on `package.path`, so a spec can `require` a
+support module that sits next to it.
 
 `lunatest` prints progress dots, the totals line, and a `FAIL:`/`SKIP:` block per
 problem; `kwik test` exits 1 when anything failed or errored, 0 otherwise.
@@ -49,7 +66,8 @@ runner's output stays readable. Real failures are still reported.
 
 ## `test/specs/animation/`
 
-One file per page, plus the shared machinery:
+The canonical **public recipes**: one `<page>_spec.lua` per page, plus the internal
+shared machinery.
 
 ```
 animation/
@@ -164,13 +182,14 @@ reference page was created (`book_spec.lua`).
 `--layer <reference file>` and checks the copy is byte-identical and reported as
 `source = "exporter"`.
 
-## `test/specs/layer/`
+## `test/internal/layer/`
 
-Layer CRUD (`kwik layer`), against a small throwaway project:
+Layer CRUD (`kwik layer`), against a small throwaway project — the **internal**
+side of the suite:
 
 ```
 layer/
-├── layer_support.lua   build the project, run the CLI, read scenes and PNG sizes
+├── crud_support.lua    build the project, run the CLI, read scenes and PNG sizes
 ├── add_shape_spec.lua  shape is the default; presets, colours, conflicts, dry-run
 ├── add_image_spec.lua  reuse an existing asset, or a generated dummy at 1x/2x/4x
 ├── list_spec.lua       the read half, and the refusals
@@ -179,7 +198,7 @@ layer/
 └── scene_spec.lua      lib.scene directly: both scene shapes
 ```
 
-`layer_support.lua` copies the plugin's `shape/` templates from the reference
+`crud_support.lua` copies the plugin's `shape/` templates from the reference
 checkout, so `layer add` renders real templates; without the reference the
 suites skip. It also exposes a PNG-header reader so the dummy's size can be
 asserted without a decoder.
@@ -188,6 +207,124 @@ These specs cover the **from-scratch** path — the default — and the opt-in
 **import** path (`--layer <file>`), including that the report distinguishes them
 (`"source": "generated" | "exporter" | "file"`).
 
+## `test/specs/interaction/`
+
+Command actions (`kwik command`) on the reference **`interaction`** book, laid out like
+`test/specs/animation/`: a book directory with one spec per page.
+
+```
+interaction/
+├── interaction_support.lua  the build, the reference comparison, the assertions
+├── book_spec.lua            index order, every page present, its reference layers
+├── button_spec.lua          ┐
+├── shake_spec.lua           │  one page each: layers, commands, modules, models
+├── spin_spec.lua            │
+└── swipe_spec.lua           ┘
+```
+
+Each page spec carries the raw CLI commands it runs, like the animation specs —
+`M.props`, `t1` creates the page from scratch (its layers and classes, then its
+commands; run once by the shared build), `t2` edits a command (run by the suite,
+then restored):
+
+```lua
+M.props = {
+  { command = "animation.play", params = { target = "rect_0" } },
+}
+
+local t1 = [[
+kwik page add interaction spin --force --no-layer --project $PROJECT
+kwik layer add bg --book interaction --pages spin --project $PROJECT --shape new_rectangle
+kwik layer add rect_0 --book interaction --pages spin --project $PROJECT --shape new_rectangle --class spin
+kwik layer add ellipse_0 --book interaction --pages spin --project $PROJECT --shape new_ellipse
+kwik command add spinAction --book interaction --pages spin --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/spin/spinAction.lua
+]]
+
+local t2 = [[
+kwik command set spinAction --book interaction --pages spin --project $PROJECT --actions '$PROPS'
+]]
+
+S.page_tests(M, "spin", t1, t2)
+```
+
+`$PROPS` expands from `M.props` — as `key=value` arguments when it is a map (the
+animation recipes) and as the JSON `--actions` list when it is a list of action
+tables (the interaction recipes).
+
+`interaction_support.lua` reproduces the pages that use action commands (`button`, `shake`,
+`spin`, `swipe`) **from scratch**: `book new interaction <pages> --no-layer` lays down the book,
+the plugin's `components/pageX` (the `shape/` templates and the `<group>/` class defaults) and
+`commands/pageX` templates and `editor/action/_model.lua` are copied in, and then each page's
+`t1` runs: `page add --no-layer`, one `layer add --shape … --class …` per scene layer, and one
+`command add --from <reference module>` per scene command. Nothing is read from the reference's
+layer files — only its scenes (the target) and its command modules (the opt-in import).
+
+Per page it asserts:
+
+| assertion | what it proves |
+|---|---|
+| the reproduced page has the reference's layer/class structure, in order | the scratch page matches the reference (read back by `kwik layer list`) |
+| every layer and class file was generated and compiles | the layer body is the plugin's `shape/<kind>.lua`; the class is the plugin's defaults |
+| the raw `t1` block's `command add` names match the reference scene | the copyable commands cannot drift from the reference |
+| every reference command is in the scene list, in order | the scene is reproduced (the list is a set) |
+| every command has a module and a model | the paired files are written |
+| each imported module is byte-identical to the reference | the import path copies, not re-renders |
+| every module compiles | the generated/imported code is valid Lua |
+| each model JSON round-trips the module's `ActionCommand.model` | the declarative half survives |
+| the raw `t2` `command set` edit changes the module and its action list, and restoring the reference module puts the page back | the edit path |
+| a rendered command carries the action list | the `--actions-file` render path (`shake` only; the other pages skip it) |
+
+plus the book's index order and that every action page exists, in `book_spec.lua`.
+
+The interaction book's `shake` page names `shakeAction` twice; the CLI's list is a set, so the
+suite normalises the reference and the built list before comparing. The render test's
+temporary `renderedCommand` is filtered out of the order comparison and removed afterwards, so
+the tests do not depend on lunatest's order.
+
+`lib.action`'s catalog/validate/render and `lib.scene`'s command list also have Go unit tests
+(`action_test.go`), which run without the reference checkout.
+
+## `test/specs/layer/`
+
+The public **CRUD recipes**, one per page of the reference **`layer`** book (`properties`,
+`addCode`, `lang`) — each page holds `bg`, `rect_0`, `ellipse_0`:
+
+```lua
+local t1 = [[
+kwik page add layer properties --force --no-layer --project $PROJECT
+kwik layer add bg --book layer --pages properties --project $PROJECT --shape new_rectangle
+kwik layer add rect_0 --book layer --pages properties --project $PROJECT --shape new_rectangle
+kwik layer add ellipse_0 --book layer --pages properties --project $PROJECT --shape new_ellipse
+]]
+
+local t2 = [[
+kwik layer set rect_0 --book layer --pages properties --project $PROJECT $PROPS
+]]
+
+local t3 = [[
+kwik layer add scratch --book layer --pages properties --project $PROJECT --shape new_rectangle
+kwik layer remove scratch --book layer --pages properties --project $PROJECT
+]]
+
+S.page_tests(M, "properties", t1, t2, t3)
+```
+
+`t1` is **create** (`layer add` from the plugin's `shape/` templates), `t2` is **update**
+(`layer set … $PROPS`, the durable `_properties.lua` override), `t3` is **delete** (`layer add`
++ `layer remove`). Per page it asserts:
+
+| assertion | what it proves |
+|---|---|
+| the page's layer structure matches the reference, in order | create (read back by `kwik layer list`) |
+| the raw `t1` block's `layer add` names match the reference scene | the copyable commands cannot drift |
+| every layer file was generated and compiles | the layer body is the plugin's `shape/<kind>.lua` |
+| the raw `t2` `layer set` wrote each property to `<layer>_properties.lua` | update |
+| the raw `t3` add-then-remove leaves no layer file, override or scene entry | delete |
+
+plus the book's index order and that every page exists, in `book_spec.lua`. The internal CRUD
+edge cases (presets, dummy images, conflicts, `--unset`, dry-run) stay in
+`test/internal/layer/`.
+
 | variable | default | meaning |
 |---|---|---|
 | `KWIK_SAMPLE_BOOKS` | `$HOME/GitHub/kwik5-sample-books` | the reference checkout; without it the spec skips |
@@ -195,4 +332,5 @@ These specs cover the **from-scratch** path — the default — and the opt-in
 | `KWIK_E2E_KEEP` | unset | `1` keeps the spec's temporary project |
 
 `test/sample-books/` and `test/MyBook/` are scratch projects (gitignored); only
-`test/lunatest.lua` and `test/specs/` are committed.
+`test/lunatest.lua`, `test/specs/` (public recipes) and `test/internal/`
+(internal tests) are committed.
