@@ -146,6 +146,8 @@ adding a `.lua` file.
 kwik new <project-name> [flags]     Create a project from the template
 kwik update [path] [flags]          Update modules / skins / exporter in the project
 kwik run [path] [flags]             Launch Solar2D/main.lua in the Simulator
+kwik book new <book> [flags]        Create a book (App/<book>) with pages      (§19)
+kwik book add-pages <book> [flags]  Add pages that use a class-based layer     (§19)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
@@ -456,6 +458,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
+| `kwik book new` / `kwik book add-pages` (§19) | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
@@ -506,3 +509,130 @@ kwik5-CLI/
 
 The hello-world spike (`main.go`, `hello.lua`, `hello`) was removed from the repo and
 copied to `/tmp/kwik5-spike-backup/` before deletion.
+
+## 19. Book and page scaffolding (`kwik book`)
+
+Status: **spec'd, not implemented.** Ports `Scripts/create_book.command` and
+`Scripts/create_book_class.command` (and the `.bat` twins, which are behaviourally identical)
+into the CLI, the same way `--editor` ports `startSolar2D.command`.
+
+### 19.1 What the two scripts do today (verified)
+
+| | `create_book.command` | `create_book_class.command` |
+|---|---|---|
+| Usage | `create_book.command [dst] [book] [pages…]` | `--dst=. --book=X --pages=a,b --src=<layer.lua> --class=<name>` |
+| `dst` means | the Solar2D directory (`create_book.command Solar2D MyBook`) | `.` **after** the script has run `cd Solar2D` |
+| Pages | space separated (`page1 page2`) | comma separated (`page1,page2`) |
+| Extra per page | copies `Scripts/background.lua` → `layers/background.lua` | copies `--src` → `layers/<layer>.lua` **and** `layers/<layer>_<class>.lua`, then rewrites `emitter_gemini.lua` → `<page>.json` in the class file |
+| Scene | `layers = { { background={} } }` | `layers = { { <layer> = { class= { "<class>" }} } }` |
+| Both | create the skeleton, write `<page>.lua`, `index.lua`, `assets/model.lua` | same |
+
+The per-page skeleton both create (under `<solar2d>/App/<book>/`):
+
+```
+<page>.lua
+index.lua                     # local scenes = { 'page1', 'page2', } ; return scenes
+assets/model.lua              # local M = { audios = {}, sprites = {}, videos = {} }
+assets/images/<page>/
+commands/<page>/
+components/<page>/audios/{long,short,sync}/
+components/<page>/{groups,layers,page,timers,variables,joints}/
+models/<page>/
+```
+
+Platform divergence is real but shallow: the `.command` uses `sed -i ''` and the `.bat` uses
+PowerShell `-replace` for the same substitution, and the `.bat` quotes paths the `.command`
+leaves unquoted. Everything else matches clause for clause, including the defaults.
+
+### 19.2 Defects the port has to fix
+
+1. **The default `--src` is dead.** `lua_modules/kwiksher/resources/template/components/pageX/layer/bg.lua`
+   exists only in the exporter's `base-proj` (inside the `.ccx`), **not** in an installed
+   project: `Solar2D/lua_modules/kwiksher/resources/` holds `images/`, `mui/`, `particles/`
+   (474 files) and no `template/` at all. Both documented examples therefore pass `--src`
+   explicitly.
+2. **The default `--class=button` has no sibling.** The class mechanism requires
+   `<layer>_<class>.lua` next to `<src>` — that is how the readme's particle workflow works
+   (`rect_0.lua` + `rect_0_particles.lua` in the user's own `App/replacement/…`). But the
+   shipped default layer directory has `bg.lua` and **no `bg_button.lua`**, and neither script
+   checks the `cp`, so it silently continues and writes a scene referencing a layer that was
+   never copied.
+3. **`index.lua` and `assets/model.lua` are overwritten every run**, so adding pages to an
+   existing book replaces the scene list with only the new pages. Both scripts, both
+   platforms.
+4. **Two different page-list syntaxes and two different meanings for `dst`** (table above).
+5. **The substitution is a project-specific hack**: nothing in the template or the installed
+   plugin references `emitter_gemini.lua`, and it is hardcoded in four places.
+6. **`create_book_class_readme.md` documents a script that does not exist**
+   (`create_book_page.command` — the real name is `create_book_class.command`) and a path that
+   does not match the layout (`Solar2D/template/…`).
+7. Unquoted `$dst` / `$book` in the `.command` versions break on paths containing spaces.
+
+### 19.3 Command surface
+
+```
+kwik book new <book> [--pages a,b,c] [--project <path>] [--force] [--dry-run] [--json]
+kwik book add-pages <book> --pages a,b,c --src <layer.lua> [--class <name>]
+                           [--replace <from>=<to>] [--project <path>] [--force] [--dry-run]
+```
+
+- `new` ports `create_book.command`; `add-pages` ports `create_book_class.command`.
+  Aliases: `create` → `new`.
+- The project is resolved like every other command (D-I): `--project` or the current
+  directory, and it must carry a manifest — otherwise exit 9. There is no `--dst`: the CLI
+  knows where `<project>/Solar2D` is, which removes both meanings of `dst` at once.
+- Pages are normalised by splitting on commas **and** whitespace, so `--pages a,b` and
+  `--pages a b` and extra positionals all work; duplicates are dropped, order preserved.
+- Book directory: `<project>/Solar2D/App/<book>`.
+
+### 19.4 Behaviour, and where it deliberately differs
+
+Fixes for §19.2, in the same spirit as `--force` (§6.1): never destroy what is already there.
+
+- **`index.lua` is merged, not replaced.** Existing scene names are preserved in order and
+  the new pages are appended. If the file exists but does not look like the generated shape
+  (a `local scenes = { … }` table of quoted strings), the command **refuses** with exit 3 and
+  tells the user to edit it, rather than guessing at someone's hand-written Lua.
+- **`assets/model.lua` is created only when missing.**
+- **`<page>.lua` and the copied layer files are never overwritten.** An existing page is
+  reported and skipped; `--force` overwrites just those page files (not `index.lua`).
+- **`--src` is required** for `add-pages` (the shipped default cannot work, §19.2.1) and both
+  the source and its `<layer>_<class>.lua` sibling are validated up front: a missing sibling is
+  exit 3 with the expected path, not a silent half-built page (§19.2.2).
+- **The `emitter_gemini.lua` → `<page>.json` rewrite is kept for parity**, applied only when
+  the text is present, and named in the output. `--replace from=to` (repeatable) generalises
+  it; see Q12.
+- `--dry-run` prints the full plan (pages, files, merge result) and changes nothing.
+- `<project>/Scripts/background.lua` is the source for `new`'s background layer. See Q13.
+
+### 19.5 Consequences
+
+- Once ported, `Scripts/create_book*.command|.bat` are redundant in user projects. Removing
+  them from `kwik5-project-template` is an upstream decision, and existing projects still have
+  their copies — so the CLI must not depend on the scripts, only on `Scripts/background.lua`.
+- The port is portable by construction: the substitution happens in Lua, so the BSD-`sed` /
+  PowerShell divergence disappears.
+
+### 19.6 Open questions
+
+**Q9.** Naming: `kwik book new` / `kwik book add-pages` (proposed), or something closer to the
+scripts (`kwik book` / `kwik page`)?
+
+**Q10.** Confirm the additive rule for `index.lua`: merge when it matches the generated shape,
+refuse otherwise. The alternative is to always regenerate it from a `--pages` list, which is
+what the scripts do and what destroys the existing list.
+
+**Q11.** Confirm accepting commas, spaces and extra positionals for `--pages`, rather than
+picking one syntax.
+
+**Q12.** The hardcoded particle substitution: keep parity (applied by default, logged),
+move it behind `--replace` only, or drop it?
+
+**Q13.** `Scripts/background.lua` for `new`: read it from the project (a documented dependency,
+clear failure if absent) or embed a copy in the CLI (no dependency, but it can drift)?
+
+**Q14.** Should `kwik book new MyBook page1 page2` be allowed (pages as positionals), or only
+`--pages`?
+
+**Q15.** Do the `create_book*` scripts get removed from `kwik5-project-template` once the CLI
+can do this, or do they stay for users on older CLIs?
