@@ -19,7 +19,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -143,6 +143,318 @@ local function list_layers(ctx, root)
       local suffix = #l.classes > 0 and ("  class= " .. table.concat(l.classes, ",")) or ""
       log.note("  %s%s", l.name, suffix)
     end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- get
+-- ---------------------------------------------------------------------------
+
+-- DJB2, so `get`/`diff` can say "this file is this revision" without a crypto
+-- dependency (and without Lua 5.3 bitwise operators, which gopher-lua is 5.1).
+local function digest(text)
+  local hash = 5381
+  for i = 1, #text do
+    hash = (hash * 33 + text:byte(i)) % 4294967296
+  end
+  return string.format("%08x", hash)
+end
+
+-- layer_files(root, book, page, name, classes) -> { {kind, file, path, exists,
+--   bytes, sha, src} }
+--
+-- The files a layer owns. `code` and `properties` are always looked for;
+-- `class:<c>` is added for each class asked for.
+local function layer_files(root, book, page, name, classes)
+  local dir = layers_dir(root, book, page)
+  local files = {}
+  local function add(kind, file)
+    local path = dir .. "/" .. file
+    local src = kwik.fs.read(path)
+    files[#files + 1] = {
+      kind = kind,
+      file = file,
+      path = path,
+      exists = src ~= nil,
+      bytes = src and #src or 0,
+      sha = src and digest(src) or nil,
+      src = src,
+    }
+  end
+  add("code", name .. ".lua")
+  add("properties", name .. "_properties.lua")
+  for _, c in ipairs(classes or {}) do
+    add("class:" .. c, name .. "_" .. c .. ".lua")
+  end
+  return files
+end
+
+-- classes_for(root, book, page, name, want) -> classes
+--
+-- `--class c` narrows to that one; otherwise the scene's class list.
+local function classes_for(root, book, page, name, want)
+  if want then
+    return { want }
+  end
+  local src = read_scene(root, book, page)
+  local entry = src and scene.find(src, name)
+  return entry and entry.classes or {}
+end
+
+local function get_layer(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer get needs a layer name", USAGE)
+  end
+
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = resolve_pages(ctx, root, book, 3, true)
+  local want = args.value(ctx, "class")
+  local content = args.bool(ctx, "content") or args.bool(ctx, "src")
+
+  local report = { book = book, layer = name, pages = {} }
+  for _, page in ipairs(pages) do
+    local src, path = read_scene(root, book, page)
+    if not src then
+      log.failure(3, path, "create it with: kwik page add " .. book .. " " .. page)
+    end
+    local entry = scene.find(src, name)
+    if not entry then
+      report.pages[#report.pages + 1] = { page = page, present = false }
+    else
+      report.pages[#report.pages + 1] = {
+        page = page,
+        present = true,
+        classes = entry.classes,
+        files = layer_files(root, book, page, name, classes_for(root, book, page, name, want)),
+      }
+    end
+  end
+
+  if ctx.flags.json == true then
+    for _, p in ipairs(report.pages) do
+      for _, f in ipairs(p.files or {}) do
+        f.src = nil
+      end
+    end
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  for _, p in ipairs(report.pages) do
+    log.step("%s", p.page)
+    if not p.present then
+      log.note("  %s is not in the scene", name)
+    else
+      for _, f in ipairs(p.files or {}) do
+        if f.exists then
+          log.note("  %-14s %-28s %7d bytes  %s", f.kind, f.file, f.bytes, f.sha)
+        else
+          log.note("  %-14s %-28s (none)", f.kind, f.file)
+        end
+      end
+      if content then
+        for _, f in ipairs(p.files or {}) do
+          if f.exists then
+            print("")
+            print("--- " .. f.path)
+            print((f.src:gsub("\n$", "")))
+          end
+        end
+      end
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- diff
+-- ---------------------------------------------------------------------------
+
+local function split_lines(text)
+  local out = {}
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    out[#out + 1] = line
+  end
+  return out
+end
+
+-- lcs_ops(a, b) -> { {op, text} }, op in "same" | "del" | "add"
+--
+-- A plain LCS line diff; the files are small enough that O(n·m) is free.
+local function lcs_ops(a, b)
+  local n, m = #a, #b
+  local dp = {}
+  for i = 0, n do
+    dp[i] = {}
+    for j = 0, m do
+      dp[i][j] = 0
+    end
+  end
+  for i = n - 1, 0, -1 do
+    for j = m - 1, 0, -1 do
+      if a[i + 1] == b[j + 1] then
+        dp[i][j] = dp[i + 1][j + 1] + 1
+      else
+        dp[i][j] = math.max(dp[i + 1][j], dp[i][j + 1])
+      end
+    end
+  end
+
+  local ops = {}
+  local i, j = 0, 0
+  while i < n and j < m do
+    if a[i + 1] == b[j + 1] then
+      ops[#ops + 1] = { "same", a[i + 1] }
+      i, j = i + 1, j + 1
+    elseif dp[i + 1][j] >= dp[i][j + 1] then
+      ops[#ops + 1] = { "del", a[i + 1] }
+      i = i + 1
+    else
+      ops[#ops + 1] = { "add", b[j + 1] }
+      j = j + 1
+    end
+  end
+  while i < n do
+    ops[#ops + 1] = { "del", a[i + 1] }
+    i = i + 1
+  end
+  while j < m do
+    ops[#ops + 1] = { "add", b[j + 1] }
+    j = j + 1
+  end
+  return ops
+end
+
+-- unified(a, b, label_a, label_b, context) -> text, added, removed
+local function unified(a, b, label_a, label_b, context)
+  context = context or 3
+  local ops = lcs_ops(split_lines(a), split_lines(b))
+  local lines = { "--- " .. label_a, "+++ " .. label_b }
+  local added, removed = 0, 0
+  local i = 1
+  while i <= #ops do
+    if ops[i][1] == "same" then
+      local j = i
+      while j <= #ops and ops[j][1] == "same" do
+        j = j + 1
+      end
+      local run = j - i
+      if run > context * 2 then
+        for k = i, i + context - 1 do
+          lines[#lines + 1] = " " .. ops[k][2]
+        end
+        lines[#lines + 1] = "  … " .. (run - context * 2) .. " unchanged line(s)"
+        for k = j - context, j - 1 do
+          lines[#lines + 1] = " " .. ops[k][2]
+        end
+      else
+        for k = i, j - 1 do
+          lines[#lines + 1] = " " .. ops[k][2]
+        end
+      end
+      i = j
+    elseif ops[i][1] == "del" then
+      lines[#lines + 1] = "-" .. ops[i][2]
+      removed = removed + 1
+      i = i + 1
+    else
+      lines[#lines + 1] = "+" .. ops[i][2]
+      added = added + 1
+      i = i + 1
+    end
+  end
+  return table.concat(lines, "\n"), added, removed
+end
+
+local function diff_layer(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer diff needs a layer name", USAGE)
+  end
+  local against = args.value(ctx, "against")
+  if not against then
+    log.failure(1, "kwik layer diff needs --against <project>",
+      "for example: kwik layer diff rect_0 --book animation --against <reference>")
+  end
+
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = resolve_pages(ctx, root, book, 3, true)
+  local want = args.value(ctx, "class")
+
+  local report = { book = book, layer = name, against = against, pages = {} }
+  local differing = 0
+  for _, page in ipairs(pages) do
+    local classes = classes_for(root, book, page, name, want)
+    local here = layer_files(root, book, page, name, classes)
+    local there = layer_files(against, book, page, name, classes)
+    local files = {}
+    for i, a in ipairs(here) do
+      local b = there[i]
+      local status
+      if a.exists and b.exists then
+        status = a.src == b.src and "identical" or "different"
+      elseif a.exists then
+        status = "only here"
+      elseif b.exists then
+        status = "only against"
+      else
+        status = "missing"
+      end
+      local entry = {
+        kind = a.kind,
+        file = a.file,
+        status = status,
+        here = { path = a.path, bytes = a.bytes, sha = a.sha },
+        against = { path = b.path, bytes = b.bytes, sha = b.sha },
+      }
+      if status == "different" or status == "only here" or status == "only against" then
+        differing = differing + 1
+      end
+      if status == "different" then
+        entry.diff, entry.added, entry.removed =
+          unified(a.src, b.src, a.path, b.path, 3)
+      elseif status == "only here" then
+        entry.diff = unified(a.src, "", a.path, b.path, 3)
+      elseif status == "only against" then
+        entry.diff = unified("", b.src, a.path, b.path, 3)
+      end
+      files[#files + 1] = entry
+    end
+    report.pages[#report.pages + 1] = { page = page, files = files }
+  end
+  report.differing = differing
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  for _, p in ipairs(report.pages) do
+    log.step("%s", p.page)
+    for _, f in ipairs(p.files) do
+      if f.status == "identical" then
+        log.ok("%-28s identical", f.file)
+      elseif f.status == "missing" then
+        log.note("%-28s neither project has it", f.file)
+      else
+        log.warn("%-28s %s  (here %d bytes %s, against %d bytes %s)",
+          f.file, f.status, f.here.bytes, tostring(f.here.sha),
+          f.against.bytes, tostring(f.against.sha))
+      end
+    end
+    for _, f in ipairs(p.files) do
+      if f.diff then
+        print("")
+        print(f.diff)
+      end
+    end
+  end
+  if differing == 0 then
+    log.ok("%s matches %s", name, against)
+  else
+    log.note("%d file(s) differ from %s", differing, against)
   end
   return 0
 end
@@ -290,7 +602,20 @@ local function add_page(root, book, page, name, opts)
 
     -- one file per class, rendered from the plugin's defaults
     for _, c in ipairs(opts.classes or {}) do
-      local rendered, err = classes.render(root, c, name)
+      local class_opts = nil
+      local found = classes.locate(root, c)
+      if found and found.template and found.template:match("layer_path%.lua$") then
+        -- the path class reads `path.filename` at create time and fails when the
+        -- file is missing; write a minimal curve next to the page's assets and
+        -- point the class at it (a dummy image does the same for an image layer)
+        local filename = name .. "_Path_open.json"
+        local asset = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. page .. "/" .. filename
+        if not kwik.fs.is_file(asset) then
+          files[#files + 1] = { path = asset, content = layer.path_json(x, y) }
+        end
+        class_opts = { path_filename = filename }
+      end
+      local rendered, err = classes.render(root, c, name, class_opts)
       if not rendered then
         log.failure(3, err, "is the plugin installed? run: kwik update")
       end
@@ -950,6 +1275,12 @@ function M.run(ctx)
   end
   if sub == "set" or sub == "update" then
     return set_layers(ctx, root)
+  end
+  if sub == "get" or sub == "show" then
+    return get_layer(ctx, root)
+  end
+  if sub == "diff" or sub == "compare" then
+    return diff_layer(ctx, root)
   end
   if sub == "remove" or sub == "delete" then
     return remove_layers(ctx, root)

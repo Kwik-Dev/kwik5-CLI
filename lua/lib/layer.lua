@@ -26,6 +26,11 @@ M.CANVAS = {
 -- Preset -> fraction of the canvas (so the aspect ratio is kept).
 M.SIZES = { ss = 1 / 8, s = 1 / 4, m = 1 / 2, l = 3 / 4, ll = 1 }
 
+-- `ss` is the small swatch: an explicit size, not a fraction of the canvas. A
+-- fraction of 1920×1280 (÷8 → 240×160) dwarfs the reference's own `rect_0`
+-- (62×59) and `ellipse_0` (67×67), so it is a fixed 64×64 instead.
+M.FIXED_SIZES = { ss = { width = 64, height = 64 } }
+
 M.COLORS = {
   magenta = "#ff00ff",
   gray = "#808080",
@@ -58,14 +63,26 @@ M.SHAPE_DEFAULT_COLOR = "gray"
 -- ---------------------------------------------------------------------------
 
 -- orientation(root) -> "landscape" | "portrait"
+--
+-- `build.settings` ships the other orientation commented out
+-- (`--  default = "portrait"`, then `default = "landscapeRight"`), so the
+-- commented line has to be ignored or every landscape project reads as portrait.
 function M.orientation(root)
   local settings = kwik.fs.read(root .. "/Solar2D/build.settings")
   if settings then
-    local _, after = settings:find("orientation%s*=%s*{")
-    if after then
-      local value = settings:match('default%s*=%s*"([%w]+)"', after)
-      if value and value:lower():find("portrait") then
-        return "portrait"
+    local in_orientation = false
+    for line in (settings .. "\n"):gmatch("([^\n]*)\n") do
+      local code = line:gsub("%-%-.*$", "")
+      if code:find("orientation%s*=%s*{") then
+        in_orientation = true
+      elseif in_orientation then
+        local value = code:match('default%s*=%s*"([%w]+)"')
+        if value then
+          return value:lower():find("portrait") and "portrait" or "landscape"
+        end
+        if code:find("}") then
+          in_orientation = false
+        end
       end
     end
   end
@@ -76,20 +93,35 @@ function M.canvas(root)
   return M.CANVAS[M.orientation(root)]
 end
 
+-- preset_size(name, canvas) -> width, height | nil  — an explicit preset wins
+-- over the fraction ones.
+function M.preset_size(name, canvas)
+  local fixed = M.FIXED_SIZES[name]
+  if fixed then
+    return fixed.width, fixed.height
+  end
+  local frac = M.SIZES[name]
+  if frac then
+    return math.floor(canvas.width * frac + 0.5), math.floor(canvas.height * frac + 0.5)
+  end
+  return nil
+end
+
 -- parse_size(text, canvas) -> width, height | nil, reason
 --
--- `ss|s|m|l|ll` are fractions of the canvas; `<W>x<H>` is explicit.
+-- `ss|s|m|l|ll` are presets (ss is a fixed 64×64; the rest scale with the
+-- canvas); `<W>x<H>` is explicit.
 function M.parse_size(text, canvas)
   if text == nil or text == "" then
     text = "m"
   end
 
-  local frac = M.SIZES[text]
-  if frac then
-    return math.floor(canvas.width * frac + 0.5), math.floor(canvas.height * frac + 0.5)
+  local w, h = M.preset_size(text, canvas)
+  if w then
+    return w, h
   end
 
-  local w, h = text:match("^(%d+)[xX](%d+)$")
+  w, h = text:match("^(%d+)[xX](%d+)$")
   if w then
     return tonumber(w), tonumber(h)
   end
@@ -201,6 +233,32 @@ function M.write_dummy(root, book, page, name, opts)
     paths[#paths + 1] = path
   end
   return paths
+end
+
+-- path_json(x, y) -> the text of a minimal path curve, in design coords.
+--
+-- A `path` class reads `path.filename` at create time and fails if that file is
+-- missing, so `layer add --class path` writes one when the exporter's JSON is
+-- not there — the same idea as a dummy image for an image layer. Four points
+-- around the layer's position, each with its control points on the anchor.
+function M.path_json(x, y)
+  local half = 95
+  local points = {
+    { x - half, y - half },
+    { x + half, y - half },
+    { x + half, y + half },
+    { x - half, y + half },
+  }
+  local encoded = {}
+  for _, p in ipairs(points) do
+    local nums = {}
+    for i = 1, 6 do
+      -- [x, y, leftX, leftY, rightX, rightY]
+      nums[i] = tostring(p[((i - 1) % 2) + 1])
+    end
+    encoded[#encoded + 1] = "[" .. table.concat(nums, ",") .. "]"
+  end
+  return "[" .. table.concat(encoded, ",") .. "]"
 end
 
 return M

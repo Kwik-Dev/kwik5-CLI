@@ -64,11 +64,39 @@ local function is_list_of_tables(v)
   return type(v) == "table" and #v > 0 and type(v[1]) == "table"
 end
 
--- render(template, context) -> string
-function M.render(template, context)
+-- render(template, context[, parents]) -> string
+--
+-- `parents` is the enclosing context chain. Mustache looks a name up in the
+-- current context and then in each parent, which is what the plugin's templates
+-- rely on: `layer_shake.lua` reads `{{layer}}` *inside* `{{#properties}}`, so it
+-- has to fall back to the layer name the renderer passed at the top level.
+function M.render(template, context, parents)
+  parents = parents or {}
   local out = {}
   local i = 1
   local n = #template
+
+  local function lookup(name)
+    local value = context[name]
+    if value ~= nil then
+      return value
+    end
+    for j = 1, #parents do
+      value = parents[j][name]
+      if value ~= nil then
+        return value
+      end
+    end
+    return nil
+  end
+
+  local function child_parents()
+    local chain = { context }
+    for j = 1, #parents do
+      chain[#chain + 1] = parents[j]
+    end
+    return chain
+  end
 
   while i <= n do
     local open = template:find("{{", i, true)
@@ -94,32 +122,33 @@ function M.render(template, context)
         error("mustache: {{#" .. name .. "}} is never closed", 0)
       end
 
-      local value = context[name]
+      local value = lookup(name)
       if sigil == "#" then
         if type(value) == "table" then
+          local chain = child_parents()
           if is_list_of_tables(value) then
             for _, item in ipairs(value) do
-              out[#out + 1] = M.render(body, item)
+              out[#out + 1] = M.render(body, item, chain)
             end
           elseif not is_empty_list(value) then
-            out[#out + 1] = M.render(body, value)
+            out[#out + 1] = M.render(body, value, chain)
           end
           -- an empty table is a falsy section: nothing
         elseif value == nil or value == false then
           -- falsy: nothing
         else
-          out[#out + 1] = M.render(body, context)
+          out[#out + 1] = M.render(body, context, parents)
         end
       else
         if value == nil or value == false or is_empty_list(value) then
-          out[#out + 1] = M.render(body, context)
+          out[#out + 1] = M.render(body, context, parents)
         end
       end
       i = after
     elseif sigil == "/" then
       error("mustache: unexpected {{" .. tag .. "}}", 0)
     else
-      local value = context[tag]
+      local value = lookup(tag)
       if value ~= nil then
         out[#out + 1] = tostring(value)
       end

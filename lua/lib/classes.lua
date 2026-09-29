@@ -105,12 +105,47 @@ local function normalize(value, depth)
   return out
 end
 
+local function dirname(path)
+  return path:match("^(.*)/[^/]*$") or "."
+end
+
+-- `defaults/filters.json` is the editor's own table of effect parameters, kept
+-- next to the class defaults. `getFilterParams(name)` in the editor reads it.
+local function filter_params(defaults_path, name)
+  local text = kwik.fs.read(dirname(defaults_path) .. "/filters.json")
+  if not text then
+    return nil
+  end
+  local ok, data = pcall(kwik.json_decode, text)
+  if not ok or type(data) ~= "table" then
+    return nil
+  end
+  for _, entry in ipairs(data) do
+    if entry.name == name then
+      return entry.params or {}
+    end
+  end
+  return nil
+end
+
+-- The defaults are evaluated with no globals. `defaults/filter.lua` still calls
+-- `require("editor.animation.filterProps").getFilterParams(name)` at load time
+-- (and again when it computes `M.filter.params`), so answer it from the plugin's
+-- own `filters.json` — the same data the editor reads — instead of letting the
+-- chunk fail and silently yielding `{}`.
 local function load_defaults(path)
   local chunk = loadfile(path)
   if not chunk then
     return {}
   end
-  local env = setmetatable({}, {
+  local env = setmetatable({
+    require = function(name)
+      if name == "editor.animation.filterProps" then
+        return { getFilterParams = function(n) return filter_params(path, n) or {} end }
+      end
+      return {}
+    end,
+  }, {
     __index = function()
       return nil
     end,
@@ -150,6 +185,42 @@ local function fill_nils(context)
   end
 end
 
+-- flatten({a={b=1}, c={2,3}}) -> { a_b=1, c_1=2, c_2=3 }
+local function flatten(value, prefix, out)
+  out = out or {}
+  for k, v in pairs(value) do
+    local key = prefix and (prefix .. "_" .. tostring(k)) or tostring(k)
+    if type(v) == "table" then
+      flatten(v, key, out)
+    else
+      out[key] = v
+    end
+  end
+  return out
+end
+
+-- The filter/composite/generator templates define one `{{#<effect>}}` body per
+-- effect and read that effect's parameters as a flat `from`/`to` context
+-- (`{{levels_gamma}}`, `{{blur_vertical_sigma}}`, …) — the shape the exporter
+-- builds from the PSD. Rebuild it from the plugin's `filters.json` so a class
+-- generated from scratch has a `filterTable` entry instead of an empty one.
+local EFFECT_GROUPS = { "filter", "composite", "generator" }
+local function apply_effect(context, defaults_path)
+  for _, group in ipairs(EFFECT_GROUPS) do
+    local effect_table = context[group]
+    if type(effect_table) == "table" and effect_table.effect then
+      local effect = effect_table.effect
+      context[effect] = true
+      local params = filter_params(defaults_path, group .. "." .. effect)
+      if params then
+        context.from = flatten(params)
+        context.to = flatten(params)
+      end
+      return
+    end
+  end
+end
+
 -- a safety net for anything the table above missed: `= ,` / `= }` / a bare
 -- assignment before a newline cannot be valid Lua, so the value was nil
 local function repair(rendered)
@@ -159,8 +230,35 @@ local function repair(rendered)
   return rendered
 end
 
--- render(root, class, layer_name) -> source | nil, reason
-function M.render(root, class, layer_name)
+-- A class file must hand the runtime a module it can call `create`/`didShow`/…
+-- on, which is what `require("components.kwik.layer_<x>").set(M)` provides. Every
+-- class template except `animation/layer_filter.lua` ends with that wrapper, so
+-- append it when the template forgot and the plugin ships the component (the
+-- exporter's own files do the same for the filters that matter). `return M` must
+-- stay the last statement in the chunk, so the bare return is replaced.
+local function wrap(rendered, root, class)
+  if rendered:find('require("components.kwik.', 1, true) then
+    return rendered
+  end
+  local component = root .. "/Solar2D/lua_modules/kwiksher/kwik/components/kwik/layer_"
+    .. class .. ".lua"
+  if not kwik.fs.is_file(component) then
+    return rendered
+  end
+  local replaced, count = rendered:gsub(
+    "return%s+[%w_]+%s*$",
+    'return require("components.kwik.layer_' .. class .. '").set(M)\n')
+  if count == 0 then
+    return rendered
+  end
+  return replaced
+end
+
+-- render(root, class, layer_name[, opts]) -> source | nil, reason
+--
+-- `opts.path_filename` fills `path.filename` for the `path` class, whose runtime
+-- reads that file at `create` time.
+function M.render(root, class, layer_name, opts)
   local found, reason = M.locate(root, class)
   if not found then
     return nil, reason
@@ -171,11 +269,23 @@ function M.render(root, class, layer_name)
     return nil, "cannot read " .. found.template
   end
 
+  -- the plugin's filter template ships `layer == "{{layer}}"` (a typo); the
+  -- exporter's working files use an assignment. Repair it before rendering so
+  -- the class names its layer and `{{layer}}` is only ever used bare. The spin
+  -- template misspells `{{minAgnle}}`, which leaves `minAngle = nil` and makes
+  -- the runtime compare a number with nil.
+  template = template:gsub("(layer%s*)==%s*\"{{layer}}\"", "%1= {{layer}}")
+  template = template:gsub("{{minAgnle}}", "{{minAngle}}")
+
   local context = {}
   for k, v in pairs(load_defaults(found.defaults)) do
     context[k] = v
   end
   context.class = class
+
+  -- `name` is the layer's: the class templates render `name="{{name}}"` and the
+  -- defaults only carry a placeholder (`shake0`).
+  context.name = layer_name
 
   -- `{{layer}}` is quoted in some templates (`"{{layer}}"`) and bare in others
   -- (`target = {{layer}},`), so pass whichever that template asks for
@@ -192,13 +302,20 @@ function M.render(root, class, layer_name)
   properties.target = layer_name
   context.properties = properties
 
+  -- a filter/composite/generator class also needs its effect body enabled
+  apply_effect(context, found.defaults)
+
+  if opts and opts.path_filename and type(context.path) == "table" then
+    context.path.filename = opts.path_filename
+  end
+
   fill_nils(context)
 
   local ok, rendered = pcall(mustache.render, template, context)
   if not ok then
     return nil, "cannot render " .. found.template .. ": " .. tostring(rendered)
   end
-  return repair(rendered)
+  return wrap(repair(rendered), root, class)
 end
 
 return M
