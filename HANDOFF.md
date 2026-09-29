@@ -59,6 +59,7 @@ So the scene shape `lib/scaffold.render_scene` emits is the one the current plug
 
 | Spec | Scope | Questions |
 |---|---|---|
+| §19.9 | `kwik layer` / `kwik layer add` — layer kinds (image vs shape), asset resolution, dummy image; **shape is the default** | — |
 | §20 | `kwik layer set`, `page`/`layer`/`book remove` — modify and delete | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 
@@ -158,10 +159,13 @@ parked as a future consideration. The ones most worth doing:
 1. **Answer Q19 and Q26** — they gate §20 and §21 respectively. §19 now provides the concrete
    scene shape (`lib/scaffold.render_scene`) and the index merge, so the §20/§21 work has a
    reference implementation to follow.
-2. **Implement `kwik layer set`** (§20, the durable half — it writes only `_properties.lua`).
-3. **`kwik remove` / `rename`** (§20/§21) once the scene question (Q19) is settled.
-4. Small: **#3**, and the `--json`/`--yes` gaps in the README's "not implemented yet" list.
-5. **Optional §19 follow-up**: decide whether generated `<page>.lua` should move to the editor's
+2. **Answer the §19.9 open point** — `layer add`'s shape default and the placeholder image are
+   specced; the scene-insert mechanism for `layer add` is the same Q19 question as §20.
+3. **Implement `kwik layer set`** (§20, the durable half — it writes only `_properties.lua`),
+   then `kwik layer add` (§19.9) on top of the §19 scaffold.
+4. **`kwik remove` / `rename`** (§20/§21) once the scene question (Q19) is settled.
+5. Small: **#3**, and the `--json`/`--yes` gaps in the README's "not implemented yet" list.
+6. **Optional §19 follow-up**: decide whether generated `<page>.lua` should move to the editor's
    `local model = {...}` shape (SPEC.md §19.8 notes the trade-off).
 
 ## 9. Quick reference

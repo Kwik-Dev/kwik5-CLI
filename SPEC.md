@@ -150,6 +150,8 @@ kwik book [flags]                   List the project's books                    
 kwik book new <book> [flags]        Create a book, optionally with its pages      (§19)
 kwik page [<book>] [flags]          List a book's pages                           (§19)
 kwik page add [<book>] [<page>…]    Add pages, optionally with layers and classes (§19)
+kwik layer [<book>] [flags]         List a page's layers                            (§19.9)
+kwik layer add <layer> [flags]      Add a layer (a shape by default) to pages       (§19.9)
 kwik layer set <layer> [flags]      Update layer or class properties               (§20)
 kwik page remove <page>…            Remove pages                                   (§20)
 kwik layer remove <layer> [flags]   Remove a layer, or one of its classes          (§20)
@@ -769,7 +771,7 @@ Other rules:
   PowerShell divergence disappears, and the path quoting bugs cannot recur.
 - **Future commands this shape leaves room for** (not v1): `kwik page remove`,
   `kwik layer add` (add a layer to pages that already exist — the same `--layer`/`--class`
-  semantics as above), and `kwik book select`.
+  semantics as above, and the layer kinds/assets of §19.9), and `kwik book select`.
 
 ### 19.7 Decisions needed before implementing
 
@@ -853,10 +855,76 @@ would change every generated scene and is a separate decision. `test/specs/anima
 (a lunatest suite, run by `kwik test`) compares the two shapes **semantically**: it parses the
 reference's editor shape and the scene the CLI generates.
 
+### 19.9 Layer kinds and assets
+
+Status: **spec'd, not implemented.** This is what `kwik layer add` (above),
+`kwik layer set` / `kwik layer remove` (§20) and `kwik layer rename` (§21) have to agree on:
+a layer draws one of two things, and the CLI must know which before it can create or change one.
+
+| Kind | Runtime | Needs a pixel asset? | Generated from |
+|---|---|---|---|
+| **image** | `components.kwik.layer_image` | **yes** — `assets/images/<page>/<layer>.png` (or `.jpg`), with optional `@2x`/`@4x` | `resources/template/components/pageX/shape/new_image.lua`, `layer/layer_image.lua` |
+| **shape** (default) | `components.kwik.layer_shape` — `createRectangle` / `createCircle`, or `display.newText` for text | **no** — drawn as a vector | `shape/new_rectangle.lua`, `new_ellipse.lua`, `new_text.lua`, `layer/layer_shape.lua`, `layer_text.lua` |
+
+The discriminator is the template the layer file came from, and it is visible in the file
+itself:
+
+- **image** — `kind = "pixel"`, `type = "png" | "jpg"`, `require("components.kwik.layer_image")`,
+  and `imagePath = "<page>/<name>.<type>"`; no `shapedWith`.
+- **shape / text** — `shapedWith = "new_rectangle" | "new_ellipse" | "new_text"` and no `type`;
+  the plugin's `layer_shape.createRectangle` / `createCircle` builds it, or `new_text.lua` calls
+  `display.newText` directly.
+
+Real examples: `App/BTree_test/components/animation/layers/background.lua` is an image layer
+(`kind = "pixel"`, `type = "png"`), and `App/animation/components/blink/layers/rect_0.lua` is
+`shapedWith = "new_rectangle"`.
+
+**`kwik layer add` creates a shape by default.** A shape needs no asset, so it can always
+succeed, and it leaves a visible, editable object; an image layer cannot exist without pixels.
+`--image` asks for an image layer instead (optionally `--type png|jpg`), and `--shape
+<new_rectangle|new_ellipse|new_text>` picks the shape. Adding a layer whose name already exists
+on the page is exit 3 unless `--force`.
+
+**Asset resolution for an image layer**, in order:
+
+1. `<book>/assets/images/<page>/<layer>.png`, then `.jpg`, then `.jpeg` — **use it as it is**.
+   The `@2x` / `@4x` files are optional Solar2D suffixes; a suffixed file alone is still the
+   image, and none of them is touched.
+2. otherwise **copy a placeholder** from the plugin —
+   `lua_modules/kwiksher/resources/template/assets/images/pageX/bg.png` and its `@2x`/`@4x`
+   twins — to `assets/images/<page>/<layer>.png` (plus the same suffixes), so the layer renders
+   immediately and can be replaced later by dropping a real file of the same name.
+   `--no-dummy` refuses instead (exit 3) for a caller that would rather be told than get a
+   placeholder.
+
+The placeholder is the plugin template's own `bg.png`. In the shipped plugin the `1x`, `@2x` and
+`@4x` files are byte-identical (verified: `9a8a858b…`, 39,955 bytes each), so the CLI copies one
+file three times. It is only ever written for a layer that has no image, and an existing asset is
+never overwritten.
+
+This does not change `page add`'s default layer (the plugin's `layer/bg.lua`, §19.4), which is a
+plain `newModule` layer rather than one of the `shape/new_*` templates. §19.9 governs the layers
+the CLI creates itself with `layer add`.
+
+**What each CRUD verb does**
+
+| verb | code | asset |
+|---|---|---|
+| `layer add` (shape, **default**) | write `layers/<layer>.lua` from `new_rectangle.lua`, add the scene entry | none |
+| `layer add --image` | write `layers/<layer>.lua` from `new_image.lua`, add the scene entry | resolve from `assets/images/`, else copy the placeholder |
+| `layer set` (§20) | properties only — `<layer>_properties.lua`, or the class file | never touched |
+| `layer rename` (§21) | rename the layer file(s), the `_properties`/class siblings and the scene key | rename `<old>.png|jpg` and its `@2x`/`@4x` to `<new>…`, and rewrite `imagePath` |
+| `layer remove` (§20) | delete the generated layer, `_properties`, every class file, and the scene entry | **kept** by default — an asset may be shared, or expensive to regenerate; `--images` deletes it |
+
+`layer set` never changes the kind. Turning a shape into an image (or the reverse) means
+replacing the *generated* layer file, which §20.1 marks as the exporter's — so it is
+`layer remove` + `layer add --image`, or a future `--kind`, not `set`.
+
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 
-Status: **spec'd, not implemented.** Extends §19: §19 creates books, pages and class layers;
-this section changes them afterwards and removes them.
+Status: **spec'd, not implemented.** Extends §19: §19 creates books, pages and class layers
+(and §19.9 defines layer kinds and where their assets come from); this section changes them
+afterwards and removes them.
 
 ### 20.1 What "properties" are, and which files are safe to write
 
@@ -865,7 +933,7 @@ writes decides whether the change survives the next export, so this comes first:
 
 | Kind | Example | First line | Written by | Safe for the CLI? |
 |---|---|---|---|---|
-| Generated layer | `components/<page>/layers/bg.lua` | `-- $weight=4` | the exporter, from the PSD | **no** — every export rewrites it |
+| Generated layer | `components/<page>/layers/bg.lua` | `-- $weight=4` | the exporter, from the PSD | **no** — every export rewrites it. Its kind is in the file: `kind`/`type` for an image, `shapedWith` for a shape (§19.9) |
 | Layer property override | `components/<page>/layers/bg_properties.lua` | `local parent,root, M = newModule(...)` | hand-authored; read by the plugin and by the editor | **yes** — the exporter never mentions `_properties` (verified: zero occurrences in `kwik5-exporter`) |
 | Class file | `components/<page>/layers/bg_button.lua` | `local parent,root, M = newModule(...)` | hand-authored or copied; `M.class = "button"` | **yes** — a class is behaviour, not exported geometry |
 | Page scene | `<page>.lua` | `local sceneName = ...` | the exporter / editor; the editor's save path passes layer and class (`util.saveIndex(book, page, props.layer, props.class, model)`) | **unknown — assume no** |
@@ -942,7 +1010,7 @@ Editing rules:
 
 ```
 kwik page remove <page>…                       remove pages
-kwik layer remove <layer> [<book>] --pages <pages> [--class <name>]   remove a layer, or one class
+kwik layer remove <layer> [<book>] --pages <pages> [--class <name>] [--images]   remove a layer, or one class
 kwik book remove <book>                        remove a whole book
 ```
 
@@ -959,7 +1027,9 @@ Rules:
 - `layer remove` deletes `<layer>.lua`, `<layer>_properties.lua` and every `<layer>_<class>.lua`,
   then removes the layer's entry from each page's scene. With `--class <name>` it narrows to that
   one class file plus its name in the `class={ … }` list — and removes the `class={ … }` clause
-  entirely when the list becomes empty, so the entry returns to `{ }`.
+  entirely when the list becomes empty, so the entry returns to `{ }`. The **asset is kept**;
+  `--images` also deletes `assets/images/<page>/<layer>.{png,jpg}` and its `@2x`/`@4x` variants
+  (§19.9), because an image may be shared or expensive to regenerate.
 - `book remove` is **conservative, mirroring the editor's own `delete_book`, which deletes
   nothing**: it re-points `Solar2D/main.lua` away from the book and prints the directory. Without
   `--force`, nothing is deleted; `--force` deletes `App/<book>`, refusing when it is the only book.
