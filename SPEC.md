@@ -154,6 +154,9 @@ kwik layer set <layer> [flags]      Update layer or class properties            
 kwik page remove <page>…            Remove pages                                   (§20)
 kwik layer remove <layer> [flags]   Remove a layer, or one of its classes          (§20)
 kwik book remove <book>             Remove a whole book                            (§20)
+kwik book rename <book> <new>       Rename a book                                  (§21)
+kwik page rename <page> <new>       Rename a page                                  (§21)
+kwik layer rename <layer> <new>     Rename a layer and everything referencing it    (§21)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
@@ -467,6 +470,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
 | `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | **spec'd, not implemented** |
 | Modify / remove (§20): `layer set`, `page`/`layer`/`book remove` | **spec'd, not implemented** |
+| Rename (§21): `book`/`page`/`layer rename` | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
@@ -759,9 +763,13 @@ implicit action is magic — `kwik page MyBook page1` should be a usage error po
 **Q10.** Confirm `--class` being repeatable (superset of the scripts, which allow one).
 *Proposal: yes.*
 
-**Q11.** Default layer when `--layer` is absent: keep copying `Scripts/background.lua`
-(`create_book` parity), or require `--layer` and make the bare skeleton the default?
-*Proposal: keep parity, with `--no-layer` for a bare skeleton.*
+**Q11.** Default layer when `--layer` is absent. `Scripts/create_book.command` copies
+`Scripts/background.lua`, but the editor's own `create_page` copies
+`$plugin/template/components/pageX/layer/bg.lua` — and the two paths disagree. Since the CLI is
+the editor's sibling and the editor's choice is now viable (§19.2.1, the re-upload), the proposal
+is to **follow the editor**: default to `bg.lua`, with `Scripts/background.lua` reachable as
+`--layer Scripts/background.lua` for the `create_book` behaviour, and `--no-layer` for a bare
+skeleton. See §21.5.
 
 **Q12.** `index.lua` on an unrecognised file: refuse (exit 3) and let the user edit it, or add
 `--force-index` to regenerate destructively? *Proposal: refuse by default, provide
@@ -892,8 +900,12 @@ Rules:
   then removes the layer's entry from each page's scene. With `--class <name>` it narrows to that
   one class file plus its name in the `class={ … }` list — and removes the `class={ … }` clause
   entirely when the list becomes empty, so the entry returns to `{ }`.
-- `book remove` refuses when the book is the one `Solar2D/main.lua` selects, or the only book,
-  unless `--force`.
+- `book remove` is **conservative, mirroring the editor's own `delete_book`, which deletes
+  nothing**: it re-points `Solar2D/main.lua` away from the book and prints the directory. Without
+  `--force`, nothing is deleted; `--force` deletes `App/<book>`, refusing when it is the only book.
+  See §21.5.
+- **No `.bak` files.** The editor's `delete_pages` writes `index.lua.bak` and `rename_page`'s sed
+  leaves `main.lua.bak`; the CLI relies on git for undo and leaves no artefacts (§21.5).
 - Exit 3 when a target does not exist, naming what does exist instead.
 
 ### 20.4 The risk this section cannot wish away
@@ -929,3 +941,143 @@ extra `--force` for `remove` — confirm.
 
 **Q24.** Should `set` also accept `--from <file.lua>` to copy a whole property table from another
 layer or class file? Useful for propagating one tuned layer across pages; not v1 unless asked.
+
+## 21. Renaming (`kwik book|page|layer rename`)
+
+Status: **spec'd, not implemented.** Third of the family: §19 creates, §20 modifies and
+removes, this renames.
+
+### 21.1 What the editor does today (verified)
+
+The Kwik editor drives file operations through shell templates in
+`lua_modules/kwiksher/kwik/editor/scripts/*.command.tmplt` (with `.bat.tmplt` twins), filled in
+at runtime. There are rename templates for eight kinds — `book`, `page`, `layer`, `audio`,
+`group`, `joint`, `timer`, `variable` — plus `create_book`, `create_book_bg`, `create_page`,
+`copy_page`, `delete_pages`, `delete_book`, and a `backup_lua` / `undo_lua` pair.
+
+The division of labour is the important part: **the editor's Lua does the rendering and the
+shell template only moves files.** `kwik/editor/scripts/commands.lua` is bytecode, but its strings
+show it building an index model (`createIndexModel`), rendering Lua (`renderIndex`, `saveLua`) into
+the temporary directory, and passing those files in as `{{newIndex}}` / `{{newMain}}` /
+`{{newPageIndex}}`. So:
+
+| Template | Placeholders | What it moves | What it re-points |
+|---|---|---|---|
+| `rename_book` | `dst, book, newName, newMain` | `App/<book>` → `App/<newName>` | copies a freshly rendered `main.lua` into `Solar2D/` |
+| `rename_page` | `dst, book, page, newName, newIndex` | `assets/images/<page>`, `commands/<page>`, `components/<page>`, `<page>.lua` | copies a rendered `index.lua`; rewrites `main.lua` |
+| `rename_layer` | `+ layer, newIndex, {{#class}}` | `layers/<layer>.lua`, `layers/<layer>_<class>.lua` for each class, `assets/images/<page>/<layer>{,@2x,@4x}.{png,jpg}` | copies a rendered index/scene; rewrites the renamed files |
+
+Two different replacement strategies are in play, and the difference matters:
+
+- the shell templates use a **blind** `sed 's/{{layer}}/{{newName}}/g'` (PowerShell `-replace` on
+  Windows);
+- the editor's own Lua for `main.lua` uses a **word-boundary** replacement — the bytecode contains
+  the frontier pattern `%f[%w]` … `%f[%W]` around the name. That is the better rule.
+
+### 21.2 Gaps and bugs the port must fix
+
+1. **`rename_page` never touches `models/<page>`**, although the page skeleton creates it
+   (`create_page` and `create_book_bg` both `mkdir models/$page`). After a page rename, a stray
+   `models/<old>` remains and `models/<new>` is missing.
+2. **`rename_page` only rewrites `main.lua`.** Anything carrying the page name *inside* project
+   Lua is left stale — and that is not hypothetical: a shared-asset override holds
+   `M.properties.name = "<page>/<layer>"` (`Layer_1_properties.lua` in the sample books), from
+   which the plugin derives `imagePath` as `<psdPage>/<name>.png`. Rename the page and the image
+   path points at a directory that no longer exists.
+3. **`rename_layer` never touches `<layer>_properties.lua`.** There is no
+   `rename_properties` template at all. That file is exactly the durable override §20.1 is built
+   on, so a layer rename silently orphans the user's tuned properties — the worst of these gaps,
+   because nothing visibly breaks until the override stops applying.
+4. **`rename_layer`'s blind `sed` rewrites substrings.** Renaming `hat` in a file that also
+   contains `hat2`, or a string value containing "hat", corrupts it. The word-boundary rule the
+   editor already uses for `main.lua` must apply everywhere.
+5. **No validation of the new name** — empty, already exists, contains `/`, `.` or a space, or
+   collides with another page/layer. All are silently attempted.
+6. **`.bak` files and the `undo_lua` machinery**: `delete_pages` copies `index.lua` to
+   `index.lua.bak` and `rename_page`'s sed leaves `main.lua.bak`. The CLI should not litter the
+   project; git is the undo, and the manifest already records state.
+
+### 21.3 Command surface
+
+```
+kwik book  rename <book>  <newName> [--project <path>] [--force] [--dry-run] [--json]
+
+kwik page  rename <page>  <newName> [<book>] [--book <book>]
+                                    [--project <path>] [--force] [--dry-run] [--json]
+
+kwik layer rename <layer> <newName> [<book>] --pages <pages>
+                                    [--project <path>] [--force] [--dry-run] [--json]
+```
+
+Same nouns and verbs as §19/§20 — `new`, `add`, `set`, `rename`, `remove` — with the same book and
+`--pages` resolution, the same `--dry-run` / `--json` reporting, and the same exit codes (3 on
+conflict, 9 not a project, 1 usage).
+
+Renaming a **class** is the one case that does not fit `layer rename --class`: "rename layer `hat`
+to `cap`" and "rename class `linear`" are different operations on the same file prefix, and
+`kwik layer rename hat cap --class linear` reads ambiguously. Two candidate shapes, for Q25:
+`kwik class rename <class> <newClass> --layer <layer> --pages …`, or
+`kwik layer rename <layer> --class <old> --to <newClass>`.
+
+### 21.4 What each rename must update
+
+The value of this command over a `mv` is that it knows every reference. Per rename:
+
+**`book rename`** — `App/<book>` → `App/<newName>`; `env.book` in `Solar2D/main.lua` when it names
+that book; every page scene's `-- $weight`-style metadata? *(no)*; and the CLI's own manifest if
+it ever records the selected book. Refuse if `App/<newName>` exists.
+
+**`page rename`** — `assets/images/<page>`, `commands/<page>`, `components/<page>`,
+**`models/<page>`** (*fixing 21.2.1*), `<page>.lua`; the scene name in `index.lua`; `env.page` in
+`main.lua` when it selects that page; and — word-boundary, with each hit reported —
+`<page>/<layer>` names inside layer and override files (*fixing 21.2.2*).
+
+**`layer rename`** — `layers/<layer>.lua`, **`layers/<layer>_properties.lua`** (*fixing 21.2.3*),
+`layers/<layer>_<class>.lua` for every class; the layer key in each page's scene
+(`{ <layer> = { … } }`); `assets/images/<page>/<layer>{,@2x,@4x}.{png,jpg}`; and inside those
+files `M.properties.name` / `M.properties.target` plus other word-boundary hits, reported rather
+than blind-replaced (*fixing 21.2.4*).
+
+Ambiguity is reported, never guessed: a word-boundary hit in a file the command did not expect is
+listed for the user to accept or ignore, and `--force` is what accepts it. Unknowns that stay
+unknown are named in Q26 (do `groups/`, `joints/` or timers reference a layer by name?).
+
+### 21.5 Corrections this investigation forces on §19 and §20
+
+- **§19 — book skeleton vs page skeleton.** The editor's `create_book` creates a *book-level*
+  skeleton that `Scripts/create_book.command` does not:
+  `assets/{audios/{long,short,sync/{en,jp}},fonts,images,particles,sprites,thumbnails,videos,www}`,
+  `commands/`, `components/`, `models/`. `Scripts/create_book.command` only creates
+  `assets/images/<page>` and `assets/model.lua`. `kwik book new` should create the editor's
+  book-level skeleton — otherwise a project made by the CLI differs from one made by the editor.
+- **§19 Q11 — the default layer, revisited.** The editor's `create_page` copies
+  `$plugin/template/components/pageX/layer/bg.lua`, *not* `Scripts/background.lua`. So the two
+  create paths disagree, and the editor's choice is now viable since the template ships inside the
+  plugin (the re-upload, §19.2.1). `kwik page add` should probably follow the **editor**
+  (`bg.lua`), with `Scripts/background.lua` available explicitly.
+- **§20.3 — `book remove` should be as conservative as the editor's `delete_book`,** which does
+  **not** delete anything: it copies a re-rendered `main.lua` into place and opens the folder in
+  Finder. So: with no `--force`, detach the book from `main.lua` and print the directory instead
+  of deleting it; `--force` deletes.
+- **§20.3 — no `.bak` files.** `delete_pages` writes `index.lua.bak`. The CLI relies on git for
+  undo and should leave no artefacts, which also means it should not try to port `undo_lua`.
+
+### 21.6 Open questions
+
+**Q25.** Class rename: its own noun (`kwik class rename …`) or a modifier on the layer
+(`kwik layer rename <layer> --class <old> --to <new>`)?
+
+**Q26.** Which other component kinds reference a layer by name — `groups/`, `joints/`, timers,
+variables? The editor has separate rename scripts for each, which suggests independence, but a
+joint or group referencing a renamed layer would need the same treatment. Needs a file-level
+answer before `layer rename` can claim to be complete.
+
+**Q27.** Should the CLI port renames for the other component kinds (`group`, `joint`, `timer`,
+`variable`, `audio`) in v1, or only book/page/layer? The templates exist for all eight.
+
+**Q28.** `--force` on a rename: does it mean "accept ambiguous replacements" (as §21.4 assumes),
+"overwrite an existing destination", or both?
+
+**Q29.** Should `kwik book new` create the editor's book-level skeleton (§21.5) even though
+`Scripts/create_book.command` — which §19 ports — does not? It changes what a CLI-made project
+contains.
