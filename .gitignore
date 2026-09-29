@@ -7,5 +7,10 @@
 .DS_Store
 
 # Scratch projects created while testing the CLI land here; a kwik project is
-# its own git repository, so committing one would embed a submodule.
-/test/
+# its own git repository, so committing one would embed a submodule. The
+# committed lunatest specs are re-included below.
+/test/*
+!/test/README.md
+!/test/lunatest.lua
+!/test/specs/
+!/test/specs/**

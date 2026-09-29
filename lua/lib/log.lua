@@ -9,8 +9,19 @@ local M = {}
 
 local stdout = io.stdout
 local stderr = io.stderr
+local quiet = false
+
+-- set_quiet(on) suppresses step/ok/warn/fail/note output. `kwik test` turns it on
+-- so a spec's CLI calls do not drown out the test runner; real failures still
+-- reach stderr through cli.lua.
+function M.set_quiet(on)
+  quiet = on and true or false
+end
 
 local function emit(stream, marker, fmt, ...)
+  if quiet then
+    return
+  end
   local msg
   if select("#", ...) > 0 then
     msg = string.format(fmt, ...)
