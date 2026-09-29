@@ -130,8 +130,9 @@ adding a `.lua` file.
 | `kwik.exec(cmd, opts)` | `{code, stdout, stderr}` — non-streaming; `opts.cwd`, `opts.env` |
 | `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers and `run --follow`); `opts.log` tees it into a file; returns `code` |
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
-| `kwik.fs.exists/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
+| `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
+| `kwik.image.write(path, {width, height, color, format})` | **spec'd (§19.9)** — write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -881,26 +882,68 @@ Real examples: `App/BTree_test/components/animation/layers/background.lua` is an
 
 **`kwik layer add` creates a shape by default.** A shape needs no asset, so it can always
 succeed, and it leaves a visible, editable object; an image layer cannot exist without pixels.
-`--image` asks for an image layer instead (optionally `--type png|jpg`), and `--shape
+`--image` asks for an image layer instead, and `--shape
 <new_rectangle|new_ellipse|new_text>` picks the shape. Adding a layer whose name already exists
 on the page is exit 3 unless `--force`.
+
+```
+kwik layer add <layer> --book <book> --pages <pages>…
+        [--shape new_rectangle|new_ellipse|new_text]     # default: new_rectangle
+        [--image] [--type png|jpg]                       # image layer instead of a shape
+        [--dummy-size s|m|l|<WxH>] [--dummy-color <name|#rrggbb>] [--no-dummy]
+        [--force] [--dry-run] [--json] [--project <path>]
+```
 
 **Asset resolution for an image layer**, in order:
 
 1. `<book>/assets/images/<page>/<layer>.png`, then `.jpg`, then `.jpeg` — **use it as it is**.
    The `@2x` / `@4x` files are optional Solar2D suffixes; a suffixed file alone is still the
    image, and none of them is touched.
-2. otherwise **copy a placeholder** from the plugin —
-   `lua_modules/kwiksher/resources/template/assets/images/pageX/bg.png` and its `@2x`/`@4x`
-   twins — to `assets/images/<page>/<layer>.png` (plus the same suffixes), so the layer renders
-   immediately and can be replaced later by dropping a real file of the same name.
-   `--no-dummy` refuses instead (exit 3) for a caller that would rather be told than get a
+2. otherwise **generate a dummy**, so the layer renders immediately and can be replaced later by
+   dropping a real file of the same name. It is a flat image, sized and coloured by flag:
+
+   | flag | values | default |
+   |---|---|---|
+   | `--dummy-size` | `s` (¼ of the design canvas), `m` (½), `l` (the whole canvas), or an explicit `<WxH>` | `m` |
+   | `--dummy-color` | `magenta`, `gray`, `white`, `black`, `red`, `green`, `blue`, `yellow`, `cyan`, `#rrggbb` | `magenta` |
+   | `--type` | `png` \| `jpg` | `png` |
+
+   The canvas is the Kwik/PSD coordinate space the layer's `x`/`y`/`width`/`height` already live
+   in: **1920 × 1280** for the template's landscape default (`build.settings`
+   `orientation.default = "landscapeRight"`), **1280 × 1920** for portrait. It is 4 × Solar2D's
+   `config.lua` content size (`320 × 480`) — exactly what `app.getPosition`'s `x * 0.25` maps
+   onto, and what `Scripts/background.lua` hard-codes as `1920/4, 1280/4`. In landscape:
+
+   | preset | 1x | `@2x` | `@4x` |
+   |---|---|---|---|
+   | `s` | 480 × 320 | 960 × 640 | 1920 × 1280 |
+   | `m` | 960 × 640 | 1920 × 1280 | 3840 × 2560 |
+   | `l` | 1920 × 1280 | 3840 × 2560 | capped (long edge 4096) |
+
+   The chosen size is also written into the new layer's `width`/`height` (design units), so the
+   dummy is not stretched, and `--dummy-size 800x600` overrides the presets. `magenta` is the
+   default colour because a dummy that has not been replaced yet should be impossible to miss.
+
+   The dummy is written at the chosen size **and at 2× and 4×**, as `<layer>@2x.png` /
+   `<layer>@4x.png`, matching the `imageSuffix` the project's `config.lua` declares
+   (`{["@2x"]=2.0, ["@4x"]=4.0}`), so it is scale-correct. Past a 4096 px long edge the `@4x`
+   file is written at the cap instead — for a flat colour that is visually identical, and it
+   keeps an `l` dummy from being a 7680 × 5120 allocation.
+
+   `--no-dummy` refuses instead (exit 3), for a caller that would rather be told than get a
    placeholder.
 
-The placeholder is the plugin template's own `bg.png`. In the shipped plugin the `1x`, `@2x` and
-`@4x` files are byte-identical (verified: `9a8a858b…`, 39,955 bytes each), so the CLI copies one
-file three times. It is only ever written for a layer that has no image, and an existing asset is
-never overwritten.
+   A shape needs no dummy: it is created at the `m` preset with a `gray` fill, and its geometry
+   is then `kwik layer set`'s job (§20).
+
+Generating the dummy, rather than copying a shipped file, is deliberate: the plugin's own
+`resources/template/assets/images/pageX/bg.png` is 1000 × 520, its `@2x`/`@4x` are byte-identical
+to the 1x (verified: `9a8a858b…`, 39,955 bytes each, so not scale-correct), and it can be neither
+sized nor coloured per layer. An earlier draft of this section copied it; the presets above
+supersede that.
+
+The dummy is only ever written for a layer that has no image, and an existing asset is never
+overwritten.
 
 This does not change `page add`'s default layer (the plugin's `layer/bg.lua`, §19.4), which is a
 plain `newModule` layer rather than one of the `shape/new_*` templates. §19.9 governs the layers
@@ -911,7 +954,7 @@ the CLI creates itself with `layer add`.
 | verb | code | asset |
 |---|---|---|
 | `layer add` (shape, **default**) | write `layers/<layer>.lua` from `new_rectangle.lua`, add the scene entry | none |
-| `layer add --image` | write `layers/<layer>.lua` from `new_image.lua`, add the scene entry | resolve from `assets/images/`, else copy the placeholder |
+| `layer add --image` | write `layers/<layer>.lua` from `new_image.lua`, add the scene entry | resolve from `assets/images/`, else generate a dummy (`--dummy-size`, `--dummy-color`, `--type`) |
 | `layer set` (§20) | properties only — `<layer>_properties.lua`, or the class file | never touched |
 | `layer rename` (§21) | rename the layer file(s), the `_properties`/class siblings and the scene key | rename `<old>.png|jpg` and its `@2x`/`@4x` to `<new>…`, and rewrite `imagePath` |
 | `layer remove` (§20) | delete the generated layer, `_properties`, every class file, and the scene entry | **kept** by default — an asset may be shared, or expensive to regenerate; `--images` deletes it |
