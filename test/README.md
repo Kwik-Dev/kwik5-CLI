@@ -170,17 +170,27 @@ Per page it asserts:
 | the scene declares exactly the reference layers, in order, with their classes | the reproduction is complete |
 | the scene declares the reference commands | `linear` needs `eventPlay` |
 | every `<layer>.lua` is the CLI's rendering of the plugin's `shape/<kind>.lua` and compiles | the layer is generated from a template, not copied from the exporter |
+| each raw `layer add` carries the `--size` preset nearest the reference layer's own width/height | the page is reproduced at the reference's scale, not at one default size (the reference's `bg` is 480×320, so it is `--size s`) |
+| each raw `layer add` carries the reference's `--x`/`--y` and an explicit `--color` (`bg` is centred on the canvas; `bg`/`rect_0`/`ellipse_0` must not share a fill) | the shapes sit where the reference puts them and are individually visible — the reference reuses one grey for `rect_0` and `ellipse_0`, which hides them on the `bg` |
 | `components/<page>/layers/` holds exactly those files — no extras, none missing | the file set matches the scene |
 | each class file names its class and compiles | the class is generated, not a lookalike |
+| each generated class **loads and matches the reference's runtime contract** (same `components.kwik.layer_<x>` mixin; an effect class has a populated `filterTable` entry and `to`/`from`) | the class is *runnable*, not merely parseable — a compile check misses a class that fails when the Simulator loads the page |
 | each raw `kwik layer set --class` change is in the class file | the class's documented properties are editable |
 | the component skeleton exists | the editor's layout, not just the scene |
 
 plus the book skeleton, `index.lua` order, `assets/model.lua`, and that every
 reference page was created (`book_spec.lua`).
 
-`import_spec.lua` is the one **opt-in import** case: it adds a layer with
-`--layer <reference file>` and checks the copy is byte-identical and reported as
-`source = "exporter"`.
+`zz_consistency_spec.lua` is the **end-of-run invariant** (`zz_` sorts last): once every
+other animation spec has run, it re-reads every page with the CLI's own reader and
+re-checks the layers directory. The per-page checks above run inside each page's own
+suite, so a spec that runs later can mutate a page whose checks have already passed and
+stay green — a spec that adds a scratch layer, say — and the per-page check cannot see
+that. This one can (`blink no longer matches the reference (a later spec changed it?)`).
+
+The **opt-in import** path (`--layer <file>`, byte-identical copy plus
+`source = "exporter"`) is not a page recipe — there is no such page — so it lives with
+the other CLI-level cases in `test/internal/layer/add_shape_spec.lua`, not here.
 
 ## `test/internal/layer/`
 
@@ -325,12 +335,37 @@ plus the book's index order and that every page exists, in `book_spec.lua`. The 
 edge cases (presets, dummy images, conflicts, `--unset`, dry-run) stay in
 `test/internal/layer/`.
 
+## `test/e2e/` — the real Simulator
+
+`test/e2e/pages_spec.lua` is the end-to-end check the headless specs cannot make:
+it opens **every page of a real project in the actual Simulator**, one at a time.
+For each page it patches `Solar2D/main.lua`'s `env.book`/`env.page`, runs
+`kwik run`, waits for the editor's asset scan (the page has loaded), stops the
+Simulator and fails if the log gained an `ERROR` line or the page never finished
+loading. The caller's `main.lua` is restored afterwards.
+
+A class file that compiles, and a scene `kwik layer list` reads back, can still
+explode the moment the runtime builds the layer — those errors only exist in the
+Simulator, which is why this layer exists.
+
+```bash
+KWIK_TEST_PROJECT=$PWD/test/sample-books ./kwik test test/e2e   # launches the Simulator once per page
+```
+
+It is deliberately **not** in the default `kwik test` scan (which launches no
+Simulator); point it at a project with `KWIK_TEST_PROJECT` (default
+`test/sample-books`) and it skips without a project or without the Simulator.
+Each page is a separate test, so a broken page names itself. `e2e_support.lua` is
+the machinery; a launch that produces no output at all is retried, because that
+is a Simulator single-instance race, not a page result.
+
 | variable | default | meaning |
 |---|---|---|
 | `KWIK_SAMPLE_BOOKS` | `$HOME/GitHub/kwik5-sample-books` | the reference checkout; without it the spec skips |
 | `KWIK_LUNATEST` | `test/lunatest.lua` | where `kwik test` finds lunatest |
 | `KWIK_E2E_KEEP` | unset | `1` keeps the spec's temporary project |
+| `KWIK_TEST_PROJECT` | `test/sample-books` | the real project `test/e2e` opens pages in |
 
-`test/sample-books/` and `test/MyBook/` are scratch projects (gitignored); only
-`test/lunatest.lua`, `test/specs/` (public recipes) and `test/internal/`
-(internal tests) are committed.
+`test/sample-books/` and `test/MyBook/` are scratch projects (gitignored); only `test/lunatest.lua`,
+`test/specs/` (public recipes), `test/internal/` (internal tests) and `test/e2e/`
+(the Simulator end-to-end spec) are committed.
