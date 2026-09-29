@@ -1,0 +1,227 @@
+# Known issues
+
+Open issues in `kwik5-CLI`, plus upstream problems in `kwik5-project-template` that affect
+it. Design rationale lives in [SPEC.md](SPEC.md); usage in [README.md](README.md).
+
+**Severity** — High: breaks a documented feature or will break it soon. Medium: works, but
+misleads or blocks a real use case. Low: rough edge or incompleteness.
+
+**Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
+code, not executed.
+
+Summary: 2 High, 7 Medium, 12 Low. Issues **#1** and **#2** are the ones that matter.
+
+---
+
+## #1 — The release pipeline does not publish `kwik5-plugin.tgz`  [High] [verified]
+
+`.github/workflows/release.yaml` in `kwik5-project-template` has no step that builds or
+uploads the plugin tarball; its `files:` list is only `UXP/*.ccx` and `version.txt`. The
+`kwik5-plugin.tgz` in release `20260518-1743` is a **manual upload**. The workflow also
+triggers on push to `main`, while development happens on `develop`.
+
+**Effect:** the next automated release will omit the tarball, and every fresh `kwik new`
+will fail with exit 8. Because the CLI shells out to the template's installer (SPEC.md
+D-E), it cannot work around this.
+
+**Mitigation today:** `kwik doctor` warns when the latest release has no plugin asset, and
+a failed install is diagnosed against the release metadata rather than reported as a
+network error.
+
+**Fix options:** add a packaging step to the workflow (the plugin source is *not* in that
+repo — `UXP/kwik-exporter/kwik/` holds only `base-proj`), and/or teach `update_kwik.sh` /
+`.bat` to fall back to the newest release that *does* have an asset. Deferred by decision;
+see SPEC.md §14 Q1.
+
+Related: [SPEC.md §3.1 B2](SPEC.md).
+
+## #2 — `kwik new --force` cannot work  [High] [verified]
+
+```
+$ kwik new X --dir /tmp/force-test/target --force --no-modules --no-exporter
+fatal: destination path '/tmp/force-test/target' already exists and is not an empty directory.
+kwik: git clone failed (exit code 128)
+hint: check your network access and that the branch develop exists
+exit: 6
+```
+
+`git clone` refuses a non-empty destination, and the CLI passes the target directory
+straight through — so the one flag whose purpose is "install into a non-empty directory"
+fails every time. The hint is also wrong: it blames the network and the branch, not the
+destination.
+
+**Fix:** either clone into a temporary directory and merge/overlay into the target, or
+reject `--force` for non-empty targets with an honest message, or use
+`git init` + `git fetch` + `git checkout` instead of `git clone`.
+
+## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [verified]
+
+Extracting every failure code from `lua/` shows only **1, 3, 6, 7, 8, 9, 10** are ever
+produced (2 comes from `doctor` as a return value):
+
+```
+$ grep -rn "^\s\+[0-9]\+,$" lua/   # multi-line log.failure calls
+lua/lib/project.lua:       9,
+lua/commands/update.lua:       8,   8,
+lua/commands/run.lua:       8,   7,
+lua/commands/new.lua:       3,   6,   8,   8,
+```
+
+* **5 — "release has no usable plugin asset"** is never raised. A missing asset is
+  diagnosed with the right advice but always exits **8**.
+* **4 — "network / GitHub API failure"** is never raised. Network problems surface as a
+  clone failure (**6**) or a module-install failure (**8**).
+
+**Effect:** scripts cannot distinguish "no asset in the release" from "the installer died",
+which is exactly the distinction the codes exist for. Wire them up or drop them from
+SPEC.md §13 / README.
+
+## #4 — `--json` is not machine-readable for `new`  [Medium] [inspection]
+
+`lua/commands/new.lua` prints progress (`log.step`/`log.ok`) through line ~165 and only
+then emits the JSON document at line 171. Piping `kwik new --json` into a JSON parser
+therefore fails. `version --json` is clean (it returns before any human output).
+
+**Fix:** when `--json` is set, buffer the human output and discard it (or send it to
+stderr).
+
+## #5 — A missing `curl` is reported as a network failure  [Medium] [inspection]
+
+`lua/lib/release.lua:22-24` treats *any* non-zero exit from `curl` as
+`"cannot reach the GitHub API for kwiksher/kwik5-project-template"`. A missing `curl`
+(exit 127 from the shell) produces that misleading message, and `doctor`'s release-channel
+check silently depends on `curl` without checking for it — unlike `git`, which `doctor`
+does check.
+
+## #6 — `kwik run` console handling is a dead end, and the launch is untested  [Medium] [inspection]
+
+`run` spawns the Simulator detached with no inherited stdio, so the default
+`-no-console YES` output is discarded — there is **no** configuration that shows `print()`
+in the terminal. Only `--console` (the Simulator's GUI console window) displays anything.
+
+The launch path has also never been executed end to end; only its pre-flight checks
+(manifest, `main.lua`, modules, Simulator discovery) have been. Verify with:
+
+```bash
+kwik run <a real project>
+```
+
+## #7 — `--yes` is accepted but does nothing  [Low] [inspection]
+
+Declared in SPEC.md §5.1 and README, parsed by `lib/args.lua`, and never read: there are no
+prompts to answer. Either implement the prompts it implies (e.g. confirming the global
+skins install) or drop the flag from the documentation.
+
+## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [verified]
+
+SPEC.md §7 lists them; `lua/commands/update.lua` only reads `--dry-run` and `--exporter`.
+README documents only the two that work.
+
+## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [inspection]
+
+With `--git keep` the project keeps the template's history *and* its `origin`, which points
+at `kwik5-project-template` — a `git push` from the new project would target the template.
+Not mentioned in the README.
+
+## #10 — `version` does not report the Lua API version  [Low] [inspection]
+
+SPEC.md §10 promises "CLI version, embedded Lua API version, and the template commit /
+plugin tag". There is a single version constant; the Lua API version does not exist as a
+separate value.
+
+## #11 — Nonsensical hint when run in the current directory  [Low] [verified]
+
+```
+$ kwik run
+kwik: . is not a kwik project
+hint: create one with: kwik new .        <- not a usable command
+```
+
+`project.require_project` interpolates the resolved root (`"."`) into the hint.
+
+## #12 — `http.download` has no resume and no test  [Medium] [inspection]
+
+SPEC.md §15 promised a fake-server test for `http.download`; it does not exist. A failed
+25 MB exporter download also restarts from zero — a temp file plus rename prevents a
+truncated file, but there is no range/resume support.
+
+## #13 — No CI, no release packaging  [Medium] [inspection]
+
+SPEC.md §16 (GoReleaser, Homebrew tap, `install.sh`) is unimplemented, and nothing runs
+`go test ./...` automatically. The repo has a single local branch and no remote.
+
+## #14 — The project commands have no automated tests  [Low] [inspection]
+
+Covered automatically: the host syscall surface, `lib/args`, the manifest round trip, the
+exit-9 contract and `cli.main` dispatch. Not covered: the `new` pipeline, `update`, and
+`run` — verified only by manual runs.
+
+## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [inspection]
+
+The installer writes 4 skin files to the global
+`~/Library/Application Support/Corona/Simulator/Skins` unconditionally (upstream B5).
+Honouring `--no-skins` requires a change in `update_kwik.sh` / `.bat` (SPEC.md §7).
+
+## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [inspection]
+
+The initial commit is created last so `git status` is clean, which means `.kwik/` and the
+`.ccx` are tracked. Deliberate (SPEC.md §18.2) but debatable; `.git/info/exclude` would
+keep both out of git.
+
+---
+
+## Upstream — `kwik5-project-template`
+
+Not this repo, but they affect it.
+
+## #17 — Skins are installed globally and unconditionally  [Medium] [verified]
+
+`update_kwik.sh` writes to a user-global directory outside the project, with no prompt and
+no opt-out (B5). A user with several projects gets one shared set of skins.
+
+## #18 — No version pinning, checksum, or JSON parsing  [Low] [verified]
+
+The installer always takes the latest release, verifies no checksum, offers no dry run, and
+parses release metadata with `grep`/`cut` — so a renamed JSON field yields an empty value
+and a bogus "check your internet connection" message (B4, B6).
+
+## #19 — The published `20260518-1743` `.ccx` contains the buggy installer  [Low] [verified]
+
+`release.yaml` copies `update_kwik.sh` / `.bat` into the exporter bundle's `base-proj` at
+build time. That release was built before the asset-name fix (`49c3676`), so anyone who
+installed that `.ccx` has the old name baked in. The next release picks up the fix
+automatically.
+
+## #20 — The local template clone is dirty  [Low] [verified]
+
+In `~/GitHub/kwik5-project-template`: 618 mode-only diffs (`100644` → `100755`, hidden by
+`core.fileMode false`), 6 untracked copy artifacts (`._*` AppleDouble files,
+`Scripts/__pycache__/`), and uncommitted work in `Scripts/create_layered_psd.py` (+75/−17)
+plus untracked `Scripts/create_layered_psd_simple.py`. None of it is the CLI's doing.
+
+---
+
+## Process
+
+## #21 — `main` is local only  [Low] [verified]
+
+`kwik5-CLI` has no git remote and has not been pushed. `kwiksher/kwik5-CLI` does not exist
+upstream.
+
+---
+
+## Investigated and closed
+
+Recorded so they are not re-litigated.
+
+* **"`cp -R .../lua_modules` nests a second `lua_modules`"** — *not a bug.* The destination
+  path already exists as a directory, so `cp` merges its contents. Disproved by a minimal
+  repro and by a real install run; SPEC.md B3 retracted, and
+  `TestCopyTreeMergesIntoExistingDir` now pins the behaviour.
+* **"An empty Lua table should encode as `[]`"** — Lua cannot distinguish an empty array
+  from an empty object, so the encoder emits `{}`. Documented, and pinned by
+  `TestArgsParsing` and `TestFromLuaArrayVsObject`.
+* **"nil-valued manifest keys disappear"** — Lua tables cannot hold `nil`; such a key is
+  gone before Go sees it. Documented in `TestNilValuedKeysAreDropped`.
+* **"The template's stale asset name"** — fixed upstream in `49c3676` on `develop`, and
+  `kwik new` now works end to end against it.
