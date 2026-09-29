@@ -231,6 +231,61 @@ Simulator discovery order: `--solar2d <path>` → `KWIK_SOLAR2D_PATH` → a stil
 found by **default discovery** is remembered in the manifest: `--solar2d` and the environment
 variable are per-invocation choices and must not become the project's default.
 
+Flags for `run`:
+
+```
+--solar2d <path>   --console   --follow   --log-file <path>
+--editor           --scale <1x|2x>   --skin <name>   --singleton
+--refresh <on|off>   --open-log   --no-activate
+```
+
+### 8.1 `--editor`: parity with `startSolar2D.command`
+
+The default above is deliberately bare — it launches the Simulator on the project's
+`main.lua` and does nothing else. Book development needs more, and
+`kwik5-sample-books/Scripts/startSolar2D.command` already encodes that workflow, so
+`--editor` reproduces it rather than inventing a second one.
+
+| # | `startSolar2D.command` | `--editor` |
+|---|---|---|
+| 1 | `defaults write com.coronalabs.Corona_Simulator relaunchSimulatorOptionForResourceChangeNotification -int 1` (or 2) | same, via `--refresh on` / `--refresh off`, default `on` |
+| 2 | maps `-scale 1x` / `-scale 2x` to the skin `KwikEditorLandscape` / `KwikEditorLandscape2x` | same, via `--scale`, default `1x` |
+| 3 | sed-patches the first `scale = N` in `Solar2D/main.lua` | same value, written only when it differs; fails clearly when no `scale = N` exists |
+| 4 | `--singleton`: `pgrep -f <simulator bin>`, `kill` each pid, `sleep 1` | same, best-effort, only processes matching the Simulator path |
+| 5 | runs from `Solar2D/` with a relative `main.lua`, `-skin "$SKIN"`, log to `../tmp.log` | runs with `-skin <skin>` on `<path>/Solar2D/main.lua`; log stays at the fixed path (deviations below) |
+| 6 | `osascript` activates the Simulator window, ignored on failure | same, best-effort, `--no-activate` to skip |
+| 7 | `code "$LOG"` opens the log in VS Code | `--open-log`, opt-in; skipped silently when `code` is absent |
+
+The template's `Solar2D/main.lua` has exactly one `scale = N` (line 23), so the "first
+match" semantics of the script are unambiguous in practice. A project whose `main.lua` has
+none fails with a clear message instead of silently doing nothing.
+
+Deliberate deviations from the script:
+
+- **The log path stays `<path>/.kwik/logs/simulator.log`**, not `tmp.log`. §8's fixed path is
+  what makes output discoverable without parsing, and it is already recorded in the manifest.
+  `--log-file <path>` exists for a tool that insists on `tmp.log`.
+- **`--follow` composes**, so `kwik run --editor --follow` is the foreground variant that
+  `kwik5-sample-books/AGENTS.md:25-27` documents: it streams to the terminal and the log at
+  once, and blocks until the Simulator exits.
+- **`--open-log` is opt-in.** Launching an editor is the CLI's business only when asked.
+- **`--activate` is on by default** in editor mode, since it is part of the script's UX, and
+  it never fails the command.
+
+`--skin` accepts any skin name (including the portrait skins) and works without `--editor`,
+so a plain run can opt into a skin without the rest of the workflow.
+
+Side effects, called out because they leave the project or the machine:
+
+- `--editor` **modifies `Solar2D/main.lua`**, a tracked file, whenever `--scale` differs from
+  the current value. It is idempotent (no write when the value already matches) and the change
+  shows up in `git status`, which is intended — it is a real edit to the project.
+- `--refresh` writes a **machine-global** macOS user default, not a project setting.
+- `--singleton` kills running Simulator processes on this machine.
+
+No new host functions are needed: everything above is `kwik.exec` plus the existing
+`fs.read` / `fs.write`.
+
 ## 9. `kwik doctor [path]`
 
 Checks, each printed as `ok` / `fail` / `warn` with the fix:
@@ -304,32 +359,32 @@ Every error prints: what failed, why, and the exact next command.
 
 ## 14. Open questions
 
-**Q1 — commit and push the B1 fix?** The rename is applied to the working tree of the local
-`kwik5-project-template` clone (`update_kwik.sh`, `update_kwik.bat`, 11 lines, content-only).
-It is **not committed or pushed**. Until it lands on `develop`, every `kwik new` clones the
-broken script and cannot install modules — D-E means the CLI cannot work around it.
+Resolved and moved into §2 or implemented — see §18:
 
-Note: that clone also has ~620 unrelated `100644`→`100755` mode changes (a chmod artifact of
-how it landed on disk). I will stage only the two scripts.
+- **Q1** — the B1 fix was committed and pushed to `develop` as `49c3676` by the owner, and
+  `kwik new` now works end to end against upstream. The optional B2 guard and the release-
+  pipeline change were **deferred by decision**: the tarball stays a manual upload.
+- **Q2** — locked: the Lua is embedded, with `--lua-dir` for development.
+- **Q3** — locked: macOS first, Windows later.
+- **Q4** — locked: module `github.com/kwiksher/kwik5-CLI`.
 
-Two follow-ups, both optional:
+Open questions for `kwik run --editor` (§8.1):
 
-- **B2 guard**: fall back to the newest release that actually has a plugin asset, plus an
-  optional `KWIK_PLUGIN_TAG` pin. Without it, the next automated release (which will omit the
-  tarball, per B2) breaks every fresh `kwik new` again.
-- **Release pipeline**: teach `release.yaml` to build and upload the tarball, so it stops
-  being a manual upload. The plugin source is not in that repo, so this is more than a
-  two-line change.
+**Q5.** Flag name: `--editor` (proposed), or `--book` / `--dev`? It is the book-development
+launcher, so `--editor` describes the workflow rather than the script.
 
-**Q2.** Lua packaging: embed the scripts in the binary (`go:embed`, single-file distribution,
-`--lua-dir` override for development) or ship `lua/` loose beside the binary? Default: embed.
+**Q6.** Should `--refresh` default to `on` (script parity) even though it writes a
+machine-global macOS default? The alternative is opt-in, with the script's behaviour only on
+`--refresh on`. Proposal: keep parity, since `--editor` is explicitly the "do what the script
+did" mode, and document the side effect.
 
-**Q3.** Windows in v1, or macOS-first? Since D-E shells out to the `.bat`, Windows is cheap —
-but the skins path, Simulator discovery and `.ccx` flow all need a second code path.
+**Q7.** Should `--open-log` default to on in editor mode, as the script does? Proposal: no —
+opt-in, so the CLI never opens an application unasked.
 
-**Q4.** Repo/module path and org for the Go module: `github.com/kwiksher/kwik5-CLI` (upstream
-does not exist yet) or `github.com/ymmtny/kwik5-CLI`? The current `go.mod` still says
-`github.com/ymmtny/kwik5-go`.
+**Q8.** Should the chosen `--scale` / `--skin` be remembered in the manifest
+(`solar2d.scale`), so a later bare `kwik run --editor` reuses it instead of defaulting to
+`1x`? Proposal: not in v1; the scale is already persisted in `Solar2D/main.lua`, which is the
+project's own record of it.
 
 ## 15. Test plan
 
@@ -372,6 +427,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik version` (+ `--json`), `kwik help` | done |
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
+| `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | **spec'd, not implemented** |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
