@@ -23,7 +23,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `6952605` = `origin/main`, working tree clean, 1 branch, 36 tracked files |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `kwik test` → **53 lunatest cases** (real CLI dispatch) |
+| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `kwik test` → **80 lunatest cases** (real CLI dispatch) |
 | History | 15 commits on `main`: initial CLI, tests, README, ISSUES, `run` logging, `--editor`, spec §19/§20/§21; the §19 implementation is on a branch |
 
 ## 3. What works today (implemented and verified)
@@ -74,12 +74,14 @@ So the scene shape `lib/scaffold.render_scene` emits is the one the current plug
 
 These cost real time if rediscovered. All were hit in this session.
 
-0. **`test/sample-books` is a full project fixture** (40 MB, gitignored like the rest of
-   `test/`): the reference `Solar2D/` minus `App/`/`Photoshop/`, with the `kwiksher` plugin
-   resolved from a symlink into a real directory, plus `Scripts/` and a manifest.
-   `kwik doctor test/sample-books --offline` exits 0 and `kwik run` boots it. Rebuild it from
-   `kwik5-sample-books` + `kwik5-plugin` + `kwik5-project-template/Scripts` after a clean
-   checkout.
+0. **`test/` mixes committed specs and scratch projects.** `test/lunatest.lua`,
+   `test/README.md` and `test/specs/` are committed (the `.gitignore` re-includes them);
+   `test/sample-books/` and `test/MyBook/` are scratch and stay ignored. `test/sample-books`
+   is a full project fixture (40 MB): the reference `Solar2D/` minus `App/`/`Photoshop/`, with
+   the `kwiksher` plugin resolved from a symlink into a real directory, plus `Scripts/` and a
+   manifest. `kwik doctor test/sample-books --offline` exits 0 and `kwik run` boots it. Rebuild
+   it from `kwik5-sample-books` + `kwik5-plugin` + `kwik5-project-template/Scripts` after a
+   clean checkout.
 
 1. **Direct pushes to `main` are blocked by the harness** ("Use the gh_create_pr tool instead").
    Work on a branch, then:
@@ -168,7 +170,7 @@ parked as a future consideration. The ones most worth doing:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik          # binary: ./kwik
 go test ./...                        # 95 cases
-./kwik test                          # 53 lunatest cases against the real CLI
+./kwik test                          # 80 lunatest cases against the real CLI
 ./kwik version
 ./kwik --lua-dir lua version         # run Lua from disk, no rebuild (dev loop)
 ./kwik doctor <project> --offline     # fast, no network
