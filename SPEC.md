@@ -660,21 +660,41 @@ there is no ambiguity. `--src` is accepted as an alias for `--layer`.
 
 ### 19.4 Layers and classes
 
+A page has **one or more layers**, and `--layer` is repeatable so the whole page can be
+created in one pass. Each layer's classes ride along in its own flag value, which keeps the
+binding independent of flag ordering:
+
+```
+--layer <file.lua>[@<class>[,<class>…]]         repeatable
+--class <name>[,<name>…]                        attaches to the last --layer
+--command <name>[,<name>…]                      fills the scene's commands list
+```
+
 Two shapes for a page's `layers` entry:
 
-- **no `--layer`** — the default layer: copy `<project>/Scripts/background.lua` to
-  `components/<page>/layers/background.lua` and emit `layers = { { background={} } }`
-  (`create_book` parity). `--no-layer` skips even that, for a bare skeleton.
+- **no `--layer`** — the default layer: the plugin's
+  `resources/template/components/pageX/layer/bg.lua` copied to
+  `components/<page>/layers/bg.lua`, and `layers = { { bg={} } }`. `Scripts/background.lua`
+  remains reachable as `--layer Scripts/background.lua` (Q11); `--no-layer` skips even that,
+  for a bare skeleton.
 - **`--layer <file.lua>`** — copy it to `components/<page>/layers/<layer>.lua`, where `<layer>`
-  is the file's basename without `.lua`, and emit
-  `layers = { { <layer> = {} } }` (no classes) or
-  `layers = { { <layer> = { class = { "a", "b" } } } }` (with classes).
+  is the file's basename without `.lua`, and emit one `{ <layer> = … }` entry. With several
+  `--layer` flags the entries are comma-separated, in order:
+
+  ```lua
+  layers = { { bg={} }, { rect_0 = { class= { "blink" } } }, { ellipse_0={} } }
+  ```
+
+  The single-layer form is byte-for-byte what the scripts emit.
 
 **`--class` is repeatable and comma-separated** — the scripts support exactly one class, this
 is a strict superset. For each name `c`, the sibling `<file-dir>/<layer>_c.lua` must exist; it
 is copied to `components/<page>/layers/<layer>_c.lua`. A missing sibling is exit 3 naming the
-exact expected path instead of a half-built page (§19.2.2), and `--class` without `--layer` is
-exit 1.
+exact expected path instead of a half-built page (§19.2.2), and a bare `--class` with no
+`--layer` at all is exit 1. A layer named twice is exit 3.
+
+**`--command`** is the same kind of superset for the scene's `commands` list; it records the
+names, not the command modules (those are code, like a layer's generated geometry).
 
 **Substitutions inside class files.** The scripts hardcode one project-specific rewrite; it
 becomes a small explicit table:
@@ -820,10 +840,18 @@ Two deliberate departures from §19.5's letter:
   the editor's one-per-line double-quoted form, which the reference books use and which the
   parser accepts in either style. Headers and comments are preserved when merging.
 
+Implemented as a **superset** of §19.4/§19.5, because reproducing a real book needs it: `page
+add` accepts repeated `--layer <file>[@<class>,…]` (one page, all layers, one pass) and
+repeated `--command`, and renders the scene's `layers`/`commands` accordingly. The one-layer
+case is unchanged, and `page add --select` now sets `env.book` as well as `env.page` so it can
+point the Simulator at a page in another book.
+
 The generated `<page>.lua` keeps the scripts' inline shape from §19.5, so a CLI-made page
 is byte-comparable with one the shell scripts make. The editor's newer
 `resources/template/pageX.lua` renders a `local model = {...}` shape instead; adopting it
-would change every generated scene and is a separate decision.
+would change every generated scene and is a separate decision. The end-to-end spec in `e2e/`
+compares the two shapes **semantically** (`lua/../e2e/helpers.mjs` parses the reference's
+editor shape and the CLI's `--json` report).
 
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 

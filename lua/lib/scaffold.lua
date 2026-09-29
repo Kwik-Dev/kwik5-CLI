@@ -339,6 +339,22 @@ function M.collect_pages(value_list, positionals)
   return out
 end
 
+-- parse_layer_spec(text) -> {path=, classes={}} | nil, err
+--
+-- `--layer <file.lua>` is one layer; `<file.lua>@blink,button` carries its
+-- classes inline, so a page's layers can be listed as repeated --layer flags
+-- without relying on flag ordering. Paths do not normally contain `@`.
+function M.parse_layer_spec(text)
+  if text == true then
+    return nil, "--layer needs a file path"
+  end
+  local path, classes = text:match("^(.-)@(.*)$")
+  if not path then
+    return { path = text, classes = {} }
+  end
+  return { path = path, classes = M.split_pages(classes) }
+end
+
 -- parse_assignments(list) -> {{from, to}}. Each entry is `from=to`.
 function M.parse_assignments(list)
   local out = {}
@@ -356,22 +372,38 @@ end
 -- rendering
 -- ---------------------------------------------------------------------------
 
--- render_scene(page, layer, classes) -> Lua source for <page>.lua.
+-- render_scene(layers, commands) -> Lua source for <page>.lua.
 --
--- Shape is byte-for-byte what Scripts/create_book*.command emit (SPEC.md
--- §19.5). `layer` nil means a bare skeleton (--no-layer).
-function M.render_scene(layer, classes)
-  local layers = "{ }"
-  if layer then
-    local entry = layer .. "={}"
-    if classes and #classes > 0 then
+-- `layers` is a list of { name =, classes = {…} }. One layer renders
+-- byte-for-byte what Scripts/create_book*.command emit (SPEC.md §19.5); more
+-- than one is the natural superset, one `{ name = … }` entry per layer, in
+-- order.
+function M.render_scene(layers, commands)
+  local entries = {}
+  for _, layer in ipairs(layers or {}) do
+    local entry = layer.name .. "={}"
+    if layer.classes and #layer.classes > 0 then
       local quoted = {}
-      for _, c in ipairs(classes) do
+      for _, c in ipairs(layer.classes) do
         quoted[#quoted + 1] = '"' .. c .. '"'
       end
-      entry = layer .. " = { class= { " .. table.concat(quoted, ", ") .. " } }"
+      entry = layer.name .. " = { class= { " .. table.concat(quoted, ", ") .. " } }"
     end
-    layers = "{ { " .. entry .. " } }"
+    entries[#entries + 1] = "{ " .. entry .. " }"
+  end
+
+  local layers_str = "{ }"
+  if #entries > 0 then
+    layers_str = "{ " .. table.concat(entries, ", ") .. " }"
+  end
+
+  local commands_str = "{ }"
+  if commands and #commands > 0 then
+    local quoted = {}
+    for _, c in ipairs(commands) do
+      quoted[#quoted + 1] = '"' .. c .. '"'
+    end
+    commands_str = "{ " .. table.concat(quoted, ", ") .. " }"
   end
 
   return string.format([[
@@ -386,12 +418,12 @@ local scene = require('controller.scene').new(sceneName, {
       variables = { },
       page = { }
     },
-    commands = { },
+    commands = %s,
     onInit = function(scene) print("onInit") end
 })
 --
 return scene
-]], layers)
+]], layers_str, commands_str)
 end
 
 -- render_index(pages) -> canonical index.lua source for a missing file.
@@ -530,28 +562,96 @@ function M.class_sources(layer_src, layer_name, classes)
   return out
 end
 
+-- resolve_layers(root, specs) -> { {name, src, label, classes, class_files} }
+--
+-- Every path and every class sibling is resolved, and duplicate layer names are
+-- rejected, before anything is written. A spec with path = nil means the
+-- default layer.
+function M.resolve_layers(root, specs)
+  local out, seen = {}, {}
+  for _, spec in ipairs(specs) do
+    local src, label
+    if spec.path == nil then
+      src, label = M.layer_source(root, nil)
+    else
+      src, label = M.resolve_layer(root, spec.path)
+    end
+    if not src then
+      log.failure(3, label, "pass --layer <file.lua>, or --no-layer for a bare skeleton")
+    end
+
+    local name = M.basename(src)
+    if seen[name] then
+      log.failure(3, "layer " .. name .. " is listed twice", "each --layer must name a different file")
+    end
+    seen[name] = true
+
+    local class_files = {}
+    if spec.classes and #spec.classes > 0 then
+      local resolved, reason = M.class_sources(src, name, spec.classes)
+      if not resolved then
+        log.failure(3, reason, "a class file must be a sibling of --layer, named <layer>_<class>.lua")
+      end
+      class_files = resolved
+    end
+
+    out[#out + 1] = {
+      name = name,
+      src = src,
+      label = label,
+      classes = spec.classes or {},
+      class_files = class_files,
+    }
+  end
+  return out
+end
+
 -- read_options(ctx) -> opts | nil, err. The flags shared by book new and
 -- page add. `--src` is accepted as the scripts' spelling of `--layer`.
 function M.read_options(ctx)
   local opts = {
-    layer = args.value(ctx, "layer") or args.value(ctx, "src"),
     no_layer = args.bool(ctx, "no-layer"),
-    classes = M.collect_pages(args.list(ctx, "class"), {}),
     no_replace = args.bool(ctx, "no-replace"),
     force = args.bool(ctx, "force"),
     force_index = args.bool(ctx, "force-index"),
     dry_run = args.bool(ctx, "dry-run"),
   }
 
-  if ctx.flags.layer == true or ctx.flags.src == true then
-    return nil, "--layer needs a file path"
+  -- `--layer` is repeatable; `--src` is the scripts' spelling of the same flag.
+  local specs = {}
+  for _, value in ipairs(args.list(ctx, "layer")) do
+    local spec, err = M.parse_layer_spec(value)
+    if not spec then
+      return nil, err
+    end
+    specs[#specs + 1] = spec
   end
-  if #opts.classes > 0 and opts.no_layer then
-    return nil, "--class cannot be combined with --no-layer"
+  for _, value in ipairs(args.list(ctx, "src")) do
+    local spec, err = M.parse_layer_spec(value)
+    if not spec then
+      return nil, err
+    end
+    specs[#specs + 1] = spec
   end
-  if #opts.classes > 0 and opts.layer == nil then
-    return nil, "--class needs an explicit --layer, because <layer>_<class>.lua must sit next to it"
+
+  -- A bare --class (not attached with `@`) belongs to the last --layer.
+  local bare = M.collect_pages(args.list(ctx, "class"), {})
+  if #bare > 0 then
+    if #specs == 0 then
+      return nil, "--class needs an explicit --layer, because <layer>_<class>.lua must sit next to it"
+    end
+    local last = specs[#specs]
+    for _, c in ipairs(bare) do
+      last.classes[#last.classes + 1] = c
+    end
   end
+
+  if opts.no_layer and #specs > 0 then
+    return nil, "--no-layer cannot be combined with --layer"
+  end
+
+  opts.layers = specs
+  opts.commands = M.collect_pages(args.list(ctx, "command"), {})
 
   local replacements, err = M.parse_assignments(args.list(ctx, "replace"))
   if not replacements then
@@ -582,6 +682,20 @@ function M.log_report(root, report)
       log.note("%s: already exists (skipped; --force replaces its files)", p.page)
     else
       log.note("%s: %s", p.page, p.action)
+      if p.layers and #p.layers > 0 then
+        local names = {}
+        for _, layer in ipairs(p.layers) do
+          local suffix = ""
+          if layer.classes and #layer.classes > 0 then
+            suffix = "(" .. table.concat(layer.classes, ",") .. ")"
+          end
+          names[#names + 1] = layer.name .. suffix
+        end
+        log.note("  layers: %s", table.concat(names, ", "))
+      end
+      if p.commands and #p.commands > 0 then
+        log.note("  commands: %s", table.concat(p.commands, ", "))
+      end
       for _, file in ipairs(p.files) do
         log.note("  %s", rel(file.path))
       end
@@ -625,28 +739,21 @@ function M.scaffold(root, book, pages, opts)
   }
 
   -- Resolve every input before writing anything (all-or-nothing). -----------
-  local layer_src, layer_label, layer_name
-  local class_names = opts.classes or {}
-  local class_files = {}
+  local layers = {}
 
-  if opts.no_layer then
-    if #class_names > 0 then
-      log.failure(1, "--class needs a layer", "drop --no-layer, or use --layer <file.lua>")
+  if not opts.no_layer then
+    local specs = opts.layers
+    if specs == nil then
+      -- legacy callers pass a single --layer / --class pair
+      specs = { { path = opts.layer, classes = opts.classes or {} } }
     end
-  else
-    layer_src, layer_label = M.layer_source(root, opts.layer)
-    if not layer_src then
-      log.failure(3, layer_label, "pass --layer <file.lua>, or --no-layer for a bare skeleton")
+    if #specs == 0 then
+      specs = { { path = nil, classes = opts.classes or {} } }
     end
-    layer_name = M.basename(layer_src)
-    if #class_names > 0 then
-      local resolved, reason = M.class_sources(layer_src, layer_name, class_names)
-      if not resolved then
-        log.failure(3, reason, "a class file must be a sibling of --layer, named <layer>_<class>.lua")
-      end
-      class_files = resolved
-    end
+    layers = M.resolve_layers(root, specs)
   end
+
+  local commands = opts.commands or {}
 
   local book_dir = M.book_dir(root, book)
   local index_path = book_dir .. "/index.lua"
@@ -712,27 +819,28 @@ function M.scaffold(root, book, pages, opts)
       report.pages[#report.pages + 1] = entry
     else
       entry.action = scene_exists and "overwritten" or "created"
-      entry.layer = layer_name
+      entry.layers = layers
+      entry.commands = commands
 
       local files = {}
       local layers_dir = book_dir .. "/components/" .. page .. "/layers"
-      if layer_name then
+      for _, layer in ipairs(layers) do
         files[#files + 1] = {
-          path = layers_dir .. "/" .. layer_name .. ".lua",
-          src = layer_src,
-          label = layer_label,
+          path = layers_dir .. "/" .. layer.name .. ".lua",
+          src = layer.src,
+          label = layer.label,
           replacements = nil,
         }
-        for _, class in ipairs(class_files) do
+        for _, class in ipairs(layer.class_files) do
           files[#files + 1] = {
-            path = layers_dir .. "/" .. layer_name .. "_" .. class.name .. ".lua",
+            path = layers_dir .. "/" .. layer.name .. "_" .. class.name .. ".lua",
             src = class.src,
             label = class.name .. " class",
             replacements = replacements,
           }
         end
       end
-      files[#files + 1] = { path = scene_path, text = M.render_scene(layer_name, class_names) }
+      files[#files + 1] = { path = scene_path, text = M.render_scene(layers, commands) }
 
       if not opts.dry_run then
         M.ensure_dirs(page_dirs)

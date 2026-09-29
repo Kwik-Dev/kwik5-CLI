@@ -23,7 +23,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `6952605` = `origin/main`, working tree clean, 1 branch, 36 tracked files |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **94 cases**, `go vet` clean |
+| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `node --test e2e/animation.test.mjs` → **54 cases** (Jest-style, real binary) |
 | History | 15 commits on `main`: initial CLI, tests, README, ISSUES, `run` logging, `--editor`, spec §19/§20/§21; the §19 implementation is on a branch |
 
 ## 3. What works today (implemented and verified)
@@ -32,7 +32,8 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 |---|---|
 | `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules via the template's own `update_kwik.sh` → fetch the `.ccx` into `UXP/` → write `.kwik/project.json` → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
-| `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua` and `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json` |
+| `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua` and `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (one page, all layers, `@class` per layer) and `--command` fills the scene's commands |
+| `e2e/animation.test.mjs` | done — reproduces `kwik5-sample-books/App/animation` end to end with the real binary; optional Simulator boot test |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow` tees to the terminal, `--console` uses the GUI console. `--editor` ports `startSolar2D.command` (scale → skin, `Solar2D/main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
 | `kwik version` / `help` | done |
@@ -72,6 +73,13 @@ So the scene shape `lib/scaffold.render_scene` emits is the one the current plug
 ## 5. Working in this repo — environment gotchas
 
 These cost real time if rediscovered. All were hit in this session.
+
+0. **`test/sample-books` is a full project fixture** (40 MB, gitignored like the rest of
+   `test/`): the reference `Solar2D/` minus `App/`/`Photoshop/`, with the `kwiksher` plugin
+   resolved from a symlink into a real directory, plus `Scripts/` and a manifest.
+   `kwik doctor test/sample-books --offline` exits 0 and `kwik run` boots it. Rebuild it from
+   `kwik5-sample-books` + `kwik5-plugin` + `kwik5-project-template/Scripts` after a clean
+   checkout.
 
 1. **Direct pushes to `main` are blocked by the harness** ("Use the gh_create_pr tool instead").
    Work on a branch, then:
@@ -159,7 +167,8 @@ parked as a future consideration. The ones most worth doing:
 ```bash
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik          # binary: ./kwik
-go test ./...                        # 92 cases
+go test ./...                        # 95 cases
+node --test e2e/animation.test.mjs   # 54 Jest-style cases against the real binary
 ./kwik version
 ./kwik --lua-dir lua version         # run Lua from disk, no rebuild (dev loop)
 ./kwik doctor <project> --offline     # fast, no network

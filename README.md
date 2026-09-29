@@ -186,18 +186,35 @@ destructively.
 
 ```
 book new   <book> [<page>…]     page add   [<book>] [<page>…]
-  --pages <a,b>   --layer <file.lua>   --src <file.lua>
-  --class <a,b>   --no-layer           --replace <from>=<to>
-  --no-replace    --force              --force-index
-  --select        --dry-run            --json    --project <path>
+  --pages <a,b>   --layer <file.lua>[@<class>,…]   --src <same>
+  --class <a,b>   --no-layer   --command <a,b>      --replace <from>=<to>
+  --no-replace    --force      --force-index        --select
+  --dry-run       --json       --project <path>
 ```
 
+- **`--layer` is repeatable**, so one page can be created with all its layers in
+  a single pass; the scene lists them in the order given:
+
+  ```bash
+  kwik page add animation blink \
+    --layer ref/blink/layers/bg.lua \
+    --layer ref/blink/layers/rect_0.lua@blink \
+    --layer ref/blink/layers/ellipse_0.lua
+  # layers = { { bg={} }, { rect_0 = { class= { "blink" } } }, { ellipse_0={} } }
+  ```
+
+  `@class,class` attaches classes to that layer. A bare `--class` (the scripts'
+  spelling) attaches to the last `--layer`, which is what makes the single-layer
+  `--layer x.lua --class button` form work unchanged.
 - **`--layer`** is resolved absolute, else against the project root, else against
   `Solar2D/` (the scripts' working directory); the one that matched is printed.
   It is copied to `components/<page>/layers/<layer>.lua`, and the scene names it.
 - **`--class`** is repeatable and comma-separated. For each name `c`, the sibling
   `<file-dir>/<layer>_c.lua` must exist; a missing sibling is exit 3 naming the
   exact path, never a half-built page.
+- **`--command`** is repeatable and comma-separated; it fills the scene's
+  `commands` list (it does not create the command module, which is code you or
+  an agent writes).
 - Inside a class file the scripts' hardcoded rewrite is applied by default:
   `emitter_gemini.lua` → `<page>.json`. `--replace from=to` adds or overrides
   entries (`{page}` expands to the page name), and `--no-replace` disables it.
@@ -347,14 +364,21 @@ go test ./...                           # expect: ok / ok
 go test ./... -v                        # 94 cases (including subtests)
 go test -run TestCopyTree -v ./host     # a single group
 go vet ./...
+
+# Jest-style end-to-end specs (Node's built-in runner, no npm install)
+node --test e2e/*.test.mjs
+KWIK_E2E_SIMULATOR=1 node --test e2e/*.test.mjs   # also boots the Simulator
 ```
 
-Coverage: the host syscall surface (`fs.copy_tree` merge semantics, `exec` exit codes,
-`cwd`, env-override precedence, `spawn`, JSON encoding rules, Simulator/skins discovery)
-and the Lua contracts (`lib/args` parsing, the manifest round trip, the exit-9 structured
-failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua-dir`, and
-`lib/scaffold`: index parsing/merging, scene rendering, the class-sibling rule, the
-no-overwrite and dry-run rules).
+`go test` coverage: the host syscall surface (`fs.copy_tree` merge semantics, `exec` exit
+codes, `cwd`, env-override precedence, `spawn`, JSON encoding rules, Simulator/skins
+discovery) and the Lua contracts (`lib/args` parsing, the manifest round trip, the exit-9
+structured failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua-dir`, and
+`lib/scaffold`: index parsing/merging, scene rendering, the class-sibling rule, multi-layer
+pages, the no-overwrite and dry-run rules).
+
+The `e2e/` specs reproduce `kwik5-sample-books/Solar2D/App/animation` end to end with the
+real binary — see [e2e/README.md](e2e/README.md).
 
 ## Development
 
