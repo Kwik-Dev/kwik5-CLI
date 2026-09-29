@@ -1,26 +1,63 @@
 --- animation_support.lua
 -- Shared machinery for the animation specs.
 --
--- The animation book is reproduced **once** with the kwik CLI and every spec in
--- this directory asserts one page of it. A page spec is therefore small:
+-- Each page spec file carries the **raw kwik CLI commands** that create its page
+-- (a `[[ … ]]` block passed to `page_tests`), so a human can copy them into a
+-- shell with `PROJECT` pointing at a kwik project. The suite runs exactly those
+-- commands — nothing is generated from Lua — and then validates the result
+-- against the reference project **with the CLI's own reader**:
+--
+--     kwik layer        --book animation --project <reference>   --json
+--     kwik layer list   --book animation --pages <page> --project <built> --json
+--
+-- The two outputs must be identical, so the exact layer and class structure of
+-- the reference is what the tests assert. (`kwik layer list` reports the scene's
+-- structure — layer names and their classes, in order — not geometry; a layer
+-- built from scratch is deliberately not the exporter's rectangle, so size,
+-- position and colour are not compared.) The reference is read from the
+-- checkout at `$KWIK_SAMPLE_BOOKS` (default `$HOME/GitHub/kwik5-sample-books`);
+-- without one, every spec skips with a message.
+--
+-- A page spec is therefore:
 --
 --     local S = require("animation_support")
 --     local M = {}
---     S.page_tests(M, "blink")
+--     S.page_tests(M, "blink", [[
+--     kwik page add animation blink --force --no-layer --project $PROJECT
+--     kwik layer add bg --book animation --pages blink --project $PROJECT --shape new_rectangle
+--     ]], [[
+--     kwik layer set rect_0 --book animation --pages blink --class blink --project $PROJECT duration=250
+--     ]])
 --     return M
 --
--- `kwik test` puts this directory on `package.path`, so `require` finds it.
+-- The optional second block is the modification case: the suite prints every
+-- class's `M.properties`/`M.layerOptions` (so a reader learns them), runs the
+-- `kwik layer set --class` commands, and checks each key landed and still
+-- compiles.
 --
--- The target is read from the reference project itself (its `index.lua` and
--- each `<page>.lua`), never hardcoded. Set KWIK_SAMPLE_BOOKS to point at
--- another checkout; without one, every spec skips with a message.
+-- A spec can also name the properties once, as a table, and refer to it from a
+-- raw command with `$PROPS`:
+--
+--     M.props = { duration = 1500, loop = 2, layerOptions = { deltaX = 40 } }
+--     -- kwik layer set rect_0 … $PROPS
+--
+-- Nested keys flatten with dots, and the command the suite prints and runs has
+-- the concrete arguments. Pass the table as the fifth argument to `page_tests`,
+-- or set it as `suite.props`.
+--
+-- `kwik test` puts this directory on `package.path`, so `require` finds it.
 
 local cli = require("cli")
 
 local HOME = kwik.env("HOME") or ""
 local M = {}
 
-M.REF = kwik.env("KWIK_SAMPLE_BOOKS") or (HOME .. "/GitHub/kwik5-sample-books")
+-- an empty KWIK_SAMPLE_BOOKS means "unset", not "the project at /"
+local env_ref = kwik.env("KWIK_SAMPLE_BOOKS")
+if env_ref == "" then
+  env_ref = nil
+end
+M.REF = env_ref or (HOME .. "/GitHub/kwik5-sample-books")
 M.ANIM = M.REF .. "/Solar2D/App/animation"
 
 -- ---------------------------------------------------------------------------
@@ -124,7 +161,7 @@ end
 local function layers_key(layers)
   local parts = {}
   for _, layer in ipairs(layers) do
-    parts[#parts + 1] = layer.name .. ":" .. table.concat(layer.classes, ",")
+    parts[#parts + 1] = layer.name .. ":" .. table.concat(layer.classes or {}, ",")
   end
   return table.concat(parts, ";")
 end
@@ -141,96 +178,147 @@ local function generated_commands(scene)
 end
 
 -- ---------------------------------------------------------------------------
--- file / property comparison
+-- raw commands: parsing and running
 -- ---------------------------------------------------------------------------
 
--- first byte at which two strings differ (nil when they are equal)
-local function first_diff(a, b)
-  local n = math.min(#a, #b)
-  for i = 1, n do
-    if a:sub(i, i) ~= b:sub(i, i) then
-      return i
+-- split_commands(text) -> { command, … }
+--
+-- One command per line; a trailing `\` continues the line. Blank lines and
+-- comments (`#`) are dropped, so a raw block can be annotated and still copied.
+local function split_commands(text)
+  local joined = {}
+  local pending = nil
+  for line in (text or ""):gmatch("[^\n]+") do
+    line = line:gsub("%s+$", "")
+    if line:match("^%s*#") then
+      -- comment
+    else
+      local continued = line:match("^(.-)\\$")
+      if continued then
+        pending = (pending and (pending .. " ") or "") .. continued
+      else
+        if pending then
+          line = pending .. " " .. line
+          pending = nil
+        end
+        if line:match("%S") then
+          joined[#joined + 1] = line
+        end
+      end
     end
   end
-  if #a ~= #b then
-    return n + 1
+  if pending then
+    joined[#joined + 1] = pending
   end
-  return nil
+  return joined
 end
 
--- assert_same reports the first differing byte and a short window around it,
--- instead of dumping two whole layer files into the failure message.
-local function assert_same(label, expected, actual)
-  if expected == nil or actual == nil then
-    lunatest.fail(string.format(
-      "%s: expected %s, actual %s",
-      label, tostring(expected ~= nil), tostring(actual ~= nil)))
-    return
-  end
-  if expected == actual then
-    return
-  end
-  local at = first_diff(expected, actual) or 1
-  local from = math.max(1, at - 40)
-  lunatest.fail(string.format(
-    "%s differs at byte %d\n  expected: %q\n  actual:   %q",
-    label, at,
-    expected:sub(from, math.min(#expected, at + 40)),
-    actual:sub(from, math.min(#actual, at + 40))))
-end
-
--- the CLI rewrites the scripts' hardcoded emitter reference inside class files
--- (SPEC.md §19.4); the reference has none, so this is normally the identity.
-local function expected_class_content(reference, page)
-  return (reference:gsub("emitter_gemini%.lua", page .. ".json"))
-end
-
--- find the `{ … }` table assigned to `key`, tolerating both class shapes:
--- `M.properties = { … }` and `local M = { properties = { … } }`.
-local function find_block(src, key)
-  local names = { key, (key:gsub("^M%.", "")) }
-  for _, name in ipairs(names) do
-    local init = 1
-    while true do
-      local s = src and src:find(name, init, true)
-      if not s then
-        break
-      end
-      local rest = s + #name
-      if src:sub(rest):match("^%s*=%s*{") then
-        local open = src:find("{", rest, true)
-        local depth, i = 0, open
-        repeat
-          local c = src:sub(i, i)
-          if c == "{" then
-            depth = depth + 1
-          elseif c == "}" then
-            depth = depth - 1
+-- A small shell-like tokenizer: whitespace separates, '…' and "…" quote, and a
+-- backslash escapes the next character. Enough to read the commands the specs
+-- carry, without pulling in a shell.
+local function tokenize(text)
+  local tokens = {}
+  local i, n = 1, #text
+  while i <= n do
+    if text:sub(i, i):match("%s") then
+      i = i + 1
+    else
+      local buf = {}
+      while i <= n do
+        local c = text:sub(i, i)
+        if c:match("%s") then
+          break
+        elseif c == "'" then
+          local j = text:find("'", i + 1, true)
+          if not j then
+            break
           end
+          buf[#buf + 1] = text:sub(i + 1, j - 1)
+          i = j + 1
+        elseif c == '"' then
+          local j, out = i + 1, {}
+          while j <= n do
+            local d = text:sub(j, j)
+            if d == '"' then
+              break
+            elseif d == "\\" then
+              out[#out + 1] = text:sub(j + 1, j + 1)
+              j = j + 2
+            else
+              out[#out + 1] = d
+              j = j + 1
+            end
+          end
+          buf[#buf + 1] = table.concat(out)
+          i = j + 1
+        elseif c == "\\" then
+          buf[#buf + 1] = text:sub(i + 1, i + 1)
+          i = i + 2
+        else
+          buf[#buf + 1] = c
           i = i + 1
-        until depth == 0
-        return src:sub(open, i - 1)
+        end
       end
-      init = s + 1
+      tokens[#tokens + 1] = table.concat(buf)
     end
   end
-  return nil
+  return tokens
 end
 
--- the declarative part of a class file: what the Kwik runtime reads
-local function class_facts(src)
-  return {
-    name = src and src:match('name%s*=%s*"([^"]*)"'),
-    class = src and src:match('class%s*=%s*"([^"]*)"'),
-    properties = find_block(src, "properties"),
-    layerOptions = find_block(src, "layerOptions"),
-    from = find_block(src, "M.from"),
-    to = find_block(src, "M.to"),
-    actions = find_block(src, "actions"),
-  }
+local function expand(token, root)
+  local out = token:gsub("%$PROJECT", function()
+    return root
+  end)
+  out = out:gsub("%$KWIK_SAMPLE_BOOKS", function()
+    return M.REF
+  end)
+  return out
 end
 
-local CLASS_KEYS = { "name", "class", "properties", "layerOptions", "from", "to", "actions" }
+-- run_command(text, root) runs one raw command through the real CLI dispatch.
+-- `kwik` is the command name; `$PROJECT`/`$KWIK_SAMPLE_BOOKS` are substituted.
+local function run_command(text, root)
+  local tokens = tokenize(text)
+  if tokens[1] ~= "kwik" then
+    error("a recipe command must start with `kwik`: " .. text, 0)
+  end
+  local argv = {}
+  for i = 2, #tokens do
+    argv[#argv + 1] = expand(tokens[i], root)
+  end
+  local code = cli.main(argv)
+  if code ~= 0 then
+    error(string.format("command exited %d: %s", code, text), 0)
+  end
+end
+
+-- layer_list(root, page) -> raw stdout, decoded | nil, reason
+--
+-- Runs the CLI's own reader — `kwik layer list` — against a project. The raw
+-- text is what the specs compare, so the assertion is literally "the output of
+-- the layer command is the same".
+local function layer_list(root, page)
+  local out = {}
+  local real_print = print
+  print = function(line)
+    out[#out + 1] = line
+  end
+  local code = cli.main({
+    "layer", "list", "--book", "animation", "--pages", page,
+    "--project", root, "--json",
+  })
+  print = real_print
+
+  local text = table.concat(out, "\n")
+  if code ~= 0 then
+    return nil, "`kwik layer list` exited " .. tostring(code)
+  end
+  return text, kwik.json_decode(text)
+end
+
+-- ---------------------------------------------------------------------------
+-- small helpers
+-- ---------------------------------------------------------------------------
 
 local function sorted_names(names)
   local copy = {}
@@ -242,6 +330,229 @@ local function sorted_names(names)
 end
 
 -- ---------------------------------------------------------------------------
+-- class properties: reading them, and checking a `layer set` landed
+-- ---------------------------------------------------------------------------
+
+local function class_path(page, layer, class)
+  return M.page_dir(page) .. "/layers/" .. layer .. "_" .. class .. ".lua"
+end
+
+-- block_after(src, pattern) -> "{ … }" | nil
+--
+-- The `{ … }` table that assigns the label the pattern matched (the pattern
+-- must end at the opening brace, e.g. `M%.properties%s*=%s*{`). Braces are
+-- counted naively; a class file's comments and strings contain none.
+local function block_after(src, pattern)
+  local _, open = src:find(pattern)
+  if not open then
+    return nil
+  end
+  local depth, i = 0, open
+  while i <= #src do
+    local c = src:sub(i, i)
+    if c == "{" then
+      depth = depth + 1
+    elseif c == "}" then
+      depth = depth - 1
+      if depth == 0 then
+        return src:sub(open, i)
+      end
+    end
+    i = i + 1
+  end
+  return nil
+end
+
+local function class_blocks(src)
+  -- animation templates write `M.properties = {`; the filter template nests it
+  -- in the module table (`local M = { properties = { … } }`)
+  return {
+    properties = src and (block_after(src, "M%.properties%s*=%s*{")
+      or block_after(src, "properties%s*=%s*{")),
+    layerOptions = src and (block_after(src, "M%.layerOptions%s*=%s*{")
+      or block_after(src, "layerOptions%s*=%s*{")),
+  }
+end
+
+-- prop_lines(block) -> { "key = value", … }, comments dropped, so the printed
+-- list is exactly what a user can `kwik layer set --class`.
+local function prop_lines(block)
+  local out = {}
+  for line in (block or ""):gmatch("[^\n]+") do
+    line = line:gsub("%s*%-%-.*$", "")
+    local k, v = line:match("^%s*([%w_]+)%s*=%s*(.-),?%s*$")
+    if k then
+      out[#out + 1] = k .. " = " .. v
+    end
+  end
+  return out
+end
+
+local function print_block(label, block)
+  if not block then
+    return
+  end
+  print(label)
+  for _, line in ipairs(prop_lines(block)) do
+    print("  " .. line)
+  end
+end
+
+-- parse_set(command) -> { layer, class, keys = { {key, raw} }, unsets = { key } }
+local function parse_set(command)
+  local tokens = tokenize(command)
+  local info = { keys = {}, unsets = {} }
+  for i = 1, #tokens do
+    local t = tokens[i]
+    if t == "set" then
+      info.layer = tokens[i + 1]
+    elseif t == "--class" then
+      info.class = tokens[i + 1]
+    elseif t == "--unset" then
+      info.unsets[#info.unsets + 1] = tokens[i + 1]
+    elseif t:sub(1, 2) ~= "--" then
+      local k, v = t:match("^([%w_%.]+)=(.*)$")
+      if k then
+        info.keys[#info.keys + 1] = { key = k, raw = v }
+      end
+    end
+  end
+  return info
+end
+
+-- the Lua source `layer set` writes for a raw value (lib/commands/layer.lua)
+local function set_source(raw)
+  if raw:match('^".*"$') then
+    return raw
+  end
+  if raw == "true" or raw == "false" or raw == "nil" or tonumber(raw) then
+    return raw
+  end
+  return '"' .. raw .. '"'
+end
+
+local function pattern_escape(s)
+  return (s:gsub("([^%w_])", "%%%1"))
+end
+
+-- has_property(block, key, source) -> bool. Whitespace before the `=` varies in
+-- a hand-formatted class file, so match `key\s*=\s*source`.
+local function has_property(block, key, source)
+  if not block then
+    return false
+  end
+  return block:find(pattern_escape(key) .. "%s*=%s*" .. pattern_escape(source)) ~= nil
+end
+
+-- property_count(block, key) -> how many `key = …` assignments the block holds.
+-- A replace that missed (and appended instead) would leave the key twice.
+local function property_count(block, key)
+  local n = 0
+  for _, line in ipairs(prop_lines(block)) do
+    if line:match("^" .. pattern_escape(key) .. "%s*=") then
+      n = n + 1
+    end
+  end
+  return n
+end
+
+-- assert_modified(src, info) checks the class file now holds exactly what the
+-- raw `layer set` asked for. `layerOptions.x` lives in `M.layerOptions`.
+local function assert_modified(src, info)
+  local blocks = class_blocks(src)
+  local function block_for(key)
+    local nested = key:match("^layerOptions%.(.+)$")
+    if nested then
+      return blocks.layerOptions, nested
+    end
+    return blocks.properties, key
+  end
+
+  for _, kv in ipairs(info.keys) do
+    local block, key = block_for(kv.key)
+    local source = set_source(kv.raw)
+    lunatest.assert_true(has_property(block, key, source),
+      string.format("%s.%s did not become %s", info.class or "?", key, source))
+    lunatest.assert_equal(1, property_count(block, key),
+      string.format("%s.%s appears more than once", info.class or "?", key))
+  end
+  for _, key in ipairs(info.unsets) do
+    local block, k = block_for(key)
+    lunatest.assert_true(has_property(block, k, "nil"),
+      string.format("%s.%s was not unset", info.class or "?", k))
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- `$PROPS`: a props table expanded into `key=value` arguments
+-- ---------------------------------------------------------------------------
+--
+-- A spec can name the properties it sets once, as a Lua table, and refer to it
+-- from the raw command block:
+--
+--     M.props = { duration = 1500, loop = 2, layerOptions = { deltaX = 40 } }
+--     t2 = [[kwik layer set rect_0 … $PROPS]]
+--
+-- Nested keys flatten with dots (`layerOptions.deltaX=40`), and the block the
+-- suite prints and runs has the concrete values, so it stays copy-pasteable.
+
+local function prop_value(value)
+  local t = type(value)
+  if t == "number" then
+    return tostring(value)
+  end
+  if t == "boolean" then
+    return value and "true" or "false"
+  end
+  if value == nil then
+    return "nil"
+  end
+  local s = tostring(value)
+  if s:match("^[%w_%.%-/]+$") then
+    return s
+  end
+  return '"' .. s:gsub('"', '\\"') .. '"'
+end
+
+local function flatten_props(props, prefix, out)
+  out = out or {}
+  local keys = {}
+  for k in pairs(props or {}) do
+    keys[#keys + 1] = k
+  end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local value = props[k]
+    local key = prefix and (prefix .. "." .. k) or k
+    if type(value) == "table" then
+      flatten_props(value, key, out)
+    else
+      out[#out + 1] = key .. "=" .. prop_value(value)
+    end
+  end
+  return out
+end
+
+function M.render_props(props)
+  return table.concat(flatten_props(props), " ")
+end
+
+-- expand_props(commands, props) replaces `$PROPS` with the rendered table.
+local function expand_props(commands, props)
+  if not props then
+    return commands
+  end
+  local text = M.render_props(props)
+  local out = {}
+  for _, command in ipairs(commands) do
+    out[#out + 1] = command:gsub("%$PROPS", function()
+      return text
+    end)
+  end
+  return out
+end
+
+-- ---------------------------------------------------------------------------
 -- the reproduction (built once, shared by every spec)
 -- ---------------------------------------------------------------------------
 
@@ -249,7 +560,14 @@ M.ref = nil
 M.reason = nil
 M.ready = false
 
-local state = { root = nil, scenes = {} }
+local state = { root = nil, ref_root = nil, scenes = {} }
+
+-- recipes[page] = split_commands of the raw block the spec passed; book_recipe
+-- is the `kwik book new` block. They are filled at load time, because `kwik
+-- test` loads every spec before it runs any suite.
+local recipes = {}
+local mods = {}
+local book_recipe = nil
 
 function M.root_dir()
   return state.root
@@ -275,8 +593,17 @@ function M.commands(page)
   return M.ref and M.ref.commands[page]
 end
 
+-- page_command(page) -> the raw commands as text (what a human copies)
+function M.page_command(page)
+  return table.concat(recipes[page] or {}, "\n")
+end
+
+function M.book_command()
+  return table.concat(book_recipe or {}, "\n")
+end
+
 -- ---------------------------------------------------------------------------
--- the command that creates a page
+-- the reference's layer/class facts
 -- ---------------------------------------------------------------------------
 
 -- layer_specs(page) -> { { name, classes, shape } } from the reference scene.
@@ -298,82 +625,6 @@ function M.layer_specs(page)
     }
   end
   return out
-end
-
--- layer_argv(page, spec, project) -> the `kwik layer add` that creates one layer.
--- This is what build() runs, so anything printed is the command that ran.
-function M.layer_argv(page, spec, project)
-  local argv = {
-    "layer", "add", spec.name,
-    "--book", "animation", "--pages", page,
-    "--project", project,
-    "--shape", spec.shape,
-  }
-  if #spec.classes > 0 then
-    argv[#argv + 1] = "--class"
-    argv[#argv + 1] = table.concat(spec.classes, ",")
-  end
-  return argv
-end
-
--- page_argv(page, project) -> the skeleton step: the page with no layers, and
--- any commands the reference scene declares.
-function M.page_argv(page, project)
-  local argv = { "page", "add", "animation", page, "--force", "--no-layer", "--project", project }
-  local commands = M.commands(page) or {}
-  if #commands > 0 then
-    argv[#argv + 1] = "--command"
-    argv[#argv + 1] = table.concat(commands, ",")
-  end
-  return argv
-end
-
--- the readable spelling: $KWIK_SAMPLE_BOOKS for the reference, <project> for the
--- project. `page_command` returns the whole per-page recipe as shell-ish text.
-local function display_path(path)
-  if path:sub(1, #M.REF) == M.REF then
-    return "$KWIK_SAMPLE_BOOKS" .. path:sub(#M.REF + 1)
-  end
-  return path
-end
-
--- render_argv(argv, head, wrap): `head` words stay on the first line; the rest
--- move to a continuation line when wrap is set.
-local function render_argv(argv, head, wrap)
-  local first, rest = {}, {}
-  for i = 1, #argv do
-    if i <= head then
-      first[#first + 1] = argv[i]
-    else
-      rest[#rest + 1] = argv[i]
-    end
-  end
-  local line = "kwik " .. table.concat(first, " ")
-  if #rest == 0 then
-    return line
-  end
-  if wrap then
-    return line .. " \\\n  " .. table.concat(rest, " ")
-  end
-  return line .. " " .. table.concat(rest, " ")
-end
-
-function M.layer_commands(page, project)
-  local lines = {}
-  for _, spec in ipairs(M.layer_specs(page)) do
-    lines[#lines + 1] = render_argv(M.layer_argv(page, spec, project), 3, true)
-  end
-  return lines
-end
-
-function M.page_command(page, project)
-  local proj = project or "<project>"
-  local argv = M.page_argv(page, proj)
-  local lines = { render_argv(argv, #argv, false) }
-  for _, line in ipairs(M.layer_commands(page, proj)) do
-    lines[#lines + 1] = line
-  end
-  return table.concat(lines, "\n")
 end
 
 -- layers_from_command(text) -> { { name, classes } } read back out of the
@@ -398,23 +649,6 @@ function M.layers_from_command(text)
   return out
 end
 
-
-function M.book_args(project)
-  local args = { "book", "new", "animation" }
-  for _, page in ipairs(M.ref and M.ref.pages or {}) do
-    args[#args + 1] = page
-  end
-  args[#args + 1] = "--no-layer"
-  args[#args + 1] = "--select"
-  args[#args + 1] = "--project"
-  args[#args + 1] = project or "<project>"
-  return args
-end
-
-function M.book_command(project)
-  return "kwik " .. table.concat(M.book_args(project), " ")
-end
-
 local function load_reference()
   if not kwik.fs.is_dir(M.ANIM) then
     return nil, "reference not found: " .. M.ANIM .. " (set KWIK_SAMPLE_BOOKS)"
@@ -435,6 +669,10 @@ local function load_reference()
   end
   return ref
 end
+
+-- ---------------------------------------------------------------------------
+-- the project the specs build into, and the reference project the CLI reads
+-- ---------------------------------------------------------------------------
 
 local function make_project(root)
   kwik.fs.write(root .. "/.kwik/project.json",
@@ -459,31 +697,71 @@ local function make_project(root)
     root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX")
 end
 
+-- make_reference_project(root) writes a kwik manifest next to the reference's
+-- own scenes, so `kwik layer` can read them without the reference checkout
+-- gaining a manifest of its own. Nothing else of the reference is needed: the
+-- layer command only reads a scene.
+local function make_reference_project(root)
+  local book = root .. "/Solar2D/App/animation"
+  kwik.fs.write(root .. "/.kwik/project.json",
+    '{"manifestVersion":1,"project":"animation"}\n')
+  kwik.fs.write(book .. "/index.lua", read(M.ANIM .. "/index.lua"))
+  for _, page in ipairs(M.ref.pages) do
+    kwik.fs.write(book .. "/" .. page .. ".lua", read(M.ANIM .. "/" .. page .. ".lua"))
+  end
+end
+
+-- default recipes, for a dev running one spec file on its own: the whole book
+-- is still built (so the shared `prepare()` is reusable), with the commands the
+-- reference implies. The full suite never uses these; every spec carries its own
+-- raw block, which is what `test_reproducing_command` checks.
+local function default_book_recipe()
+  return { "kwik book new animation " .. table.concat(M.ref.pages, " ")
+    .. " --no-layer --select --project $PROJECT" }
+end
+
+local function default_page_recipe(page)
+  local commands = {}
+  local create = "kwik page add animation " .. page
+    .. " --force --no-layer --project $PROJECT"
+  local page_commands = M.commands(page) or {}
+  if #page_commands > 0 then
+    create = create .. " --command " .. table.concat(page_commands, ",")
+  end
+  commands[#commands + 1] = create
+
+  for _, spec in ipairs(M.layer_specs(page)) do
+    local add = "kwik layer add " .. spec.name .. " --book animation --pages " .. page
+      .. " --project $PROJECT --shape " .. spec.shape
+    if #spec.classes > 0 then
+      add = add .. " --class " .. table.concat(spec.classes, ",")
+    end
+    commands[#commands + 1] = add
+  end
+  return commands
+end
+
 local function build()
   local root = state.root
   make_project(root)
+  make_reference_project(state.ref_root)
 
-  local code = cli.main(M.book_args(root))
-  if code ~= 0 then
-    error("book new exited " .. tostring(code), 0)
+  local book = book_recipe
+  if not book or #book == 0 then
+    book = default_book_recipe()
+  end
+  for _, command in ipairs(book) do
+    run_command(command, root)
   end
 
   for _, page in ipairs(M.ref.pages) do
-    -- the skeleton, with the page's commands if it has any
-    local page_code = cli.main(M.page_argv(page, root))
-    if page_code ~= 0 then
-      error("page add " .. page .. " exited " .. tostring(page_code), 0)
+    local commands = recipes[page]
+    if not commands or #commands == 0 then
+      commands = default_page_recipe(page)
     end
-
-    -- then one `kwik layer add` per layer, copying the reference's own layer
-    -- file and its class siblings (SPEC.md §19.6)
-    for _, spec in ipairs(M.layer_specs(page)) do
-      local layer_code = cli.main(M.layer_argv(page, spec, root))
-      if layer_code ~= 0 then
-        error("layer add " .. spec.name .. " on " .. page .. " exited " .. tostring(layer_code), 0)
-      end
+    for _, command in ipairs(commands) do
+      run_command(command, root)
     end
-
     state.scenes[page] = read(root .. "/Solar2D/App/animation/" .. page .. ".lua")
   end
 
@@ -508,14 +786,15 @@ function M.prepare()
 
   local tmp = kwik.env("TMPDIR") or "/tmp"
   state.root = tmp .. "/kwik-lunatest-animation"
-  if kwik.fs.exists(state.root) then
-    kwik.fs.rm_rf(state.root)
-  end
+  state.ref_root = tmp .. "/kwik-lunatest-animation-ref"
+  kwik.fs.rm_rf(state.root)
+  kwik.fs.rm_rf(state.ref_root)
 
   local ok, build_err = pcall(build)
   if not ok then
     kwik.fs.rm_rf(state.root)
-    state.root = nil
+    kwik.fs.rm_rf(state.ref_root)
+    state.root, state.ref_root = nil, nil
     error("could not reproduce the animation book: " .. tostring(build_err), 0)
   end
 
@@ -524,10 +803,15 @@ function M.prepare()
 end
 
 function M.cleanup()
-  if state.root and kwik.env("KWIK_E2E_KEEP") ~= "1" then
-    kwik.fs.rm_rf(state.root)
+  if kwik.env("KWIK_E2E_KEEP") ~= "1" then
+    if state.root then
+      kwik.fs.rm_rf(state.root)
+    end
+    if state.ref_root then
+      kwik.fs.rm_rf(state.ref_root)
+    end
   end
-  state.root = nil
+  state.root, state.ref_root = nil, nil
 end
 
 -- used at the top of every test: no reference means skip, not fail
@@ -535,10 +819,6 @@ function M.need_reference()
   if not M.ready then
     lunatest.skip(M.reason or "the animation reference is not available")
   end
-end
-
-local function suite_setup(suite)
-  suite.suite_setup = M.prepare
 end
 
 -- ---------------------------------------------------------------------------
@@ -574,14 +854,24 @@ function M.need()
   end
 end
 
-
--- page_tests(suite, page) defines the assertions for one page of the book.
-function M.page_tests(suite, page)
+-- page_tests(suite, page, commands, modifications) defines the assertions for
+-- one page.
+--
+-- `commands` is the raw block of kwik CLI commands that creates the page; it is
+-- both what the build runs and what the spec shows a human. `modifications` is
+-- the optional raw block of `kwik layer set --class` commands: the suite prints
+-- every class's properties (so a reader learns them), runs the commands, and
+-- checks the properties they name landed in the class file. `props` (or
+-- `suite.props`) is expanded wherever a command says `$PROPS`.
+function M.page_tests(suite, page, commands, modifications, props)
   if reference_missing() then
     only_skip(suite)
     return
   end
-  suite_setup(suite)
+  props = props or suite.props
+  recipes[page] = expand_props(split_commands(commands), props)
+  mods[page] = expand_props(split_commands(modifications), props)
+  suite.suite_setup = M.prepare
 
   local function guard()
     M.need_reference()
@@ -592,15 +882,25 @@ function M.page_tests(suite, page)
 
   suite.test_reproducing_command = function()
     guard()
-    -- The commands that create this page: the skeleton, then one `layer add`
-    -- per layer with its class attached as `@class`.
+    -- The raw commands that create this page, printed so they can be copied,
+    -- and checked to name exactly the reference scene's layers and classes.
     local command = M.page_command(page)
     print("")
     print(command)
-    -- ...and their parameters are the reference scene, not a hand-written note.
     lunatest.assert_equal(
       layers_key(M.layers(page)),
       layers_key(M.layers_from_command(command)))
+  end
+
+  -- The strongest check: the CLI's own reader is pointed at the reference and at
+  -- the project this page was built into, and the two listings must be identical.
+  suite.test_layer_list_matches_the_reference = function()
+    guard()
+    local expected, expected_err = layer_list(state.ref_root, page)
+    local actual, actual_err = layer_list(state.root, page)
+    lunatest.assert_true(expected ~= nil, expected_err or ("no layer list for " .. page))
+    lunatest.assert_true(actual ~= nil, actual_err or ("no layer list for " .. page))
+    lunatest.assert_equal(expected, actual)
   end
 
   suite.test_scene_declares_the_reference_layers = function()
@@ -711,15 +1011,47 @@ function M.page_tests(suite, page)
         dir .. "/" .. page)
     end
   end
+
+  -- Modification: print every class's properties (so a reader learns them), run
+  -- the page's raw `kwik layer set --class` block, and check each key landed.
+  suite.test_class_properties_can_be_modified = function()
+    guard()
+    print("")
+    for _, spec in ipairs(M.layer_specs(page)) do
+      for _, c in ipairs(spec.classes) do
+        local src = read(class_path(page, spec.name, c))
+        local blocks = class_blocks(src)
+        print_block(spec.name .. "_" .. c .. ".lua M.properties:", blocks.properties)
+        print_block(spec.name .. "_" .. c .. ".lua M.layerOptions:", blocks.layerOptions)
+      end
+    end
+
+    for _, command in ipairs(mods[page] or {}) do
+      print("")
+      print(command)
+      run_command(command, state.root)
+    end
+
+    for _, command in ipairs(mods[page] or {}) do
+      local info = parse_set(command)
+      local path = class_path(page, info.layer, info.class)
+      local src = read(path)
+      lunatest.assert_true(src ~= nil, "missing class file " .. path)
+      assert_modified(src, info)
+      lunatest.assert_true(loadfile(path) ~= nil, path .. " does not compile")
+    end
+  end
 end
 
--- book_tests(suite) defines the book-level assertions.
-function M.book_tests(suite)
+-- book_tests(suite, commands) defines the book-level assertions. `commands` is
+-- the raw `kwik book new` block the build runs.
+function M.book_tests(suite, commands)
   if reference_missing() then
     only_skip(suite)
     return
   end
-  suite_setup(suite)
+  book_recipe = split_commands(commands)
+  suite.suite_setup = M.prepare
 
   local function guard()
     M.need_reference()
@@ -730,15 +1062,11 @@ function M.book_tests(suite)
     print("")
     print(M.book_command())
     -- the command names exactly the reference pages, in order
-    local args = M.book_args()
-    local pages = {}
-    for i = 4, #args do
-      if args[i] == "--no-layer" then
-        break
-      end
-      pages[#pages + 1] = args[i]
+    local named = {}
+    for _, name in ipairs(M.pages_from_book_command(M.book_command())) do
+      named[#named + 1] = name
     end
-    lunatest.assert_equal(table.concat(M.ref.pages, ","), table.concat(pages, ","))
+    lunatest.assert_equal(table.concat(M.ref.pages, ","), table.concat(named, ","))
   end
 
   suite.test_index_lists_the_reference_pages_in_order = function()
@@ -784,13 +1112,27 @@ function M.book_tests(suite)
   end
 end
 
+-- page names out of the raw `kwik book new animation a b … --flags` command
+function M.pages_from_book_command(text)
+  local pages = {}
+  local line = text:gsub("\\\n", " ")
+  local tail = line:match("book new%s+[%w_]+%s+(.*)$")
+  for token in (tail or ""):gmatch("[^%s]+") do
+    if token:sub(1, 2) == "--" then
+      break
+    end
+    pages[#pages + 1] = token
+  end
+  return pages
+end
+
 -- flags_tests(suite) covers the `page add` flags against the built book.
 function M.flags_tests(suite)
   if reference_missing() then
     only_skip(suite)
     return
   end
-  suite_setup(suite)
+  suite.suite_setup = M.prepare
 
   local function guard()
     M.need_reference()

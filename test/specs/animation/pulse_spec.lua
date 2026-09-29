@@ -1,24 +1,34 @@
 --- pulse_spec.lua
--- One page of the animation book, built **from scratch** by the CLI.
+-- The reference page `pulse`, reproduced by the CLI with the raw commands below.
 --
--- test_reproducing_command prints these commands and checks their parameters
--- against the reference scene:
+-- Copy the blocks into a shell with PROJECT set to a kwik project to reproduce
+-- the page by hand: the first creates it, the second modifies the class with
+-- `kwik layer set --class`. The suite runs exactly these commands, asserts that
+-- `kwik layer list` on the built project is identical to `kwik layer` on the
+-- reference checkout (test_layer_list_matches_the_reference), prints each
+-- class's `M.properties`, and checks the modification landed.
 --
--- kwik page add animation pulse --force --no-layer --project <project>
--- kwik layer add bg --book animation --pages pulse --project <project> --shape new_rectangle
--- kwik layer add rect_0 --book animation --pages pulse --project <project> --shape new_rectangle
--- kwik layer add ellipse_0 --book animation --pages pulse --project <project> --shape new_ellipse --class pulse
---
--- The page skeleton comes first (with its commands), then each layer is
--- generated from the plugin's own template for its kind, and each class from
--- the plugin's `defaults/<class>.lua` (SPEC.md §19.8.1: from scratch is the
--- default; importing an exported layer file is opt-in, see import_spec.lua).
---
--- The shared machinery is in animation_support.lua.
+-- The second block names the properties as `$PROPS`, expanded from `M.props`.
 
 local S = require("animation_support")
 local M = {}
 
-S.page_tests(M, "pulse")
+M.props = {
+  duration = 600,
+  loop = 4,
+}
+
+local t1 = [[
+kwik page add animation pulse --force --no-layer --project $PROJECT
+kwik layer add bg --book animation --pages pulse --project $PROJECT --shape new_rectangle
+kwik layer add rect_0 --book animation --pages pulse --project $PROJECT --shape new_rectangle
+kwik layer add ellipse_0 --book animation --pages pulse --project $PROJECT --shape new_ellipse --class pulse
+]]
+
+local t2 = [[
+kwik layer set ellipse_0 --book animation --pages pulse --class pulse --project $PROJECT $PROPS
+]]
+
+S.page_tests(M, "pulse", t1, t2)
 
 return M

@@ -11,7 +11,12 @@ local cli = require("cli")
 local HOME = kwik.env("HOME") or ""
 local M = {}
 
-M.REF = kwik.env("KWIK_SAMPLE_BOOKS") or (HOME .. "/GitHub/kwik5-sample-books")
+-- an empty KWIK_SAMPLE_BOOKS means "unset", not "the project at /"
+local env_ref = kwik.env("KWIK_SAMPLE_BOOKS")
+if env_ref == "" then
+  env_ref = nil
+end
+M.REF = env_ref or (HOME .. "/GitHub/kwik5-sample-books")
 M.SHAPE_SRC = M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/shape"
 
 M.BOOK = "anim"
