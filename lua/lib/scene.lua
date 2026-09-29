@@ -14,11 +14,142 @@
 -- closing brace, deletion of an entry plus one comma. This is what §20.1's
 -- "refuses rather than guesses" rule needs: a file with no recognisable
 -- `layers = { … }` is reported, not rewritten.
+--
+-- Real scenes carry comments, and the reference books comment out alternative
+-- class lists *inside* an entry (`-- class={ "linear4test" }  }`). Brace
+-- matching therefore skips comments and string literals, so their braces do not
+-- unbalance the scan and a commented entry is not mistaken for a live one.
 
 local M = {}
 
 local function trim(s)
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- long_bracket(src, i) -> eqs | nil
+--
+-- At src[i] == "[", returns the equals-run when the source opens a long string
+-- or long comment (`[[`, `[=[`, …); nil for an ordinary `[`.
+local function long_bracket(src, i)
+  if src:sub(i, i) ~= "[" then
+    return nil
+  end
+  local eqs = src:sub(i + 1):match("^(=*)%[")
+  return eqs
+end
+
+-- next_code(src, i) -> j, ch | nil
+--
+-- The next byte from `i` that is actual Lua code: comments (`--` to end of line,
+-- and `--[[ … ]]`/`--[=[ … ]=]`) and string literals (`"…"`, `'…'`, `[[ … ]]`)
+-- are skipped whole. Returns nil past the end.
+local function next_code(src, i)
+  local n = #src
+  while i <= n do
+    local c = src:sub(i, i)
+
+    if c == "-" and src:sub(i + 1, i + 1) == "-" then
+      local eqs = long_bracket(src, i + 2)
+      if eqs then
+        local close = "]" .. eqs .. "]"
+        local s = src:find(close, i + 4 + #eqs, true)
+        i = s and (s + #close) or (n + 1)
+      else
+        local nl = src:find("\n", i, true)
+        i = nl and (nl + 1) or (n + 1)
+      end
+    elseif c == "[" and long_bracket(src, i) then
+      local eqs = long_bracket(src, i)
+      local close = "]" .. eqs .. "]"
+      local s = src:find(close, i + 2 + #eqs, true)
+      i = s and (s + #close) or (n + 1)
+    elseif c == '"' or c == "'" then
+      local j = i + 1
+      while j <= n do
+        local d = src:sub(j, j)
+        if d == "\\" then
+          j = j + 2
+        elseif d == c then
+          j = j + 1
+          break
+        else
+          j = j + 1
+        end
+      end
+      i = j
+    else
+      return i, c
+    end
+  end
+  return nil
+end
+
+-- match_brace(src, open) -> close | nil
+--
+-- The offset of the `}` that closes the `{` at `open`, counting only code
+-- braces. Returns nil when it is never closed.
+local function match_brace(src, open)
+  local depth, i = 0, open
+  while true do
+    local j, c = next_code(src, i)
+    if not j then
+      return nil
+    end
+    if c == "{" then
+      depth = depth + 1
+    elseif c == "}" then
+      depth = depth - 1
+      if depth == 0 then
+        return j
+      end
+    end
+    i = j + 1
+  end
+end
+
+-- without_comments(src) -> src' keeps string literals and code, drops comments.
+-- Used when reading an entry's `class={ … }` clause, so a commented-out clause
+-- cannot be read as the live one.
+local function without_comments(src)
+  local out, i, n = {}, 1, #src
+  while i <= n do
+    local c = src:sub(i, i)
+    if c == "-" and src:sub(i + 1, i + 1) == "-" then
+      local eqs = long_bracket(src, i + 2)
+      if eqs then
+        local close = "]" .. eqs .. "]"
+        local s = src:find(close, i + 4 + #eqs, true)
+        i = s and (s + #close) or (n + 1)
+      else
+        local nl = src:find("\n", i, true)
+        if nl then
+          out[#out + 1] = "\n"
+          i = nl + 1
+        else
+          i = n + 1
+        end
+      end
+    elseif c == '"' or c == "'" then
+      local quote, j = c, i + 1
+      while j <= n do
+        local d = src:sub(j, j)
+        if d == "\\" then
+          j = j + 2
+        elseif d == quote then
+          j = j + 1
+          break
+        else
+          j = j + 1
+        end
+      end
+      out[#out + 1] = src:sub(i, j)
+      i = j + 1
+    else
+      out[#out + 1] = c
+      i = i + 1
+    end
+  end
+  return table.concat(out)
 end
 
 -- locate(src) -> { open, close } | nil, reason
@@ -37,25 +168,17 @@ function M.locate(src)
     return nil, "no `layers = { … }` list"
   end
 
-  local depth, i = 0, open
-  repeat
-    local c = src:sub(i, i)
-    if c == "{" then
-      depth = depth + 1
-    elseif c == "}" then
-      depth = depth - 1
-    elseif c == "" then
-      return nil, "`layers = {` is never closed"
-    end
-    i = i + 1
-  until depth == 0
+  local close = match_brace(src, open)
+  if not close then
+    return nil, "`layers = {` is never closed"
+  end
 
-  return { open = open, close = i - 1 }
+  return { open = open, close = close }
 end
 
 local function entry_classes(text)
   local classes = {}
-  local body = text:match("class%s*=%s*{([^}]*)}")
+  local body = without_comments(text):match("class%s*=%s*{([^}]*)}")
   if body then
     for c in body:gmatch('"([^"]+)"') do
       classes[#classes + 1] = c
@@ -77,33 +200,30 @@ function M.parse(src)
   local out = {}
   local i = block.open + 1
   while i < block.close do
-    local s = src:find("{", i, true)
+    local s, c = next_code(src, i)
     if not s or s >= block.close then
       break
     end
 
-    local depth, j = 0, s
-    repeat
-      local c = src:sub(j, j)
-      if c == "{" then
-        depth = depth + 1
-      elseif c == "}" then
-        depth = depth - 1
+    if c == "{" then
+      local last = match_brace(src, s)
+      if not last then
+        break
       end
-      j = j + 1
-    until depth == 0
-
-    local text = src:sub(s, j - 1)
-    local name = text:match("^%s*{%s*([%w_]+)")
-    if name then
-      out[#out + 1] = {
-        name = name,
-        classes = entry_classes(text),
-        first = s,
-        last = j - 1,
-      }
+      local text = src:sub(s, last)
+      local name = text:match("^%s*{%s*([%w_]+)")
+      if name then
+        out[#out + 1] = {
+          name = name,
+          classes = entry_classes(text),
+          first = s,
+          last = last,
+        }
+      end
+      i = last + 1
+    else
+      i = s + 1
     end
-    i = j
   end
 
   return out, nil, block
@@ -199,7 +319,12 @@ function M.set_classes(src, name, classes)
   local list = table.concat(quoted, ", ")
 
   local replaced
-  local cs, ce = text:find("class%s*=%s*{([^}]*)}")
+  -- the live clause, not a commented-out one
+  local live = without_comments(text)
+  local cs, ce
+  if live:find("class%s*=%s*{") then
+    cs, ce = text:find("class%s*=%s*{([^}]*)}")
+  end
   if cs then
     if list == "" then
       replaced = text:sub(1, cs - 1) .. text:sub(ce + 1)
