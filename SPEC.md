@@ -849,9 +849,9 @@ point the Simulator at a page in another book.
 The generated `<page>.lua` keeps the scripts' inline shape from §19.5, so a CLI-made page
 is byte-comparable with one the shell scripts make. The editor's newer
 `resources/template/pageX.lua` renders a `local model = {...}` shape instead; adopting it
-would change every generated scene and is a separate decision. The end-to-end spec in `e2e/`
-compares the two shapes **semantically** (`lua/../e2e/helpers.mjs` parses the reference's
-editor shape and the CLI's `--json` report).
+would change every generated scene and is a separate decision. `test/specs/animation_spec.lua`
+(a lunatest suite, run by `kwik test`) compares the two shapes **semantically**: it parses the
+reference's editor shape and the scene the CLI generates.
 
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 

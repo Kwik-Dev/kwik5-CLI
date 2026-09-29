@@ -43,6 +43,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
+| `kwik test [file]` | run the lunatest specs in `test/specs/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
@@ -61,6 +62,7 @@ update  --exporter     --dry-run
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate
+test    --dir <path>   --lunatest <path>   --verbose   --json
 doctor  --solar2d <path>   --offline
 book    --project <path>   --json
 book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
@@ -365,9 +367,9 @@ go test ./... -v                        # 94 cases (including subtests)
 go test -run TestCopyTree -v ./host     # a single group
 go vet ./...
 
-# Jest-style end-to-end specs (Node's built-in runner, no npm install)
-node --test e2e/*.test.mjs
-KWIK_E2E_SIMULATOR=1 node --test e2e/*.test.mjs   # also boots the Simulator
+# lunatest specs (the library the Solar2D projects bundle), run by the CLI itself
+./kwik test
+./kwik test test/specs/animation_spec.lua --verbose
 ```
 
 `go test` coverage: the host syscall surface (`fs.copy_tree` merge semantics, `exec` exit
@@ -377,8 +379,9 @@ structured failure, `cli.main` dispatch and exit codes, `PreloadLua` from `--lua
 `lib/scaffold`: index parsing/merging, scene rendering, the class-sibling rule, multi-layer
 pages, the no-overwrite and dry-run rules).
 
-The `e2e/` specs reproduce `kwik5-sample-books/Solar2D/App/animation` end to end with the
-real binary — see [e2e/README.md](e2e/README.md).
+The `test/specs/` suites are lunatest specs run headlessly by `kwik test`. They drive the CLI's
+own dispatch (`cli.main`) and reproduce `kwik5-sample-books/Solar2D/App/animation` end to end —
+see [test/README.md](test/README.md).
 
 ## Development
 

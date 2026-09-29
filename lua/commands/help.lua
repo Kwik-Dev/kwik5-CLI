@@ -15,6 +15,7 @@ local LINES = {
   "  book new <b>    create a book, optionally with its first pages",
   "  page [<book>]   list a book's pages",
   "  page add <b>    add pages, optionally with a layer and classes",
+  "  test [file]     run lunatest specs from test/specs",
   "  doctor [path]   check the environment and the project",
   "  version         print versions",
   "  help            this text",
