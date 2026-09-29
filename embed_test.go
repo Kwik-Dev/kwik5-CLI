@@ -3,6 +3,7 @@ package kwik
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kwiksher/kwik5-CLI/host"
@@ -223,6 +224,130 @@ func TestCLIDispatch(t *testing.T) {
 				t.Errorf("exit code = %d, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// TestEnsureGitignored keeps `kwik run` from dirtying the tree when it writes a
+// log: the entry is added once, and never duplicated (SPEC.md §18.2).
+func TestEnsureGitignored(t *testing.T) {
+	dir := t.TempDir()
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local project = require("lib.project")
+		local root = ` + luaString(dir) + `
+
+		-- .gitignore does not exist yet
+		local first = project.ensure_gitignored(root, ".kwik/logs/")
+		-- already listed: no change reported
+		local second = project.ensure_gitignored(root, ".kwik/logs/")
+		-- a second entry is appended
+		local third = project.ensure_gitignored(root, "other/")
+
+		local data = kwik.fs.read(root .. "/.gitignore")
+		-- Plain (non-pattern) search so the entry is counted literally.
+		local count, pos = 0, 1
+		while true do
+			local s, e = data:find(".kwik/logs/", pos, true)
+			if not s then break end
+			count = count + 1
+			pos = e + 1
+		end
+
+		return table.concat({
+			tostring(first), tostring(second), tostring(third),
+			tostring(count),
+			tostring(data:sub(-1) == "\n"),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// first run writes it, the second is a no-op, the third appends another entry,
+	// the log entry appears exactly once, and the file ends with a newline.
+	want := "true|false|true|1|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestEnsureGitignoredAppendsToExistingFile does not clobber a populated
+// .gitignore (the template ships one).
+func TestEnsureGitignoredAppendsToExistingFile(t *testing.T) {
+	dir := t.TempDir()
+	existing := ".DS_Store\n/Solar2D/lua_modules"
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(existing), 0o644); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local project = require("lib.project")
+		local root = ` + luaString(dir) + `
+		project.ensure_gitignored(root, ".kwik/logs/")
+		return kwik.fs.read(root .. "/.gitignore")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	got := lua.LVAsString(L.Get(-1))
+	if !strings.HasPrefix(got, existing) {
+		t.Errorf("existing content was not preserved: %q", got)
+	}
+	if !strings.Contains(got, ".kwik/logs/") {
+		t.Errorf("entry was not appended: %q", got)
+	}
+}
+
+// TestLogPathIsFixedAndInProject pins the path an agent is told to read.
+func TestLogPathIsFixedAndInProject(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local project = require("lib.project")
+		return project.log_path("MyBook")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "MyBook/.kwik/logs/simulator.log" {
+		t.Errorf("log_path = %q, want MyBook/.kwik/logs/simulator.log", got)
+	}
+}
+
+// TestSimResolveSkipsStaleManifestPath: a moved or uninstalled Simulator must
+// fall through to discovery rather than failing the launch.
+func TestSimResolveSkipsStaleManifestPath(t *testing.T) {
+	t.Setenv("KWIK_SOLAR2D_PATH", "")
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real-simulator")
+	if err := os.WriteFile(real, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local sim = require("lib.sim")
+		local stale = ` + luaString(filepath.Join(dir, "gone", "Simulator")) + `
+
+		-- a manifest path that no longer exists is ignored
+		local path, source = sim.resolve({ manifest = stale })
+		if source == "manifest" then return "used a stale manifest path" end
+
+		-- an explicit flag always wins, without checking the filesystem
+		local flagged, fsource = sim.resolve({ flag = "/tmp/whatever", manifest = stale })
+		if flagged ~= "/tmp/whatever" or fsource ~= "--solar2d" then
+			return "flag was not honoured"
+		end
+
+		return "ok"
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("sim.resolve: %s", got)
 	}
 }
 

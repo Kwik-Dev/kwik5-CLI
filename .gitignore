@@ -5,3 +5,7 @@
 
 # macOS
 .DS_Store
+
+# Scratch projects created while testing the CLI land here; a kwik project is
+# its own git repository, so committing one would embed a submodule.
+/test/

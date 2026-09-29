@@ -9,7 +9,8 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 2 High, 7 Medium, 12 Low. Issues **#1** and **#2** are the ones that matter.
+Summary: 20 open — 2 High, 6 Medium, 12 Low. Issue **#6** is fixed and kept in place for
+reference. Issues **#1** and **#2** are the ones that matter.
 
 ---
 
@@ -93,18 +94,35 @@ stderr).
 check silently depends on `curl` without checking for it — unlike `git`, which `doctor`
 does check.
 
-## #6 — `kwik run` console handling is a dead end, and the launch is untested  [Medium] [inspection]
+## #6 — `kwik run` had no log and no way to see output  [Medium] [FIXED]
 
-`run` spawns the Simulator detached with no inherited stdio, so the default
-`-no-console YES` output is discarded — there is **no** configuration that shows `print()`
-in the terminal. Only `--console` (the Simulator's GUI console window) displays anything.
+**Fixed** by giving `run` a fixed log path and a live mode:
 
-The launch path has also never been executed end to end; only its pre-flight checks
-(manifest, `main.lua`, modules, Simulator discovery) have been. Verify with:
+* the Simulator's stdout+stderr are captured into `<project>/.kwik/logs/simulator.log`,
+  truncated on every run, at a path an agent can read without discovery
+* `--follow` streams the output to the terminal *and* tees it into the same log, blocking
+  until the Simulator exits
+* `--console` still uses the Simulator's own GUI console window
+* `.kwik/logs/` is added to the project's `.gitignore` so a run never dirties `git status`
 
-```bash
-kwik run <a real project>
-```
+Verified with a stand-in command (`--solar2d /bin/echo`), which exercises the whole path
+without opening a GUI window: the log contained `-no-console YES <project>/Solar2D/main.lua`,
+`--follow` streamed and teed, and `git status` stayed clean. Covered by
+`TestSpawnWritesLog`, `TestSpawnLogIsTruncated`, `TestExecStreamTeesLog`,
+`TestSpawnRejectsUnwritableLog`, `TestEnsureGitignored`, `TestLogPathIsFixedAndInProject`.
+
+Still open from this issue: the Simulator has never been observed actually rendering a
+project — only its launch path is verified.
+
+Two further bugs were found and fixed while testing this:
+
+* `run` used to persist a path given by `--solar2d` (or `KWIK_SOLAR2D_PATH`) as the
+  **project's** Simulator, silently rewriting the manifest on every run. Now only a path
+  found by default discovery is remembered.
+* A stale `manifest.solar2d.path` (Simulator moved or uninstalled) was used blindly; it is
+  now only honoured while the file still exists, so discovery can take over.
+
+---
 
 ## #7 — `--yes` is accepted but does nothing  [Low] [inspection]
 

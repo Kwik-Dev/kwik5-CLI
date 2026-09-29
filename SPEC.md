@@ -128,7 +128,8 @@ adding a `.lua` file.
 |---|---|
 | `kwik.platform()` | `{os="darwin"\|"windows"\|"linux", arch=...}` |
 | `kwik.exec(cmd, opts)` | `{code, stdout, stderr}` — non-streaming; `opts.cwd`, `opts.env` |
-| `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers); returns `code` |
+| `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers and `run --follow`); `opts.log` tees it into a file; returns `code` |
+| `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
 | `kwik.fs.exists/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
@@ -202,7 +203,21 @@ otherwise the CLI documents that skins are always installed globally (B5).
 "<simulator>" -no-console YES <path>/Solar2D/main.lua
 ```
 
-`--console` omits `-no-console YES` (GUI console window). Pre-flight, in order:
+`-no-console YES` sends `print()` to stdout rather than a GUI window, so the output can be
+captured — which is the point of the log below. Three modes:
+
+| Mode | Child output | Returns |
+|---|---|---|
+| default | truncated/rewritten into `<path>/.kwik/logs/simulator.log` | immediately (detached) |
+| `--follow` | teed to the terminal **and** the log; blocks until exit | when the child exits |
+| `--console` | the Simulator's own GUI console window (log stays sparse) | immediately (detached) |
+
+The fixed log path is what makes `run` usable by a coding agent: it can launch a project and
+then read a known file, instead of parsing CLI output or discovering a timestamped path.
+`.kwik/logs/` is added to the project's `.gitignore` (see §18.2) so a run leaves `git status`
+clean.
+
+Pre-flight, in order:
 
 - project valid (manifest)
 - `Solar2D/main.lua` exists
@@ -210,9 +225,11 @@ otherwise the CLI documents that skins are always installed globally (B5).
   (this is what would otherwise trip `env.lua`'s own installer prompt)
 - Simulator found → else exit 7 with the discovery paths tried
 
-Simulator discovery order: `--solar2d <path>` → `KWIK_SOLAR2D_PATH` → `solar2d.path` in the
-manifest → platform default `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona
-Simulator`. The resolved path is remembered in the manifest on first success.
+Simulator discovery order: `--solar2d <path>` → `KWIK_SOLAR2D_PATH` → a still-existing
+`solar2d.path` in the manifest → platform default
+`/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`. Only a path
+found by **default discovery** is remembered in the manifest: `--solar2d` and the environment
+variable are per-invocation choices and must not become the project's default.
 
 ## 9. `kwik doctor [path]`
 
@@ -251,7 +268,8 @@ and installed plugin tag from the manifest. `--json` supported.
   "template": { "repo": "kwiksher/kwik5-project-template", "ref": "main", "commit": "1eb9878" },
   "plugin":   { "tag": "20260513-1931" },
   "exporter": { "file": "UXP/com.kwiksher.kwik5.exporter_PS.ccx" },
-  "solar2d":  { "path": "/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator" }
+  "solar2d":  { "path": "/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator",
+                 "log": ".kwik/logs/simulator.log" }
 }
 ```
 
@@ -353,7 +371,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `cli.lua` dispatch, aliases, exit-code contract | done |
 | `kwik version` (+ `--json`), `kwik help` | done |
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
-| `kwik run` (pre-flight + detached launch, `--console`) | done — not launched in testing |
+| `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
@@ -382,6 +400,11 @@ write, so `kwik new` leaves a clean `git status`. Consequence: `.kwik/project.js
 the `.ccx` are tracked (the ccx is 25 MiB), and `kwik update` will show
 `.kwik/project.json` as modified — which is accurate, since it records the plugin tag.
 An alternative is to add `.kwik/` to `.git/info/exclude`; not done.
+
+`kwik run` writes `<project>/.kwik/logs/simulator.log`, which would otherwise dirty the tree,
+so `new` appends `.kwik/logs/` to the project's `.gitignore` (idempotently, via
+`project.ensure_gitignored`) and the initial commit picks it up. The manifest itself stays
+tracked. `run` calls the same helper for projects created before this existed.
 
 ### 18.3 Repo layout as built
 

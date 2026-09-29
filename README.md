@@ -40,7 +40,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 |---|---|
 | `kwik new <name>` | create a project from the template |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
-| `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator |
+| `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
@@ -56,7 +56,7 @@ All commands except `new`, `version` and `help` require a project created by `kw
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
 update  --exporter     --dry-run
-run     --solar2d <path>   --console
+run     --solar2d <path>   --console   --follow
 doctor  --solar2d <path>   --offline
 version --json
 ```
@@ -83,7 +83,7 @@ $K doctor --offline                 # same, skipping the GitHub check
 Run this **outside** the repo, in a scratch directory:
 
 ```bash
-mkdir -p ~/kwik-test && cd ~/kwik-test
+mkdir -p ./kwik-test && cd ./kwik-test
 $K new MyBook --no-exporter ; echo "exit=$?"
 ```
 
@@ -124,13 +124,45 @@ $K update MyBook --exporter              # also refresh the .ccx
 $K run MyBook ; echo "exit=$?"
 ```
 
-`kwik run` spawns the Simulator **detached** and returns immediately
-(`simulator started (pid N)`). Inside the Simulator the Kwik editor should load, and its
-**Skins** menu should list `KwikEditorLandscape`, `KwikEditorLandscape2x`,
-`KwikEditorPortrait` and `KwikEditorPortrait2x`.
+`kwik run` returns as soon as the Simulator is started, and writes the Simulator's output
+to a fixed path inside the project:
 
-Because the process is detached, the default `-no-console YES` output goes nowhere — you
-get a quiet window. Use `--console` to get the Simulator's GUI console window instead.
+```
+<project>/.kwik/logs/simulator.log
+```
+
+Inside the Simulator the Kwik editor should load, and its **Skins** menu should list
+`KwikEditorLandscape`, `KwikEditorLandscape2x`, `KwikEditorPortrait` and
+`KwikEditorPortrait2x`.
+
+Three modes, because different callers need different things:
+
+| Mode | Output goes to | Returns |
+|---|---|---|
+| default | `.kwik/logs/simulator.log` | immediately |
+| `--follow` | the terminal **and** the same log (tee'd) | when the Simulator exits |
+| `--console` | the Simulator's own GUI console window | immediately |
+
+So a coding agent can launch a project and then read the log — the path is fixed, so it
+never has to be discovered or parsed out of output:
+
+```bash
+$K run MyBook
+cat MyBook/.kwik/logs/simulator.log
+```
+
+A human can watch it live:
+
+```bash
+$K run MyBook --follow      # streams to the terminal; Ctrl-C detaches
+# or
+$K run MyBook && tail -f MyBook/.kwik/logs/simulator.log
+```
+
+`--follow` keeps working after Ctrl-C: only the CLI detaches, the Simulator keeps running.
+Note that `--console` sends output to the Simulator's window, so the log stays nearly empty
+in that mode. The log is rewritten on every run (not appended), and `.kwik/logs/` is added
+to the project's `.gitignore` so a run never dirties `git status`.
 
 ## Exit codes
 
@@ -219,14 +251,16 @@ SPEC.md            locked decisions, verified background, open questions
   `~/Library/Application Support/Corona/Simulator/Skins`.
 - **`.kwik/project.json` and the `.ccx` are tracked** in the project's initial commit, so
   `kwik update` reports the manifest as modified. That is accurate — it records the plugin
-  tag.
+  tag. `.kwik/logs/` is added to `.gitignore` so runs stay clean.
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
 - **Not implemented yet:** `--json` for `doctor`/`update`, `--yes` (no prompts exist),
   `--force`/`--no-skins` for `update`, Windows and Linux support.
-- `kwik run` has not been exercised end to end by the author — the Simulator launch is the
-  one path verified only up to its pre-flight checks.
+- **`kwik run` launches the Simulator detached.** The launch path is verified with a
+  stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
+  streams and tees, and the tree stays clean. What has *not* been observed is the Simulator
+  actually rendering a project.
 
 ## History
 

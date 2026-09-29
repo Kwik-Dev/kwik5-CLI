@@ -10,6 +10,11 @@ local M = {}
 M.FILE = ".kwik/project.json"
 M.MANIFEST_VERSION = 1
 
+-- Logs live inside the project so an agent can find them without being told,
+-- at a fixed path rather than a timestamped one. `kwik run` truncates it.
+M.LOG_DIR = ".kwik/logs"
+M.LOG_FILE = ".kwik/logs/simulator.log"
+
 function M.manifest_path(root)
   return root .. "/" .. M.FILE
 end
@@ -53,6 +58,36 @@ end
 
 function M.stamp()
   return os.date("!%Y-%m-%dT%H:%M:%SZ")
+end
+
+-- log_path(root) -> the fixed path `kwik run` writes the Simulator's output to.
+function M.log_path(root)
+  return root .. "/" .. M.LOG_FILE
+end
+
+-- ensure_gitignored(root, entry) adds entry to the project's .gitignore if it is
+-- not already listed, so `kwik run` leaving a log behind does not dirty the tree
+-- (SPEC.md §18.2). Returns true when the file was changed.
+function M.ensure_gitignored(root, entry)
+  local path = root .. "/.gitignore"
+  local data = kwik.fs.read(path)
+
+  if data == nil then
+    kwik.fs.write(path, entry .. "\n")
+    return true
+  end
+
+  for line in data:gmatch("[^\n]+") do
+    if line == entry then
+      return false
+    end
+  end
+
+  if data ~= "" and data:sub(-1) ~= "\n" then
+    data = data .. "\n"
+  end
+  kwik.fs.write(path, data .. entry .. "\n")
+  return true
 end
 
 return M

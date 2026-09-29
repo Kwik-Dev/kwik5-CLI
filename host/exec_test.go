@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -164,6 +165,124 @@ func TestSpawnDoesNotWait(t *testing.T) {
 			_ = p.Kill()
 		}
 	})
+}
+
+// TestSpawnWritesLog is the regression for ISSUES.md #6: a detached process's
+// output is only recoverable through opts.log, which is what makes `kwik run`
+// usable from an agent.
+func TestSpawnWritesLog(t *testing.T) {
+	skipOnWindows(t)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "nested", "simulator.log")
+	L := newTestState(t)
+
+	script := `
+		local pid, err = kwik.spawn("printf 'sim stdout\n'; printf 'sim stderr\n' >&2", { log = ` + luaQuote(logPath) + ` })
+		if err ~= nil then return "unexpected error: " .. tostring(err) end
+		return tostring(pid)
+	`
+	if err := L.DoString(script); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// The child is detached, so poll briefly for its output to land.
+	var content string
+	for i := 0; i < 100; i++ {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), "sim stderr") {
+			content = string(data)
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	if !strings.Contains(content, "sim stdout") {
+		t.Errorf("log is missing stdout, got %q", content)
+	}
+	if !strings.Contains(content, "sim stderr") {
+		t.Errorf("log is missing stderr, got %q", content)
+	}
+}
+
+// TestSpawnLogIsTruncated: the log path is fixed, so each run starts clean
+// rather than accumulating output from previous runs.
+func TestSpawnLogIsTruncated(t *testing.T) {
+	skipOnWindows(t)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "simulator.log")
+	if err := os.WriteFile(logPath, []byte("previous run\n"), 0o644); err != nil {
+		t.Fatalf("seed log: %v", err)
+	}
+
+	L := newTestState(t)
+	script := `
+		local pid = kwik.spawn("printf 'new run\n'", { log = ` + luaQuote(logPath) + ` })
+		return tostring(pid)
+	`
+	if err := L.DoString(script); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	var content string
+	for i := 0; i < 100; i++ {
+		data, err := os.ReadFile(logPath)
+		if err == nil && strings.Contains(string(data), "new run") {
+			content = string(data)
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if strings.Contains(content, "previous run") {
+		t.Errorf("log was appended to instead of truncated: %q", content)
+	}
+}
+
+// TestExecStreamTeesLog: --follow shows output and records it at the same time.
+func TestExecStreamTeesLog(t *testing.T) {
+	skipOnWindows(t)
+	dir := t.TempDir()
+	logPath := filepath.Join(dir, "follow.log")
+	L := newTestState(t)
+
+	script := `
+		local code, err = kwik.exec_stream("printf 'followed\n'", { log = ` + luaQuote(logPath) + ` })
+		if err ~= nil then return "unexpected error: " .. tostring(err) end
+		return tostring(code)
+	`
+	if err := L.DoString(script); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "0" {
+		t.Errorf("exit code = %q, want 0", got)
+	}
+
+	data, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("read log: %v", err)
+	}
+	if !strings.Contains(string(data), "followed") {
+		t.Errorf("log = %q, want it to contain the streamed output", string(data))
+	}
+}
+
+// TestSpawnRejectsUnwritableLog surfaces a bad log path as an error instead of
+// silently losing the output.
+func TestSpawnRejectsUnwritableLog(t *testing.T) {
+	skipOnWindows(t)
+	L := newTestState(t)
+
+	err := L.DoString(`
+		local pid, err = kwik.spawn("true", { log = "/dev/null/cannot/log" })
+		if pid ~= nil then return "expected no pid" end
+		if type(err) ~= "string" then return "expected an error string" end
+		return "ok"
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("unwritable log: %s", got)
+	}
 }
 
 func atoiOrZero(s string) int {

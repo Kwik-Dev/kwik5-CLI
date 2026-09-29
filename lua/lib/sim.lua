@@ -10,6 +10,10 @@ M.MACOS_DEFAULT = "/Applications/Corona/Corona Simulator.app/Contents/MacOS/Coro
 -- resolve(opts) -> path | nil, source
 -- opts.flag     — value of --solar2d
 -- opts.manifest — manifest.solar2d.path
+--
+-- A remembered manifest path is only used while it still exists, so a moved or
+-- uninstalled Simulator falls through to the platform default instead of failing
+-- the launch.
 function M.resolve(opts)
   opts = opts or {}
 
@@ -22,7 +26,7 @@ function M.resolve(opts)
     return env, "KWIK_SOLAR2D_PATH"
   end
 
-  if opts.manifest and opts.manifest ~= "" then
+  if opts.manifest and opts.manifest ~= "" and kwik.fs.is_file(opts.manifest) then
     return opts.manifest, "manifest"
   end
 

@@ -2,8 +2,11 @@ package host
 
 import (
 	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
 	lua "github.com/yuin/gopher-lua"
@@ -48,6 +51,28 @@ func optionalTable(L *lua.LState, n int) *lua.LTable {
 	return nil
 }
 
+// openLog returns the file named by opts.log, creating parent directories as
+// needed, or nil when opts.log is unset.
+func openLog(opts *lua.LTable) (*os.File, error) {
+	if opts == nil {
+		return nil, nil
+	}
+	v := opts.RawGetString("log")
+	if v == lua.LNil {
+		return nil, nil
+	}
+
+	path := lua.LVAsString(v)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("cannot create log directory: %w", err)
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, fmt.Errorf("cannot open log %s: %w", path, err)
+	}
+	return f, nil
+}
+
 // execFn implements kwik.exec(cmd, opts) -> { code, stdout, stderr }.
 //
 // A non-zero exit is NOT an error: Lua decides what a failure means. The
@@ -78,12 +103,27 @@ func execFn(L *lua.LState) int {
 }
 
 // execStreamFn implements kwik.exec_stream(cmd, opts) -> code, inheriting the
-// terminal so long installers show live progress.
+// terminal so long installers and `kwik run --follow` show live progress.
+//
+// opts.log tees the child's output into that file as well, so a watched run is
+// also recorded for later reading.
 func execStreamFn(L *lua.LState) int {
 	cmdstr := L.CheckString(1)
-	cmd := buildCmd(L, cmdstr, optionalTable(L, 2))
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	opts := optionalTable(L, 2)
+	cmd := buildCmd(L, cmdstr, opts)
+
+	logFile, err := openLog(opts)
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+	if logFile != nil {
+		defer logFile.Close()
+		cmd.Stdout = io.MultiWriter(os.Stdout, logFile)
+		cmd.Stderr = io.MultiWriter(os.Stderr, logFile)
+	} else {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
 	cmd.Stdin = os.Stdin
 
 	code := 0
@@ -101,20 +141,40 @@ func execStreamFn(L *lua.LState) int {
 //
 // The process is started detached and never waited on by the CLI: `kwik run`
 // launches a GUI application that would otherwise block until it is quit.
+//
+// opts.log redirects the child's stdout+stderr into that file. Since the CLI
+// exits immediately, that log is the only record of what a detached process
+// printed — which is what makes `kwik run` usable by an agent. The file is kept
+// open until the child exits, then closed.
 func spawnFn(L *lua.LState) int {
 	cmdstr := L.CheckString(1)
-	cmd := buildCmd(L, cmdstr, optionalTable(L, 2))
-	cmd.Stdout = nil
-	cmd.Stderr = nil
-	cmd.Stdin = nil
+	opts := optionalTable(L, 2)
+	cmd := buildCmd(L, cmdstr, opts)
+
+	logFile, err := openLog(opts)
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+	if logFile != nil {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+	}
 
 	if err := cmd.Start(); err != nil {
+		if logFile != nil {
+			_ = logFile.Close()
+		}
 		return fail(L, "cannot start %q: %v", cmdstr, err)
 	}
+
 	pid := cmd.Process.Pid
-	// Release the process handle in the background so it is not left as a
-	// zombie when the child exits.
-	go func() { _ = cmd.Wait() }()
+	// Reap the child, then release the log handle.
+	go func() {
+		_ = cmd.Wait()
+		if logFile != nil {
+			_ = logFile.Close()
+		}
+	}()
 
 	return ok(L, lua.LNumber(pid))
 }

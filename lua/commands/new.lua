@@ -137,6 +137,12 @@ function M.run(ctx)
   -- 5. manifest -------------------------------------------------------------
   local latest = release.latest()
   local simpath = sim.resolve({})
+
+  -- `kwik run` writes its log here. Ignoring the log directory keeps the tree
+  -- clean after a run without untracking the manifest, and this line is picked
+  -- up by the initial commit below.
+  project.ensure_gitignored(dir, project.LOG_DIR .. "/")
+
   local manifest = {
     manifestVersion = project.MANIFEST_VERSION,
     cli = kwik.host_version(),
@@ -146,7 +152,7 @@ function M.run(ctx)
     template = { repo = release.REPO, url = template, ref = ref, commit = commit },
     plugin = { source = release.REPO, tag = latest and latest.tag or nil },
     exporter = exporter_file and { file = exporter_file } or nil,
-    solar2d = simpath and { path = simpath } or nil,
+    solar2d = simpath and { path = simpath, log = project.LOG_FILE } or nil,
   }
   project.save(dir, manifest)
   log.ok("wrote %s", project.FILE)
