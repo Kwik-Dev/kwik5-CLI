@@ -40,6 +40,23 @@ local function find_lunatest(root, override)
   return nil, candidates
 end
 
+-- collect_specs walks a directory, picking up `*_spec.lua` at any depth, so a
+-- group can live in its own subdirectory next to its support module.
+local function collect_specs(dir, files)
+  local entries = kwik.fs.list(dir)
+  if not entries then
+    return
+  end
+  for _, e in ipairs(entries) do
+    local path = dir .. "/" .. e
+    if kwik.fs.is_dir(path) then
+      collect_specs(path, files)
+    elseif e:match("_spec%.lua$") then
+      files[#files + 1] = path
+    end
+  end
+end
+
 local function spec_files(positional, dir)
   local files = {}
   for _, p in ipairs(positional) do
@@ -49,16 +66,22 @@ local function spec_files(positional, dir)
     return files
   end
 
-  local entries = kwik.fs.list(dir)
-  if entries then
-    for _, e in ipairs(entries) do
-      if e:match("%.lua$") then
-        files[#files + 1] = dir .. "/" .. e
-      end
-    end
-    table.sort(files)
-  end
+  collect_specs(dir, files)
+  table.sort(files)
   return files
+end
+
+-- add_spec_dir puts a spec's directory on package.path, so a spec can
+-- `require` the support module that sits next to it.
+local function add_spec_dir(path)
+  local dir = path:match("^(.*)/[^/]*$")
+  if not dir then
+    return
+  end
+  local entry = dir .. "/?.lua"
+  if not package.path:find(entry, 1, true) then
+    package.path = entry .. ";" .. package.path
+  end
 end
 
 local saved_streams = nil
@@ -170,6 +193,7 @@ function M.run(ctx)
 
   local loaded = {}
   for _, spec in ipairs(specs) do
+    add_spec_dir(spec)
     local chunk, err = loadfile(spec)
     if not chunk then
       restore_streams()
@@ -213,6 +237,12 @@ function M.run(ctx)
   local skipped = count(outcome.skip)
 
   restore_streams()
+
+  -- a support module can ask to be cleaned up (a temporary project it built)
+  if _G.KWIK_TEST_CLEANUP then
+    pcall(_G.KWIK_TEST_CLEANUP)
+    _G.KWIK_TEST_CLEANUP = nil
+  end
 
   if args.bool(ctx, "json") then
     print(kwik.json_encode({
