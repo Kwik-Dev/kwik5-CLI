@@ -363,7 +363,8 @@ Resolved and moved into §2 or implemented — see §18:
 
 - **Q1** — the B1 fix was committed and pushed to `develop` as `49c3676` by the owner, and
   `kwik new` now works end to end against upstream. The optional B2 guard and the release-
-  pipeline change were **deferred by decision**: the tarball stays a manual upload.
+  pipeline change were **deferred by decision**: the tarball stays a manual upload, which is
+  now tracked as a future consideration in [ISSUES.md](ISSUES.md).
 - **Q2** — locked: the Lua is embedded, with `--lua-dir` for development.
 - **Q3** — locked: macOS first, Windows later.
 - **Q4** — locked: module `github.com/kwiksher/kwik5-CLI`.

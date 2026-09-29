@@ -9,32 +9,11 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 20 open — 2 High, 6 Medium, 12 Low. Issue **#6** is fixed and kept in place for
-reference. Issues **#1** and **#2** are the ones that matter.
+Summary: 19 open — 1 High, 6 Medium, 12 Low. Issue **#6** is fixed and issue **#1** is
+parked as a future consideration; both are kept in place for reference. **#2** is the one
+that matters.
 
 ---
-
-## #1 — The release pipeline does not publish `kwik5-plugin.tgz`  [High] [verified]
-
-`.github/workflows/release.yaml` in `kwik5-project-template` has no step that builds or
-uploads the plugin tarball; its `files:` list is only `UXP/*.ccx` and `version.txt`. The
-`kwik5-plugin.tgz` in release `20260518-1743` is a **manual upload**. The workflow also
-triggers on push to `main`, while development happens on `develop`.
-
-**Effect:** the next automated release will omit the tarball, and every fresh `kwik new`
-will fail with exit 8. Because the CLI shells out to the template's installer (SPEC.md
-D-E), it cannot work around this.
-
-**Mitigation today:** `kwik doctor` warns when the latest release has no plugin asset, and
-a failed install is diagnosed against the release metadata rather than reported as a
-network error.
-
-**Fix options:** add a packaging step to the workflow (the plugin source is *not* in that
-repo — `UXP/kwik-exporter/kwik/` holds only `base-proj`), and/or teach `update_kwik.sh` /
-`.bat` to fall back to the newest release that *does* have an asset. Deferred by decision;
-see SPEC.md §14 Q1.
-
-Related: [SPEC.md §3.1 B2](SPEC.md).
 
 ## #2 — `kwik new --force` cannot work  [High] [verified]
 
@@ -225,6 +204,37 @@ plus untracked `Scripts/create_layered_psd_simple.py`. None of it is the CLI's d
 
 `kwik5-CLI` has no git remote and has not been pushed. `kwiksher/kwik5-CLI` does not exist
 upstream.
+
+---
+
+## Future considerations
+
+Recorded, deliberately not being worked on yet. Each has a stated trigger for revisiting.
+
+### #1 — The release pipeline does not publish `kwik5-plugin.tgz`  [deferred]
+
+`.github/workflows/release.yaml` in `kwik5-project-template` has no step that builds or
+uploads the plugin tarball; its `files:` list is only `UXP/*.ccx` and `version.txt`. The
+`kwik5-plugin.tgz` in release `20260518-1743` is a **manual upload**. The workflow also
+triggers on push to `main`, while development happens on `develop`.
+
+**Effect:** the next automated release will omit the tarball, and every fresh `kwik new`
+will fail with exit 8. Because the CLI shells out to the template's installer (SPEC.md
+D-E), it cannot work around this.
+
+**Why it is parked:** the fix belongs in the template repo's release pipeline, not in the
+CLI, and the current release works. Keeping the tarball a manual upload is a deliberate
+choice for now (SPEC.md §14 Q1).
+
+**Mitigation in place:** `kwik doctor` warns when the latest release has no plugin asset, and
+a failed install is diagnosed against the release metadata — naming the asset mismatch or the
+missing asset instead of blaming the network — with exit 8 and an actionable hint.
+
+**When to revisit:** the first automated release that omits the tarball. The cheaper half of
+the fix — have `update_kwik.sh` / `.bat` fall back to the newest release that *does* publish
+an asset, plus an optional `KWIK_PLUGIN_TAG` pin — also lands in the template repo.
+
+Related: [SPEC.md §3.1 B2](SPEC.md).
 
 ---
 
