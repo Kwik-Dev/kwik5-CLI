@@ -16,13 +16,16 @@ local M = {}
 M.props = {
   duration = 250,
   loop = 1,
+  -- the switch animates `rect_0` onto another layer; without it the runtime
+  -- indexes `sceneGroup[nil]`. The reference page switches to `ellipse_0`.
+  to = "ellipse_0",
 }
 
 local t1 = [[
 kwik page add animation switch --force --no-layer --project $PROJECT
-kwik layer add bg --book animation --pages switch --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book animation --pages switch --project $PROJECT --shape new_rectangle --class switch
-kwik layer add ellipse_0 --book animation --pages switch --project $PROJECT --shape new_ellipse
+kwik layer add bg --book animation --pages switch --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book animation --pages switch --project $PROJECT --shape new_rectangle --class switch --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book animation --pages switch --project $PROJECT --shape new_ellipse --size ss --x 800 --y 272 --color blue
 ]]
 
 local t2 = [[

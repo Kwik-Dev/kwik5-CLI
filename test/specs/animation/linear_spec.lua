@@ -25,9 +25,9 @@ M.props = {
 
 local t1 = [[
 kwik page add animation linear --force --no-layer --project $PROJECT --command eventPlay
-kwik layer add bg --book animation --pages linear --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book animation --pages linear --project $PROJECT --shape new_rectangle --class linear
-kwik layer add ellipse_0 --book animation --pages linear --project $PROJECT --shape new_ellipse --class linear
+kwik layer add bg --book animation --pages linear --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book animation --pages linear --project $PROJECT --shape new_rectangle --class linear --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book animation --pages linear --project $PROJECT --shape new_ellipse --class linear --size ss --x 800 --y 272 --color blue
 ]]
 
 local t2 = [[

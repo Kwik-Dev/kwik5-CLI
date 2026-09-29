@@ -18,9 +18,9 @@ M.props = {
 
 local t1 = [[
 kwik page add layer lang --force --no-layer --project $PROJECT
-kwik layer add bg --book layer --pages lang --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book layer --pages lang --project $PROJECT --shape new_rectangle
-kwik layer add ellipse_0 --book layer --pages lang --project $PROJECT --shape new_ellipse
+kwik layer add bg --book layer --pages lang --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book layer --pages lang --project $PROJECT --shape new_rectangle --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book layer --pages lang --project $PROJECT --shape new_ellipse --size ss --x 800 --y 272 --color blue
 ]]
 
 local t2 = [[

@@ -21,8 +21,8 @@ M.props = {
 
 local t1 = [[
 kwik page add animation path --force --no-layer --project $PROJECT
-kwik layer add SnowFlake --book animation --pages path --project $PROJECT --shape new_rectangle
-kwik layer add star --book animation --pages path --project $PROJECT --shape new_rectangle --class path
+kwik layer add SnowFlake --book animation --pages path --project $PROJECT --shape new_rectangle --size ss --x 485 --y 327
+kwik layer add star --book animation --pages path --project $PROJECT --shape new_rectangle --class path --size ss --x 500 --y 594.5
 ]]
 
 local t2 = [[

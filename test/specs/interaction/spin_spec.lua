@@ -13,9 +13,9 @@ M.props = {
 
 local t1 = [[
 kwik page add interaction spin --force --no-layer --project $PROJECT
-kwik layer add bg --book interaction --pages spin --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book interaction --pages spin --project $PROJECT --shape new_rectangle --class spin
-kwik layer add ellipse_0 --book interaction --pages spin --project $PROJECT --shape new_ellipse
+kwik layer add bg --book interaction --pages spin --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book interaction --pages spin --project $PROJECT --shape new_rectangle --class spin --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book interaction --pages spin --project $PROJECT --shape new_ellipse --size ss --x 800 --y 272 --color blue
 kwik command add spinAction --book interaction --pages spin --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/spin/spinAction.lua
 ]]
 

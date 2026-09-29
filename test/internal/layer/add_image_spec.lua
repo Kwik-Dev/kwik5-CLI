@@ -42,13 +42,13 @@ end
 function M.test_dummy_is_written_at_the_size_preset_and_its_double_and_quad()
   S.reset()
   lunatest.assert_equal(0, S.add("logo", "--image", "--dummy-size", "ss"))
-  -- ss is 1/8 of the 1920x1280 landscape canvas: 240x160, then @2x and @4x
+  -- ss is a fixed 64x64 swatch (not a fraction of the 1920x1280 canvas)
   local w, h = S.png_size(S.images_dir() .. "/logo.png")
-  lunatest.assert_equal("240x160", w .. "x" .. h)
+  lunatest.assert_equal("64x64", w .. "x" .. h)
   w, h = S.png_size(S.images_dir() .. "/logo@2x.png")
-  lunatest.assert_equal("480x320", w .. "x" .. h)
+  lunatest.assert_equal("128x128", w .. "x" .. h)
   w, h = S.png_size(S.images_dir() .. "/logo@4x.png")
-  lunatest.assert_equal("960x640", w .. "x" .. h)
+  lunatest.assert_equal("256x256", w .. "x" .. h)
 end
 
 function M.test_dummy_size_accepts_an_explicit_size()

@@ -13,9 +13,9 @@ M.props = {
 
 local t1 = [[
 kwik page add interaction swipe --force --no-layer --project $PROJECT
-kwik layer add bg --book interaction --pages swipe --project $PROJECT --shape new_rectangle
-kwik layer add rect_0 --book interaction --pages swipe --project $PROJECT --shape new_rectangle --class swipe
-kwik layer add ellipse_0 --book interaction --pages swipe --project $PROJECT --shape new_ellipse
+kwik layer add bg --book interaction --pages swipe --project $PROJECT --shape new_rectangle --size s --x 960 --y 640 --color #ffffff
+kwik layer add rect_0 --book interaction --pages swipe --project $PROJECT --shape new_rectangle --class swipe --size ss --x 424 --y 272.5 --color red
+kwik layer add ellipse_0 --book interaction --pages swipe --project $PROJECT --shape new_ellipse --size ss --x 800 --y 272 --color blue
 kwik command add swipeAction --book interaction --pages swipe --project $PROJECT --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/swipe/swipeAction.lua
 ]]
 
