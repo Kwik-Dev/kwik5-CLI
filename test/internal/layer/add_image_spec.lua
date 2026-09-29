@@ -2,7 +2,7 @@
 -- `kwik layer add --image` — an image layer reuses an asset when it is there and
 -- otherwise gets a generated dummy (SPEC.md §19.9).
 
-local S = require("layer_support")
+local S = require("crud_support")
 local M = {}
 
 S.suite(M)

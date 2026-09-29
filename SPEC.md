@@ -878,7 +878,7 @@ adopt, and it never opens the exporter's output unless a `--layer` argument poin
 `layer add` says which path it took: `"source": "generated" | "exporter" | "file"` in `--json`,
 and a `warn` line naming the layer when the imported file is exporter-owned.
 
-Both paths are tested. `test/specs/layer/` covers from scratch (shape kinds, size presets,
+Both paths are tested. `test/internal/layer/` covers from scratch (shape kinds, size presets,
 generated dummies, conflicts) and the import; `test/specs/animation/` rebuilds a real book
 **from scratch** — `page add --no-layer`, then one `kwik layer add --shape … --class …` per
 layer, with each class rendered from the plugin's `defaults/<class>.lua` — and
@@ -892,7 +892,7 @@ Status: **implemented** — `lua/lib/layer.lua` (kinds, sizes, templates, dummy
 images), `lua/lib/scene.lua` (the `layers` list inside a page scene, both shapes),
 `lua/lib/mustache.lua` (the plugin's templates are Mustache), `host/image.go`
 (`kwik.image.write`), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`),
-and `test/specs/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
+and `test/internal/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
 `kwik layer set` / `kwik layer remove` (§20) and `kwik layer rename` (§21) have to agree on:
 a layer draws one of two things, and the CLI must know which before it can create or change one.
 
@@ -924,6 +924,8 @@ on the page is exit 3 unless `--force`.
 kwik layer add <layer> --book <book> --pages <pages>…
         [--shape new_rectangle|new_ellipse|new_text]     # default: new_rectangle
         [--image] [--type png|jpg]                       # image layer instead of a shape
+        [--size ss|s|m|l|ll|<WxH>]                       # default: m (½ of the short edge)
+        [--x <n>] [--y <n>] [--rotation <deg>]           # default: tiled, rotation 0
         [--dummy-size ss|s|m|l|ll|<WxH>] [--dummy-color <name|#rrggbb>] [--no-dummy]
         [--layer <file>[@<class>,…]]                     # opt-in: import instead of generate
         [--replace <from>=<to>] [--no-replace]           # class-file substitution
@@ -983,6 +985,14 @@ and the report says `source = "exporter"` when the file starts with `-- $weight=
    is then `kwik layer set`'s job (§20). The same presets are what the shape uses, so a layer's
    size means the same thing whichever kind it is.
 
+   **Placement tiles the page.** A generated layer is centred in the next cell of the largest
+   grid of `<width> × <height>` cells that fits the canvas (2 × 2 for the default `m`), in scene
+   order, so a page built one `layer add` at a time does not stack every layer on the centre.
+   `--force` replacing a layer keeps its slot; once the grid is full the next pass cascades by a
+   small step, so no two layers ever sit on exactly the same point. `--x`/`--y` (and `--rotation`)
+   override the tiled position at creation; afterwards a specific position is `kwik layer set`'s
+   job (§20). `--layer` imports bring their own geometry and ignore both.
+
 Generating the dummy, rather than copying a shipped file, is deliberate: the plugin's own
 `resources/template/assets/images/pageX/bg.png` is 1000 × 520, its `@2x`/`@4x` are byte-identical
 to the 1x (verified: `9a8a858b…`, 39,955 bytes each, so not scale-correct), and it can be neither
@@ -1011,10 +1021,112 @@ the CLI creates itself with `layer add`.
 replacing the *generated* layer file, which §20.1 marks as the exporter's — so it is
 `layer remove` + `layer add --image`, or a future `--kind`, not `set`.
 
+### 19.10 Command actions (`--command`)
+
+Status: **implemented** — `kwik command list|add|remove` (`lua/commands/command.lua`,
+`lua/lib/action.lua`, and the command list in `lua/lib/scene.lua`), with `test/specs/interaction/`
+reproducing the reference `interaction` book and a Go unit test for the library.
+
+The editor's **action** system lives in `lua_modules/kwiksher/kwik/editor/action/`. What the UI
+calls an action, the runtime calls an **ActionCommand**: a *named, ordered list* of actions,
+each `{ command = "<class>.<verb>", params = { … } }`, drawn from the catalog in
+`editor/action/_model.lua` (`M.commands`; `M.menu` is the UI menu that reaches it):
+
+```json
+{"name":"eventPlay","actions":[{"command":"animation.play","params":{"target":"rect_0_linear4center"}}]}
+```
+
+The vocabulary is `commandClass.verb` — `animation.play`, `audio.play`, `layer.showHide`,
+`page.gotoPage`, `timer.create`, … Each verb's parameters are the fields `_model.lua` lists for
+it (`animation.play` takes `_target`; `audio.play` takes `channel`, `delay`, `loops`, …). A
+`_target` becomes `params.target`.
+
+**What the editor writes.** On save (`editor/action/controller/save.lua`) the renderer
+`controller/index.lua:render` writes
+
+```
+App/<book>/commands/<page>/<name>.lua          from resources/template/commands/pageX/actionX.lua
+App/<book>/models/<page>/commands/<name>.json  the same model, for the editor
+```
+
+and inserts `<name>` into the page's scene `commands` list (`util.renderIndex`/
+`util.saveIndex`). The rendered module is an `ActionCommand` whose `:execute(params)` inlines
+one `AC.<Class>:<verb>(…)` call per action, and whose
+
+```lua
+ActionCommand.model = [[ {"name":"<name>","actions":[…]} ]]
+```
+
+is the declarative half. The reference's `App/animation/commands/linear/eventPlay.lua` is a
+hand-edited example of the same shape.
+
+**What the runtime does with it.** `controller/ApplicationContext.lua` reads
+`scene:getCommands()` (the scene's `commands = { … }`) and maps each name to a module:
+
+```lua
+self:mapCommand(model.page.."."..eventName, appDir.."commands."..model.page.."."..eventName)
+```
+
+`controller/mediator.lua` adds the scene event listener, so dispatching `<name>` runs
+`ActionCommand:execute(params)`, which calls the shared helpers in
+`commands/kwik/actionCommand.lua` (`AC.Animation:play`, `AC.Audio:play`, …). The name in the
+scene, the module path and the module's own `name` must agree.
+
+**What the CLI does.**
+
+- At creation time, `--command <name>[,<name>…]` — repeatable, on both `book new` and
+  `page add` — records the **names only** in the scene's `commands = { … }`
+  (`lua/lib/scaffold.lua:read_options` → `render_scene`; `M.collect_pages` drops duplicates and
+  preserves order). The page skeleton creates `commands/<page>/` and `models/<page>/`.
+- Afterwards the `kwik command` noun manages them (`lua/commands/command.lua`):
+
+  ```
+  kwik command [list] [<book>]          list a page's commands
+  kwik command add <name> [flags]        add a command to pages
+  kwik command set <name> [flags]        edit a command's action list
+  kwik command remove <name> [flags]     remove it again
+  ```
+
+  `add` writes the module and the model and names the command in the scene, all-or-nothing
+  across the selected pages, and refuses (exit 3) unless `--force` when the command is already
+  there (the list is a set: the reference `shake` page names `shakeAction` twice, the CLI adds
+  it once). Exactly one source is needed:
+
+  - **`--from <file.lua>`** — the **opt-in import** (§19.8.1's shape, for commands): copy the
+    module verbatim and lift its `ActionCommand.model` into the model file. Nothing is
+    validated; the file brings its own code.
+  - **`--actions <json>`** / **`--actions-file <path>`** — render the module from the plugin's
+    `resources/template/commands/pageX/actionX.lua`, with every action validated as
+    `<class>.<verb>` against `editor/action/_model.lua`; an unknown class or verb is exit 3
+    listing what the plugin provides. The action JSON is either the bare list or the editor's
+    `{ name, actions }` object.
+  - **`--empty`** — a command with no actions, for a hand-written `:execute`.
+
+  `remove` deletes the module, the model JSON and the scene entry (all-or-nothing). `set`
+  **edits** a command: it re-renders `commands/<page>/<name>.lua` from the new action list and
+  rewrites the paired model JSON, leaving the scene entry (already present) untouched — the
+  editor's own edit path. `set` takes the same `--actions` / `--actions-file` / `--from` / `--empty`
+  sources as `add`, and refuses (exit 3) when the name is not in the scene or has no module.
+  `list`
+  reports, per command, whether the module and the model exist. All four take `--book`,
+  `--pages`, `--dry-run` and `--json` like the other nouns.
+
+`lua/lib/action.lua` is the CLI's half of the contract: it reads the plugin's verb catalog
+(`_model.lua` is a Lua table literal that uses `goto` as a key, which gopher-lua reserves, so
+it is renamed around the load), validates an action list, renders `actionX.lua`, and lifts
+`ActionCommand.model` out of an imported module. `layer add`'s relationship to `lib/classes.lua`
+is the same one `command add` has to it.
+
+The boundary is the one §19.8.1 draws for layers: the CLI owns the *names* (cheap, textual,
+part of the scene) and can now generate or import the *code*, but it never invents an action
+list or a verb the plugin does not provide. A page with a command name but no module is still
+accepted by `--command` and fails at run time, when Solar2D `require`s
+`commands/<page>/<name>.lua` as the page is shown.
+
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 
 Status: **partly implemented.** `kwik layer set` and `kwik layer remove` are done
-(`lua/commands/layer.lua`, `test/specs/layer/{set,remove}_spec.lua`); `page remove`,
+(`lua/commands/layer.lua`, `test/internal/layer/{set,remove}_spec.lua`); `page remove`,
 `book remove` and the `.bak` policy are still spec'd. Extends §19: §19 creates books,
 pages and class layers (and §19.9 defines layer kinds and where their assets come from);
 this section changes them afterwards and removes them.

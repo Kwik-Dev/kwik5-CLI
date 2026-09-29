@@ -1,5 +1,7 @@
 --- animation_support.lua
--- Shared machinery for the animation specs.
+-- INTERNAL: the build/assert machinery behind the public recipes in this
+-- directory. The `<page>_spec.lua` files are the copyable part; this module is
+-- not a recipe.
 --
 -- Each page spec file carries the **raw kwik CLI commands** that create its page
 -- (a `[[ … ]]` block passed to `page_tests`), so a human can copy them into a

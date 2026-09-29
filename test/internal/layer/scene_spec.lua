@@ -1,7 +1,7 @@
 --- scene_spec.lua
 -- lib.scene directly: the layer list inside a `<page>.lua`, in both shapes.
 
-local S = require("layer_support")
+local S = require("crud_support")
 local scene = require("lib.scene")
 local M = {}
 

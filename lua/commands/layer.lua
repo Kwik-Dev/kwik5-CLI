@@ -82,6 +82,27 @@ local function read_scene(root, book, page)
   return src, path
 end
 
+-- next_position(canvas, width, height, index) -> x, y
+--
+-- Place a generated layer at the centre of the next cell of the largest grid of
+-- `width × height` cells that fits the canvas, so a page built one `layer add`
+-- at a time tiles instead of stacking every layer on the canvas centre. When the
+-- grid is full the next pass cascades by a small step, so it never sits exactly
+-- on an earlier layer. A layer as large as the canvas is centred (one cell).
+local function next_position(canvas, width, height, index)
+  local cols = math.max(1, math.floor(canvas.width / width))
+  local rows = math.max(1, math.floor(canvas.height / height))
+  local cells = cols * rows
+  local cell = index % cells
+  local pass = math.floor(index / cells)
+  local col = cell % cols
+  local row = math.floor(cell / cols)
+  local step = math.floor(math.min(canvas.width, canvas.height) / 40)
+  local x = (col + 0.5) * canvas.width / cols + pass * step
+  local y = (row + 0.5) * canvas.height / rows + pass * step
+  return math.floor(x + 0.5), math.floor(y + 0.5)
+end
+
 -- ---------------------------------------------------------------------------
 -- list
 -- ---------------------------------------------------------------------------
@@ -188,7 +209,18 @@ local function add_page(root, book, page, name, opts)
     if not width then
       log.failure(1, height, USAGE)
     end
-    local x, y = math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
+    -- tile the page: the index names the layer in the scene, so replacing one
+    -- with --force keeps its slot and adding keeps advancing the grid
+    local index = #entries
+    for i, e in ipairs(entries) do
+      if e.name == name then
+        index = i - 1
+      end
+    end
+    local x, y = next_position(canvas, width, height, index)
+    x = opts.x or x
+    y = opts.y or y
+    local rotation = opts.rotation or 0
 
     if opts.image then
       local ext = opts.type
@@ -226,7 +258,7 @@ local function add_page(root, book, page, name, opts)
         type = ext,
         x = x, y = y, width = width, height = height,
         alpha = 1,
-        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = rotation,
         shapedWith = "",
         randXStart = "nil", randXEnd = "nil", randYStart = "nil", randYEnd = "nil",
         attachToEdge = "",
@@ -243,7 +275,7 @@ local function add_page(root, book, page, name, opts)
         weight = "",
         name = name,
         x = x, y = y, width = width, height = height,
-        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+        xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = rotation,
         fill = color and layer.rgba_table(color) or nil,
         text = name, font = "native.systemFont", size = 24, align = "center",
         imageFile = "", imageFolder = "",
@@ -301,6 +333,19 @@ local function add_page(root, book, page, name, opts)
   }
 end
 
+-- number_flag(ctx, name) -> number | nil, or a usage error
+local function number_flag(ctx, name)
+  local raw = args.value(ctx, name)
+  if raw == nil then
+    return nil
+  end
+  local n = tonumber(raw)
+  if not n then
+    log.failure(1, "--" .. name .. " needs a number, got " .. tostring(raw), USAGE)
+  end
+  return n
+end
+
 local function add_layers(ctx, root)
   local name = ctx.positional[2]
   if name == nil or name == "" then
@@ -322,6 +367,11 @@ local function add_layers(ctx, root)
     shape = args.value(ctx, "shape", "new_rectangle"),
     size = args.value(ctx, "size") or args.value(ctx, "dummy-size") or "m",
     color = args.value(ctx, "color") or args.value(ctx, "dummy-color"),
+    -- explicit placement; without them the layer is tiled into the next free
+    -- cell (next_position)
+    x = number_flag(ctx, "x"),
+    y = number_flag(ctx, "y"),
+    rotation = number_flag(ctx, "rotation"),
   }
 
   -- `--layer <file>` copies an existing layer file and its class siblings, the

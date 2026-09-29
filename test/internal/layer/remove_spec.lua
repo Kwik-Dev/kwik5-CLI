@@ -1,7 +1,7 @@
 --- remove_spec.lua
 -- `kwik layer remove` — the delete half of layer CRUD (SPEC.md §20.3).
 
-local S = require("layer_support")
+local S = require("crud_support")
 local M = {}
 
 S.suite(M)

@@ -14,3 +14,5 @@
 !/test/lunatest.lua
 !/test/specs/
 !/test/specs/**
+!/test/internal/
+!/test/internal/**
