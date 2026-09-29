@@ -548,17 +548,25 @@ leaves unquoted. Everything else matches clause for clause, including the defaul
 
 ### 19.2 Defects the port has to fix
 
-1. **The default `--src` is dead.** `lua_modules/kwiksher/resources/template/components/pageX/layer/bg.lua`
-   exists only in the exporter's `base-proj` (inside the `.ccx`), **not** in an installed
-   project: `Solar2D/lua_modules/kwiksher/resources/` holds `images/`, `mui/`, `particles/`
-   (474 files) and no `template/` at all. Both documented examples therefore pass `--src`
-   explicitly.
-2. **The default `--class=button` has no sibling.** The class mechanism requires
-   `<layer>_<class>.lua` next to `<src>` — that is how the readme's particle workflow works
-   (`rect_0.lua` + `rect_0_particles.lua` in the user's own `App/replacement/…`). But the
-   shipped default layer directory has `bg.lua` and **no `bg_button.lua`**, and neither script
-   checks the `cp`, so it silently continues and writes a scene referencing a layer that was
-   never copied.
+1. ~~**The default `--src` is dead.**~~ — **fixed upstream on 2026-09-29.** When this was first
+   investigated, `lua_modules/kwiksher/resources/template/components/pageX/layer/bg.lua`
+   existed only in the exporter's `base-proj` (inside the `.ccx`) and not in an installed
+   project. The owner then re-uploaded `kwik5-plugin.tgz` for the *same* tag `20260518-1743`
+   with the template tree included — 13,626,921 bytes and 1195 entries, against 13,219,575
+   bytes and 1013 entries before, 182 of them under `resources/template/`. Verified by
+   installing it: a fresh `kwik update` leaves
+   `resources/template/components/pageX/layer/bg.lua` (1144 bytes) in place. **So `--layer`
+   may keep a default; it no longer has to be required.**
+2. **The default `--class=button` has no sibling, and cannot have one.** The class mechanism
+   requires `<layer>_<class>.lua` next to `<src>`. That is how the readme's particle workflow
+   works: a user's own `rect_0.lua` plus their `rect_0_particles.lua`. But **no shipped file
+   forms such a pair**: `layer/` has `bg.lua` and no `bg_button.lua`; `interaction/` and
+   `replacement/` hold `layer_button.lua`, `layer_particles.lua` and friends, but no plain
+   `layer.lua`. The shipped default combination (`layer/bg.lua` + `--class=button`) can
+   therefore never work, and neither script checks the `cp`, so it silently continues and
+   writes a scene referencing a layer that was never copied. `--class` is usable only with a
+   caller-supplied pair — which is why §19.4 makes it require an explicit `--layer` and
+   validates the sibling.
 3. **`index.lua` and `assets/model.lua` are overwritten every run**, so adding pages to an
    existing book replaces the scene list with only the new pages. Both scripts, both
    platforms.
@@ -567,7 +575,9 @@ leaves unquoted. Everything else matches clause for clause, including the defaul
    plugin references `emitter_gemini.lua`, and it is hardcoded in four places.
 6. **`create_book_class_readme.md` documents a script that does not exist**
    (`create_book_page.command` — the real name is `create_book_class.command`) and a path that
-   does not match the layout (`Solar2D/template/…`).
+   does not match the layout (`Solar2D/template/…`; it is
+   `Solar2D/lua_modules/kwiksher/resources/template/…` now that the template ships in the
+   plugin).
 7. Unquoted `$dst` / `$book` in the `.command` versions break on paths containing spaces.
 
 ### 19.3 Command surface

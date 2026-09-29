@@ -9,7 +9,7 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 18 open — 0 High, 7 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
+Summary: 19 open — 0 High, 8 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
 issue **#1** is parked as a future consideration; all four are kept in place for reference.
 
 ---
@@ -272,6 +272,41 @@ Two notes for next time:
   to run as `env -u GITHUB_TOKEN -u GH_TOKEN gh repo create ...`, selecting the keyring login
   (`gho_…`, scopes `gist`, `read:org`, `repo`). The push itself went over SSH and needed neither
   token.
+
+---
+
+## #23 — A re-uploaded release asset is invisible, so "up to date" can be wrong  [Medium] [verified]
+
+Releases are versioned by tag only. On 2026-09-29 the `kwik5-plugin.tgz` asset for the
+**existing** tag `20260518-1743` was replaced:
+
+| | before | after |
+|---|---|---|
+| size | 13,219,575 | 13,626,921 |
+| sha256 | `f79032644febba7c…` | `1589466a0eddad7d…` |
+| entries | 1013 | 1195 (+182 under `resources/template/`) |
+
+Nothing in the CLI noticed. Installing it reported:
+
+```
+$ kwik update LogBook
+Installation complete. Plugin version: 20260518-1743
+ ok modules are up to date (20260518-1743)      <- while replacing the plugin
+```
+
+Both the manifest and `doctor` compare only `plugin.tag`, so different content behind an
+unchanged tag reads as "up to date" even though the install just replaced files. The same blind
+spot makes `kwik new`'s recorded `plugin.tag` a weaker provenance record than it looks.
+
+**Fix available in the API:** the release asset carries a `digest` (`sha256:…`) and the CLI
+already streams a sha256 while downloading. Record it in the manifest at install time, print it
+from `version`, and have `doctor` / `update` compare digests — reporting "content changed for
+the same tag" instead of "up to date". Note the module download itself is done by the
+template's script (D-E), so the CLI would need either to verify the asset itself or to stop
+relying on the script for this.
+
+**Related:** SPEC.md §19.2.1 — the re-upload here is what fixed the missing
+`resources/template/` tree, which is how it was found.
 
 ---
 
