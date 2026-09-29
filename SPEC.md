@@ -1080,7 +1080,7 @@ vector video video_png web
 
 ```
 kwik layer set <layer> [<book>] --pages <pages> key=value [key=value…]
-                                  [--class <name>] [--unset <key>…]
+                                  [--props-file <path>] [--class <name>] [--unset <key>…]
                                   [--project <path>] [--dry-run] [--json]
 ```
 
@@ -1091,10 +1091,19 @@ kwik layer set <layer> [<book>] --pages <pages> key=value [key=value…]
 
 Editing rules:
 
-- **Textual and minimal.** The target table is located (`M.properties = {`), then a
+- **Textual and minimal.** The target table is located, then a
   `key = value` line inside it is replaced in place if present, or inserted; comments, ordering
   and formatting are preserved so the diff is reviewable — the same philosophy as the scripts'
-  `sed`, done properly.
+  `sed`, done properly. Both class-file shapes are found: the animation templates'
+  `M.properties = {` and the filter template's nested `local M = { properties = { … } }`.
+  A key that follows comment lines (the plugin's defaults have comment blocks before
+  `easing`, `deltaX`, …) is still found and replaced in place, not appended.
+- **`--props-file <path>` (alias `--props`) takes the key/value list from a file**, for a
+  long or reused set. A JSON object (nested keys flattened to the dotted form, so
+  `{ "layerOptions": { "deltaX": 40 } }` becomes `layerOptions.deltaX=40`), or `key=value`
+  lines with `#` comments and blanks ignored. It is read before the positionals, so an
+  explicit `key=value` (or `--unset`) wins over the same key from the file, and a key named
+  twice in the file keeps the last value.
 - **Nested keys use dots**: `layerOptions.deltaX=40`, `infinity.enabled=true`.
 - **Values are typed** — `123` / `1.5` → number, `true` / `false` → boolean, `nil` → nil,
   everything else → string; `key="quoted"` forces a string. `--json` reports the parsed type of
