@@ -132,7 +132,7 @@ adding a `.lua` file.
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
 | `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
-| `kwik.image.write(path, {width, height, color, format})` | **spec'd (§19.9)** — write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries |
+| `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -770,9 +770,9 @@ Other rules:
   for the default layer.
 - The port is portable by construction: substitutions happen in Lua, so the BSD-`sed` /
   PowerShell divergence disappears, and the path quoting bugs cannot recur.
-- **Future commands this shape leaves room for** (not v1): `kwik page remove`,
-  `kwik layer add` (add a layer to pages that already exist — the same `--layer`/`--class`
-  semantics as above, and the layer kinds/assets of §19.9), and `kwik book select`.
+- **Future commands this shape leaves room for**: `kwik page remove`,
+  `kwik book select`. `kwik layer add` is now implemented (§19.9) for pages that already
+  exist, with the layer kinds and assets defined there.
 
 ### 19.7 Decisions needed before implementing
 
@@ -858,7 +858,11 @@ reference's editor shape and the scene the CLI generates.
 
 ### 19.9 Layer kinds and assets
 
-Status: **spec'd, not implemented.** This is what `kwik layer add` (above),
+Status: **implemented** — `lua/lib/layer.lua` (kinds, sizes, templates, dummy
+images), `lua/lib/scene.lua` (the `layers` list inside a page scene, both shapes),
+`lua/lib/mustache.lua` (the plugin's templates are Mustache), `host/image.go`
+(`kwik.image.write`), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`),
+and `test/specs/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
 `kwik layer set` / `kwik layer remove` (§20) and `kwik layer rename` (§21) have to agree on:
 a layer draws one of two things, and the CLI must know which before it can create or change one.
 
@@ -972,9 +976,18 @@ replacing the *generated* layer file, which §20.1 marks as the exporter's — s
 
 ## 20. Modifying and removing (`kwik layer set`, `kwik … remove`)
 
-Status: **spec'd, not implemented.** Extends §19: §19 creates books, pages and class layers
-(and §19.9 defines layer kinds and where their assets come from); this section changes them
-afterwards and removes them.
+Status: **partly implemented.** `kwik layer set` and `kwik layer remove` are done
+(`lua/commands/layer.lua`, `test/specs/layer/{set,remove}_spec.lua`); `page remove`,
+`book remove` and the `.bak` policy are still spec'd. Extends §19: §19 creates books,
+pages and class layers (and §19.9 defines layer kinds and where their assets come from);
+this section changes them afterwards and removes them.
+
+Two implementation notes, both deliberate:
+
+- **`layer remove` keeps the image** unless `--images` is given, per §19.9; `page remove`
+  is still specced to take the page's `assets/images/<page>/` with it.
+- **`layer set` never changes the kind.** Turning a shape into an image is `remove` + `add
+  --image`, not `set`, because it replaces the exporter's generated layer (§20.1).
 
 ### 20.1 What "properties" are, and which files are safe to write
 
@@ -1124,7 +1137,7 @@ layer or class file? Useful for propagating one tuned layer across pages; not v1
 
 ## 21. Renaming (`kwik book|page|layer rename`)
 
-Status: **spec'd, not implemented.** Third of the family: §19 creates, §20 modifies and
+Status: **not implemented.** Third of the family: §19 creates, §20 modifies and
 removes, this renames.
 
 ### 21.1 What the editor does today (verified)

@@ -1,0 +1,126 @@
+-- lib.mustache — the subset of Mustache the plugin's layer templates use.
+--
+-- The layer templates in the plugin (`resources/template/components/pageX/shape/`)
+-- are Mustache: `{{name}}`, sections `{{#fill}}…{{/fill}}` and the occasional
+-- `{{^x}}`. They have to be rendered to create a layer (SPEC.md §19.9), and a
+-- full Mustache engine is not needed — variables plus sections are.
+--
+-- Differences from spec Mustache, deliberately:
+--   * a section whose value is a table with array part iterates it, otherwise
+--     renders once with the table as the context (this is what `{{#fill}}` with
+--     a colour table needs);
+--   * `nil` renders as the empty string, but `false` renders as `"false"` —
+--     these templates generate Lua source, where `false` is a value;
+--   * no partials, no lambdas, no `{{.}}` (add them when a template needs them).
+
+local M = {}
+
+-- section_end(template, from, name) -> body, position_after | nil
+--
+-- `from` is the byte after the opening tag. Nested sections with the same name
+-- are counted, so `{{#a}}{{#a}}x{{/a}}{{/a}}` closes correctly.
+local function section_end(template, from, name)
+  local open_tag = "{{#" .. name
+  local close_tag = "{{/" .. name
+  local depth = 1
+  local pos = from
+
+  while true do
+    local o = template:find(open_tag, pos, true)
+    local c = template:find(close_tag, pos, true)
+    if not c then
+      return nil
+    end
+    if o and o < c then
+      depth = depth + 1
+      pos = o + #open_tag
+    else
+      depth = depth - 1
+      if depth == 0 then
+        -- tags may carry padding (`{{/fill }}`), so consume through `}}`
+        local endtag = template:find("}}", c + 2, true)
+        if not endtag then
+          return nil
+        end
+        return template:sub(from, c - 1), endtag + 2
+      end
+      pos = c + #close_tag
+    end
+  end
+end
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function is_empty_list(v)
+  return type(v) == "table" and #v == 0 and next(v) == nil
+end
+
+-- render(template, context) -> string
+function M.render(template, context)
+  local out = {}
+  local i = 1
+  local n = #template
+
+  while i <= n do
+    local open = template:find("{{", i, true)
+    if not open then
+      out[#out + 1] = template:sub(i)
+      break
+    end
+    out[#out + 1] = template:sub(i, open - 1)
+
+    local close = template:find("}}", open + 2, true)
+    if not close then
+      out[#out + 1] = template:sub(open)
+      break
+    end
+
+    local tag = trim(template:sub(open + 2, close - 1))
+    local sigil = tag:sub(1, 1)
+
+    if sigil == "#" or sigil == "^" then
+      local name = trim(tag:sub(2))
+      local body, after = section_end(template, close + 2, name)
+      if not body then
+        error("mustache: {{#" .. name .. "}} is never closed", 0)
+      end
+
+      local value = context[name]
+      if sigil == "#" then
+        if type(value) == "table" then
+          if #value > 0 then
+            for _, item in ipairs(value) do
+              out[#out + 1] = M.render(body, item)
+            end
+          elseif not is_empty_list(value) then
+            out[#out + 1] = M.render(body, value)
+          end
+          -- an empty table is a falsy section: nothing
+        elseif value == nil or value == false then
+          -- falsy: nothing
+        else
+          out[#out + 1] = M.render(body, context)
+        end
+      else
+        if value == nil or value == false or is_empty_list(value) then
+          out[#out + 1] = M.render(body, context)
+        end
+      end
+      i = after
+    elseif sigil == "/" then
+      error("mustache: unexpected {{" .. tag .. "}}", 0)
+    else
+      local value = context[tag]
+      if value ~= nil then
+        out[#out + 1] = tostring(value)
+      end
+      i = close + 2
+    end
+  end
+
+  return table.concat(out)
+end
+
+return M
