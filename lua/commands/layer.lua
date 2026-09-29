@@ -1,0 +1,636 @@
+-- commands/layer — list, add, set and remove layers (SPEC.md §19.9, §20).
+--
+-- Layer CRUD. `add` creates a layer and inserts it into each page's scene;
+-- `set` writes properties to `<layer>_properties.lua` (or the class file), which
+-- survives the next export; `remove` deletes the code and the scene entry;
+-- bare `layer` lists what is there.
+--
+-- Shape is the default kind, because a shape needs no pixel asset. An image
+-- layer reuses an existing `assets/images/<page>/<layer>.{png,jpg,jpeg}` or gets
+-- a generated dummy.
+
+local args = require("lib.args")
+local layer = require("lib.layer")
+local log = require("lib.log")
+local project = require("lib.project")
+local scaffold = require("lib.scaffold")
+local scene = require("lib.scene")
+
+local M = {}
+
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> | kwik layer remove <layer>"
+
+-- ---------------------------------------------------------------------------
+-- shared resolution
+-- ---------------------------------------------------------------------------
+
+local function require_book(root, flag)
+  local book, source = scaffold.resolve_book(root, { flag = flag })
+  if not book then
+    log.failure(3, "cannot tell which book to use: " .. source, "pass --book <book>")
+  end
+  return book
+end
+
+-- book_pages(root, book) -> { pages } from the book's index.lua
+local function book_pages(root, book)
+  return scaffold.index_names(root, book) or {}
+end
+
+-- resolve_pages(ctx, root, book, start, default_all) -> { pages }, source
+--
+-- `--pages` wins; otherwise the positionals after `start`; otherwise, when
+-- default_all, every page in the book.
+local function resolve_pages(ctx, root, book, start, default_all)
+  local named = {}
+  if start and start >= 1 then
+    for i = start, #ctx.positional do
+      named[#named + 1] = ctx.positional[i]
+    end
+  end
+
+  local pages = scaffold.collect_pages(args.list(ctx, "pages"), named)
+  if #pages > 0 then
+    return pages, "argument"
+  end
+  if default_all then
+    local all = book_pages(root, book)
+    if #all == 0 then
+      log.failure(3, "book " .. book .. " has no pages", "create one with: kwik page add " .. book .. " <page>")
+    end
+    return all, "every page"
+  end
+  log.failure(1, "which pages? `kwik layer " .. ctx.positional[1] .. "` needs --pages",
+    "for example: --pages " .. (book_pages(root, book)[1] or "page1"))
+end
+
+local function scene_path(root, book, page)
+  return root .. "/Solar2D/App/" .. book .. "/" .. page .. ".lua"
+end
+
+local function layers_dir(root, book, page)
+  return root .. "/Solar2D/App/" .. book .. "/components/" .. page .. "/layers"
+end
+
+local function read_scene(root, book, page)
+  local path = scene_path(root, book, page)
+  local src = kwik.fs.read(path)
+  if not src then
+    return nil, path .. " does not exist"
+  end
+  return src, path
+end
+
+-- ---------------------------------------------------------------------------
+-- list
+-- ---------------------------------------------------------------------------
+
+local function list_layers(ctx, root)
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = resolve_pages(ctx, root, book, 2, true)
+
+  local out = { book = book, pages = {} }
+  for _, page in ipairs(pages) do
+    local src, path = read_scene(root, book, page)
+    if not src then
+      log.failure(3, path, "create it with: kwik page add " .. book .. " " .. page)
+    end
+    local entries, reason = scene.parse(src)
+    if not entries then
+      log.failure(3, scene_path(root, book, page) .. ": " .. reason,
+        "the scene is not one the CLI can read; edit it by hand")
+    end
+
+    local list = {}
+    for _, e in ipairs(entries) do
+      list[#list + 1] = { name = e.name, classes = e.classes }
+    end
+    out.pages[#out.pages + 1] = { page = page, layers = list }
+  end
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(out))
+    return 0
+  end
+  for _, p in ipairs(out.pages) do
+    log.step("%s", p.page)
+    if #p.layers == 0 then
+      log.note("  (no layers)")
+    end
+    for _, l in ipairs(p.layers) do
+      local suffix = #l.classes > 0 and ("  class= " .. table.concat(l.classes, ",")) or ""
+      log.note("  %s%s", l.name, suffix)
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- add
+-- ---------------------------------------------------------------------------
+
+-- add_page(root, book, page, name, opts) -> entry, files | nil (raises)
+local function add_page(root, book, page, name, opts)
+  local src, path = read_scene(root, book, page)
+  if not src then
+    log.failure(3, path, "create the page first: kwik page add " .. book .. " " .. page)
+  end
+
+  local entries, reason = scene.parse(src)
+  if not entries then
+    log.failure(3, path .. ": " .. reason, "the scene is not one the CLI can read; edit it by hand")
+  end
+  local existing
+  for _, e in ipairs(entries) do
+    if e.name == name then
+      existing = e
+    end
+  end
+  if existing and not opts.force then
+    log.failure(3, path .. " already has a layer " .. name, "pass --force to replace its files")
+  end
+
+  local canvas = layer.canvas(root)
+  local width, height = layer.parse_size(opts.size, canvas)
+  if not width then
+    log.failure(1, height, USAGE)
+  end
+  local x, y = math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
+
+  local files = {}
+  local source
+
+  if opts.image then
+    local image = layer.find_image(root, book, page, name)
+    local ext = opts.type
+    if image then
+      ext = (image:match("%.(%w+)$") or "png"):lower()
+      if ext == "jpeg" then
+        ext = "jpg"
+      end
+    else
+      if opts.no_dummy then
+        log.failure(3, "no image for " .. name,
+          "put one at assets/images/" .. page .. "/" .. name .. "." .. ext .. ", or drop --no-dummy")
+      end
+      local color = layer.parse_color(opts.color or layer.DUMMY_DEFAULT_COLOR)
+      local written, err = layer.write_dummy(root, book, page, name, {
+        width = width,
+        height = height,
+        type = ext,
+        color = color,
+      })
+      if not written then
+        log.failure(3, err)
+      end
+      for _, f in ipairs(written) do
+        files[#files + 1] = f
+      end
+      image = "dummy"
+    end
+
+    source = layer.render(root, "new_image", {
+      weight = "",
+      blendMode = "normal",
+      name = name,
+      kind = "pixel",
+      type = ext,
+      x = x, y = y, width = width, height = height,
+      alpha = 1,
+      xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+      shapedWith = "",
+      randXStart = "nil", randXEnd = "nil", randYStart = "nil", randYEnd = "nil",
+      attachToEdge = "",
+      layerAsBg = "false", isSharedAsset = "false",
+    })
+  else
+    local color = layer.parse_color(opts.color or layer.SHAPE_DEFAULT_COLOR)
+    local template = opts.shape
+    source = layer.render(root, template, {
+      weight = "",
+      name = name,
+      x = x, y = y, width = width, height = height,
+      xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = 0,
+      fill = color and layer.rgba_table(color) or nil,
+      text = name, font = "native.systemFont", size = 24, align = "center",
+      imageFile = "", imageFolder = "",
+    })
+  end
+
+  if not source then
+    log.failure(3, "cannot render the layer template", "is the plugin installed? run: kwik update")
+  end
+
+  local layer_file = layers_dir(root, book, page) .. "/" .. name .. ".lua"
+
+  if not opts.dry_run then
+    local _, werr = kwik.fs.write(layer_file, source)
+    if werr then
+      log.failure(10, "cannot write " .. layer_file .. ": " .. tostring(werr))
+    end
+    if not existing then
+      local updated, insert_err = scene.insert(src, name, {})
+      if not updated then
+        log.failure(3, path .. ": " .. tostring(insert_err))
+      end
+      kwik.fs.write(path, updated)
+    end
+  end
+
+  files[#files + 1] = layer_file
+  return {
+    page = page,
+    name = name,
+    kind = opts.image and "image" or "shape",
+    shape = (not opts.image) and opts.shape or nil,
+    size = { width = width, height = height },
+    files = files,
+    replaced = existing ~= nil,
+  }
+end
+
+local function add_layers(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer add needs a layer name", USAGE)
+  end
+  if not scaffold.valid_name(name) then
+    log.failure(1, "invalid layer name " .. tostring(name), "a layer name cannot contain a path separator")
+  end
+
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = resolve_pages(ctx, root, book, 3, true)
+
+  local opts = {
+    image = args.bool(ctx, "image"),
+    force = args.bool(ctx, "force"),
+    dry_run = args.bool(ctx, "dry-run"),
+    no_dummy = args.bool(ctx, "no-dummy"),
+    type = args.value(ctx, "type", "png"):lower(),
+    shape = args.value(ctx, "shape", "new_rectangle"),
+    size = args.value(ctx, "size") or args.value(ctx, "dummy-size") or "m",
+    color = args.value(ctx, "color") or args.value(ctx, "dummy-color"),
+  }
+
+  if opts.image and args.value(ctx, "shape") then
+    log.failure(1, "--image and --shape are mutually exclusive", USAGE)
+  end
+  if not opts.image and not layer.SHAPES[opts.shape] then
+    log.failure(1, "unknown shape " .. tostring(opts.shape),
+      "use one of: new_rectangle, new_ellipse, new_text")
+  end
+  if opts.image and not ({ png = true, jpg = true, jpeg = true })[opts.type] then
+    log.failure(1, "unknown image type " .. tostring(opts.type), "use --type png or --type jpg")
+  end
+
+  local report = { book = book, layer = name, dry_run = opts.dry_run, pages = {} }
+  for _, page in ipairs(pages) do
+    report.pages[#report.pages + 1] = add_page(root, book, page, name, opts)
+  end
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+  log.step("%s %s on %d page(s) of %s", opts.dry_run and "would add" or "added",
+    report.pages[1].kind .. " layer " .. name, #pages, book)
+  for _, p in ipairs(report.pages) do
+    log.note("%s: %s%s", p.page, p.kind, p.shape and (" (" .. p.shape .. ")") or "")
+    for _, f in ipairs(p.files) do
+      log.note("  %s", f)
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- set
+-- ---------------------------------------------------------------------------
+
+local PROPERTIES_HEADER = [[local parent,root, M = newModule(...)
+local layerMod = require(M.layerMod)
+--
+M.properties = {
+%s}
+--
+return M
+]]
+
+-- render_value(raw) -> lua source, type
+local function render_value(raw)
+  local quoted = raw:match('^"(.*)"$')
+  if quoted then
+    return '"' .. quoted .. '"', "string"
+  end
+  if raw == "true" or raw == "false" then
+    return raw, "boolean"
+  end
+  if raw == "nil" then
+    return "nil", "nil"
+  end
+  if tonumber(raw) then
+    return raw, "number"
+  end
+  return '"' .. raw .. '"', "string"
+end
+
+-- locate `key = { … }` and return open/close offsets of the table.
+local function locate_table(src, key)
+  local _, after = src:find(key:gsub("%W", "%%%1") .. "%s*=%s*{")
+  if not after then
+    return nil
+  end
+  -- after is the `{`
+  local depth, i = 0, after
+  repeat
+    local c = src:sub(i, i)
+    if c == "{" then
+      depth = depth + 1
+    elseif c == "}" then
+      depth = depth - 1
+    elseif c == "" then
+      return nil
+    end
+    i = i + 1
+  until depth == 0
+  return after, i - 1
+end
+
+-- set_key(src, table_key, key, value_source) -> src | nil, reason
+--
+-- Replaces `key = …` inside `table_key = { … }`, or appends it. Comments and
+-- ordering elsewhere are preserved, and both an inline table
+-- (`M.properties = { duration = 500 }`) and a multi-line one are handled.
+local function set_key(src, table_key, key, value_source)
+  local open, close = locate_table(src, table_key)
+  if not open then
+    return nil, "no `" .. table_key .. " = {` table"
+  end
+
+  local body = src:sub(open + 1, close - 1)
+  local kpat = key:gsub("%W", "%%%1")
+  local value = value_source:gsub("%%", "%%%%")
+
+  -- A synthetic leading comma lets one pattern handle the first entry
+  -- (`M.properties = { width = 200 }`) and the ones after it. gopher-lua does
+  -- not match `(^[%s]*key…)(…)` — an anchored capture plus a second capture —
+  -- so the anchor is avoided rather than used.
+  local replaced, count = ("," .. body):gsub(
+    "([,][%s]*" .. kpat .. "%s*=%s*)([^,}]+)", "%1" .. value)
+  if count > 0 then
+    return src:sub(1, open) .. replaced:sub(2) .. src:sub(close)
+  end
+
+  -- append: keep the closing brace where it was, and make sure the previous
+  -- entry is comma-terminated
+  local tail = body:match("([ \t\r\n]*)$") or ""
+  local trimmed = body:sub(1, #body - #tail):gsub("[ \t\r\n]+$", "")
+  if not trimmed:match("{$") and not trimmed:match(",$") then
+    trimmed = trimmed .. ","
+  end
+  local indent = body:match("\n([ \t]*)%S") or "  "
+  return src:sub(1, open) .. trimmed .. "\n" .. indent .. key .. " = " .. value_source .. ","
+    .. tail .. src:sub(close)
+end
+
+local function set_layers(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer set needs a layer name", USAGE)
+  end
+
+  local pairs_list = {}
+  for i = 3, #ctx.positional do
+    local k, v = ctx.positional[i]:match("^([^=]+)=(.*)$")
+    if not k then
+      log.failure(1, "not a key=value pair: " .. ctx.positional[i], USAGE)
+    end
+    local source, kind = render_value(v)
+    pairs_list[#pairs_list + 1] = { key = k, source = source, kind = kind, action = "set" }
+  end
+  for _, k in ipairs(args.list(ctx, "unset")) do
+    pairs_list[#pairs_list + 1] = { key = k, source = "nil", kind = "nil", action = "unset" }
+  end
+  if #pairs_list == 0 then
+    log.failure(1, "nothing to set", "pass key=value pairs, or --unset <key>")
+  end
+
+  local class = args.value(ctx, "class")
+  local book = require_book(root, args.value(ctx, "book"))
+  -- `set` positionals are key=value pairs, so pages come only from --pages
+  local pages = resolve_pages(ctx, root, book, 0, false)
+
+  local report = { book = book, layer = name, class = class, dry_run = args.bool(ctx, "dry-run"), pages = {} }
+  for _, page in ipairs(pages) do
+    local file = layers_dir(root, book, page) .. "/" .. name ..
+      (class and ("_" .. class .. ".lua") or "_properties.lua")
+    local src = kwik.fs.read(file)
+    local existed = src ~= nil
+
+    if not src then
+      if class then
+        log.failure(3, "no class file: " .. file, "add the class first: kwik page add … --class " .. class)
+      end
+      -- create the override from scratch (SPEC.md Q20), with the page's own
+      -- generated layer loaded as layerMod so the plugin merges onto it
+      local lines = {}
+      for _, p in ipairs(pairs_list) do
+        lines[#lines + 1] = "  " .. p.key .. " = " .. p.source .. ","
+      end
+      src = PROPERTIES_HEADER:format(table.concat(lines, "\n") .. (lines[1] and "\n" or ""))
+    else
+      -- keys that start with layerOptions. address M.layerOptions instead
+      local updated = src
+      for _, p in ipairs(pairs_list) do
+        local table_key = "M.properties"
+        local key = p.key
+        local nested = p.key:match("^layerOptions%.(.+)$")
+        if nested then
+          table_key, key = "M.layerOptions", nested
+        end
+        local next_src, err = set_key(updated, table_key, key, p.source)
+        if not next_src then
+          log.failure(3, file .. ": " .. err, "`set` refuses rather than guess; edit the file by hand")
+        end
+        updated = next_src
+      end
+      src = updated
+    end
+
+    if not args.bool(ctx, "dry-run") then
+      kwik.fs.write(file, src)
+    end
+    report.pages[#report.pages + 1] = {
+      page = page,
+      file = file,
+      keys = pairs_list,
+      created = not existed,
+    }
+  end
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+  log.step("%s properties on %s", args.bool(ctx, "dry-run") and "would set" or "set", name)
+  for _, p in ipairs(report.pages) do
+    log.note("%s: %s", p.page, p.file)
+    for _, k in ipairs(p.keys) do
+      log.note("  %s = %s (%s)", k.key, k.source, k.kind)
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- remove
+-- ---------------------------------------------------------------------------
+
+local function remove_layers(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer remove needs a layer name", USAGE)
+  end
+
+  local class = args.value(ctx, "class")
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = resolve_pages(ctx, root, book, 3, false)
+  local with_images = args.bool(ctx, "images")
+  local dry_run = args.bool(ctx, "dry-run")
+
+  -- all-or-nothing across the scenes: work out every change first
+  local plan = {}
+  for _, page in ipairs(pages) do
+    local src, path = read_scene(root, book, page)
+    if not src then
+      log.failure(3, path, "nothing was deleted")
+    end
+    local entries, reason = scene.parse(src)
+    if not entries then
+      log.failure(3, path .. ": " .. reason, "nothing was deleted")
+    end
+    local entry
+    for _, e in ipairs(entries) do
+      if e.name == name then
+        entry = e
+      end
+    end
+    if not entry then
+      log.failure(3, path .. " has no layer " .. name, "nothing was deleted")
+    end
+
+    -- with --class, only that class leaves the scene; the layer stays
+    local updated
+    if class then
+      local rest = {}
+      for _, c in ipairs(entry.classes) do
+        if c ~= class then
+          rest[#rest + 1] = c
+        end
+      end
+      if #rest == #entry.classes then
+        log.failure(3, path .. ": layer " .. name .. " has no class " .. class, "nothing was deleted")
+      end
+      updated = scene.set_classes(src, name, rest)
+    else
+      updated = scene.remove(src, name)
+    end
+    if not updated then
+      log.failure(3, path .. ": cannot update the scene", "nothing was deleted")
+    end
+    plan[#plan + 1] = { page = page, path = path, src = updated }
+  end
+
+  local report = { book = book, layer = name, class = class, dry_run = dry_run, pages = {} }
+  for _, p in ipairs(plan) do
+    local dir = layers_dir(root, book, p.page)
+    local files = {}
+    if class then
+      files[#files + 1] = dir .. "/" .. name .. "_" .. class .. ".lua"
+    else
+      files[#files + 1] = dir .. "/" .. name .. ".lua"
+      files[#files + 1] = dir .. "/" .. name .. "_properties.lua"
+      local existing = kwik.fs.list(dir) or {}
+      for _, f in ipairs(existing) do
+        if f:match("^" .. name:gsub("%W", "%%%1") .. "_[%w_]+%.lua$") and not f:match("_properties%.lua$") then
+          files[#files + 1] = dir .. "/" .. f
+        end
+      end
+    end
+
+    local images = {}
+    if with_images and not class then
+      local image_dir = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. p.page
+      for _, f in ipairs(kwik.fs.list(image_dir) or {}) do
+        if f:match("^" .. name:gsub("%W", "%%%1") .. "[%w_@]*%.%w+$") then
+          images[#images + 1] = image_dir .. "/" .. f
+        end
+      end
+    end
+
+    if not dry_run then
+      kwik.fs.write(p.path, p.src)
+      for _, f in ipairs(files) do
+        if kwik.fs.exists(f) then
+          kwik.fs.rm_rf(f)
+        end
+      end
+      for _, f in ipairs(images) do
+        kwik.fs.rm_rf(f)
+      end
+    end
+
+    report.pages[#report.pages + 1] = {
+      page = p.page,
+      scene = p.path,
+      files = files,
+      images = images,
+    }
+  end
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+  log.step("%s %s%s", dry_run and "would remove" or "removed", name,
+    class and (" (class " .. class .. ")") or "")
+  for _, p in ipairs(report.pages) do
+    log.note("%s", p.page)
+    for _, f in ipairs(p.files) do
+      log.note("  %s", f)
+    end
+    for _, f in ipairs(p.images) do
+      log.note("  %s", f)
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+
+function M.run(ctx)
+  local root = args.value(ctx, "project", ".")
+  project.require_project(root)
+
+  local sub = ctx.positional[1]
+
+  if sub == nil or sub == "list" then
+    return list_layers(ctx, root)
+  end
+  if sub == "add" or sub == "create" then
+    return add_layers(ctx, root)
+  end
+  if sub == "set" or sub == "update" then
+    return set_layers(ctx, root)
+  end
+  if sub == "remove" or sub == "delete" then
+    return remove_layers(ctx, root)
+  end
+  if sub == "rename" then
+    log.failure(1, "layer rename is not implemented yet", "it is specified in SPEC.md §21")
+  end
+
+  log.failure(1, "unknown layer subcommand " .. tostring(sub), USAGE)
+end
+
+return M

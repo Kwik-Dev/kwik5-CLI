@@ -126,6 +126,26 @@ reports the first differing byte with a short window rather than dumping both
 files. The animation book's class files contain no such reference, so in practice
 the comparison is exact.
 
+## `test/specs/layer/`
+
+Layer CRUD (`kwik layer`), against a small throwaway project:
+
+```
+layer/
+├── layer_support.lua   build the project, run the CLI, read scenes and PNG sizes
+├── add_shape_spec.lua  shape is the default; presets, colours, conflicts, dry-run
+├── add_image_spec.lua  reuse an existing asset, or a generated dummy at 1x/2x/4x
+├── list_spec.lua       the read half, and the refusals
+├── set_spec.lua        _properties.lua / class files, typing, --unset
+├── remove_spec.lua     code + scene entry, --class, --images, all-or-nothing
+└── scene_spec.lua      lib.scene directly: both scene shapes
+```
+
+`layer_support.lua` copies the plugin's `shape/` templates from the reference
+checkout, so `layer add` renders real templates; without the reference the
+suites skip. It also exposes a PNG-header reader so the dummy's size can be
+asserted without a decoder.
+
 | variable | default | meaning |
 |---|---|---|
 | `KWIK_SAMPLE_BOOKS` | `$HOME/GitHub/kwik5-sample-books` | the reference checkout; without it the spec skips |

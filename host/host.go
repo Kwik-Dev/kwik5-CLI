@@ -58,6 +58,10 @@ func Register(L *lua.LState, opts Options) {
 	set(httpTbl, "download", httpDownloadFn)
 	mod.RawSetString("http", httpTbl)
 
+	imageTbl := L.NewTable()
+	set(imageTbl, "write", imageWriteFn)
+	mod.RawSetString("image", imageTbl)
+
 	L.SetGlobal("kwik", mod)
 }
 

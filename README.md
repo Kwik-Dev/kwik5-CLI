@@ -42,6 +42,8 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
+| `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
+| `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
@@ -72,6 +74,15 @@ page    --project <path>
 page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --replace <from>=<to>   --no-replace   --force   --force-index
           --select   --dry-run   --json   --project <path>
+layer     --book <b>   --pages <a,b>   --json   --project <path>
+layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
+           --size <ss|s|m|l|ll|WxH>   --dummy-size <same>   --color <name|#rrggbb>
+           --dummy-color <name|#rrggbb>   --no-dummy   --force
+           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+layer set  <layer> key=value…   --unset <key>…   --class <name>
+           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+layer remove <layer>   --class <name>   --images
+           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 version --json
 ```
 
@@ -230,6 +241,50 @@ book new   <book> [<page>…]     page add   [<book>] [<page>…]
 **Book resolution** when no book is named: `--book` → `env.book` in
 `Solar2D/main.lua` → the only directory under `Solar2D/App/` → exit 3 listing the
 candidates.
+
+## Layer CRUD
+
+`kwik layer` creates, lists, changes and removes layers. A layer draws one of two
+things, and only one of them needs pixels:
+
+| kind | runtime | needs an asset? |
+|---|---|---|
+| **shape** (default) | `components.kwik.layer_shape`, or `display.newText` for text | no — a vector |
+| **image** | `components.kwik.layer_image` | `assets/images/<page>/<layer>.{png,jpg}` |
+
+```bash
+$K layer --book MyBook                                   # list a page's layers, in scene order
+$K layer add star --book MyBook --pages page1 page2       # a rectangle, 960x640, centred
+$K layer add label --shape new_text --book MyBook --pages page1
+$K layer add logo --image --book MyBook --pages page1 \
+        --dummy-size l --dummy-color gray                 # no asset? a placeholder is generated
+$K layer set star --book MyBook --pages page1 width=200 alpha=0.5
+$K layer set hat --class linear --book MyBook --pages page1 duration=900 layerOptions.deltaX=40
+$K layer set star --book MyBook --pages page1 --unset alpha
+$K layer remove star --book MyBook --pages page1
+$K layer remove logo --images --book MyBook --pages page1
+```
+
+- **`layer add` creates a shape by default** — a shape needs no asset, so it can always
+  succeed. `--shape new_rectangle|new_ellipse|new_text` picks it; `--image` makes an image
+  layer instead. `--size ss|s|m|l|ll|<WxH>` sets the geometry (fractions of the canvas, which
+  is 1920×1280 in landscape) and `--color <name|#rrggbb>` the fill.
+- **An image layer reuses what is there**: `assets/images/<page>/<layer>.png`, `.jpg` or
+  `.jpeg` is used as it is. If there is none, a flat dummy is **generated** at 1x/2x/4x —
+  `--dummy-size` (default `m`) and `--dummy-color` (default `magenta`, so an unreplaced dummy
+  is obvious). `--no-dummy` refuses (exit 3) instead of placing a placeholder.
+- **`layer set` writes the durable override**, `<layer>_properties.lua`, creating it when the
+  page only has the generated layer. With `--class <name>` it writes the class file's
+  `M.properties`, and `layerOptions.<key>` addresses `M.layerOptions`. Values are typed —
+  `200` a number, `true` a boolean, `star` a string, `"3"` a forced string — and `--unset`
+  writes `nil`.
+- **`layer remove` deletes the code and the scene entry**; the image is **kept** unless
+  `--images` is given, because an asset may be shared or expensive to regenerate. With
+  `--class` only that class goes, and the layer stays.
+- Every verb takes `--dry-run` and `--json`. `set` and `remove` need `--pages`; `add`
+  defaults to every page in the book.
+- A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than
+  rewritten, and `remove` is all-or-nothing across pages.
 
 ## Run, inspect, update
 

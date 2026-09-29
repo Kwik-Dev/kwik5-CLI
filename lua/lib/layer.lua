@@ -1,0 +1,197 @@
+-- lib.layer — layer kinds, sizes and assets (SPEC.md §19.9).
+--
+-- A layer draws one of two things, and only one of them needs pixels:
+--
+--   shape  components.kwik.layer_shape / display.newText  — vector, no asset
+--   image  components.kwik.layer_image                    — needs a png/jpg
+--
+-- Shape is the default for `kwik layer add` because it can always be created.
+-- An image layer reuses `assets/images/<page>/<layer>.{png,jpg,jpeg}` when it is
+-- already there, and otherwise gets a generated flat dummy (size and colour by
+-- flag) so it still renders.
+
+local mustache = require("lib.mustache")
+
+local M = {}
+
+-- Landscape / portrait canvas, in the design coordinates a layer's x/y/width/
+-- height live in. 4 × Solar2D's config.lua content size (320 × 480), which is
+-- what app.getPosition's `x * 0.25` maps onto and what Scripts/background.lua
+-- hard-codes as 1920/4, 1280/4.
+M.CANVAS = {
+  landscape = { width = 1920, height = 1280 },
+  portrait = { width = 1280, height = 1920 },
+}
+
+-- Preset -> fraction of the canvas (so the aspect ratio is kept).
+M.SIZES = { ss = 1 / 8, s = 1 / 4, m = 1 / 2, l = 3 / 4, ll = 1 }
+
+M.COLORS = {
+  magenta = "#ff00ff",
+  gray = "#808080",
+  grey = "#808080",
+  white = "#ffffff",
+  black = "#000000",
+  red = "#ff0000",
+  green = "#00ff00",
+  blue = "#0000ff",
+  yellow = "#ffff00",
+  cyan = "#00ffff",
+}
+
+M.SHAPES = { new_rectangle = "new_rectangle", new_ellipse = "new_ellipse", new_text = "new_text" }
+
+M.DUMMY_DEFAULT_COLOR = "magenta"
+M.SHAPE_DEFAULT_COLOR = "gray"
+
+-- ---------------------------------------------------------------------------
+-- canvas and size
+-- ---------------------------------------------------------------------------
+
+-- orientation(root) -> "landscape" | "portrait"
+function M.orientation(root)
+  local settings = kwik.fs.read(root .. "/Solar2D/build.settings")
+  if settings then
+    local _, after = settings:find("orientation%s*=%s*{")
+    if after then
+      local value = settings:match('default%s*=%s*"([%w]+)"', after)
+      if value and value:lower():find("portrait") then
+        return "portrait"
+      end
+    end
+  end
+  return "landscape"
+end
+
+function M.canvas(root)
+  return M.CANVAS[M.orientation(root)]
+end
+
+-- parse_size(text, canvas) -> width, height | nil, reason
+--
+-- `ss|s|m|l|ll` are fractions of the canvas; `<W>x<H>` is explicit.
+function M.parse_size(text, canvas)
+  if text == nil or text == "" then
+    text = "m"
+  end
+
+  local frac = M.SIZES[text]
+  if frac then
+    return math.floor(canvas.width * frac + 0.5), math.floor(canvas.height * frac + 0.5)
+  end
+
+  local w, h = text:match("^(%d+)[xX](%d+)$")
+  if w then
+    return tonumber(w), tonumber(h)
+  end
+
+  return nil, "invalid size " .. tostring(text) .. ": use ss, s, m, l, ll or <WxH>"
+end
+
+-- parse_color(value) -> { r, g, b, a } (0..1) | nil, reason
+function M.parse_color(value)
+  if value == nil or value == "" then
+    return nil, "no colour"
+  end
+  local hex = M.COLORS[value:lower()] or (value:match("^#?%x%x%x%x%x%x$") and value) or nil
+  if not hex then
+    return nil, "invalid colour " .. tostring(value) .. ": use a name or #rrggbb"
+  end
+  hex = hex:gsub("^#", "")
+  local r, g, b = hex:sub(1, 2), hex:sub(3, 4), hex:sub(5, 6)
+  local function part(p)
+    return tonumber(p, 16) / 255
+  end
+  return { r = part(r), g = part(g), b = part(b), a = 1 }
+end
+
+function M.rgba_table(color)
+  return { r = color.r or 0, g = color.g or 0, b = color.b or 0, a = color.a or 1 }
+end
+
+-- ---------------------------------------------------------------------------
+-- template rendering
+-- ---------------------------------------------------------------------------
+
+function M.shape_dir(root)
+  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/shape"
+end
+
+-- render(root, template_name, context) -> source | nil, reason
+function M.render(root, template_name, context)
+  local path = M.shape_dir(root) .. "/" .. template_name .. ".lua"
+  local template = kwik.fs.read(path)
+  if not template then
+    return nil, "template missing: " .. path
+  end
+  local ok, rendered = pcall(mustache.render, template, context)
+  if not ok then
+    return nil, "cannot render " .. template_name .. ": " .. tostring(rendered)
+  end
+  return rendered
+end
+
+-- ---------------------------------------------------------------------------
+-- image assets
+-- ---------------------------------------------------------------------------
+
+-- find_image(root, book, page, name) -> path | nil
+--
+-- The 1x file is preferred; a project that only ships `@2x`/`@4x` still counts
+-- (Solar2D's suffix rules), and none of them is touched.
+function M.find_image(root, book, page, name)
+  local dir = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. page
+  local candidates = {}
+  for _, ext in ipairs({ "png", "jpg", "jpeg" }) do
+    candidates[#candidates + 1] = dir .. "/" .. name .. "." .. ext
+    candidates[#candidates + 1] = dir .. "/" .. name .. "@2x." .. ext
+    candidates[#candidates + 1] = dir .. "/" .. name .. "@4x." .. ext
+  end
+  for _, c in ipairs(candidates) do
+    if kwik.fs.is_file(c) then
+      return c
+    end
+  end
+  return nil
+end
+
+local function capped(w, h, cap)
+  local long = math.max(w, h)
+  if long <= cap then
+    return w, h
+  end
+  local k = cap / long
+  return math.max(1, math.floor(w * k + 0.5)), math.max(1, math.floor(h * k + 0.5))
+end
+
+-- write_dummy(root, book, page, name, opts) -> { paths }, | nil, reason
+--
+-- A flat placeholder at 1x, @2x and @4x, matching the imageSuffix the project's
+-- config.lua declares. Past a 4096 px long edge the @4x file is written at the
+-- cap — for a flat colour that is visually identical (SPEC.md §19.9).
+function M.write_dummy(root, book, page, name, opts)
+  local dir = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. page
+  local ext = opts.type or "png"
+  local color = opts.color or M.rgba_table({ r = 1, g = 0, b = 1, a = 1 })
+
+  local paths = {}
+  for _, scale in ipairs({ 1, 2, 4 }) do
+    local suffix = scale == 1 and "" or ("@" .. scale .. "x")
+    local w, h = capped(opts.width * scale, opts.height * scale, 4096)
+    local path = dir .. "/" .. name .. suffix .. "." .. ext
+    local format = (ext == "jpg" or ext == "jpeg") and "jpg" or "png"
+    local ok, err = kwik.image.write(path, {
+      width = w,
+      height = h,
+      color = color,
+      format = format,
+    })
+    if not ok then
+      return nil, string.format("cannot write %s: %s", path, tostring(err))
+    end
+    paths[#paths + 1] = path
+  end
+  return paths
+end
+
+return M

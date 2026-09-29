@@ -60,7 +60,12 @@ end
 local function spec_files(positional, dir)
   local files = {}
   for _, p in ipairs(positional) do
-    files[#files + 1] = p
+    if kwik.fs.is_dir(p) then
+      collect_specs(p, files)
+      table.sort(files)
+    else
+      files[#files + 1] = p
+    end
   end
   if #files > 0 then
     return files
@@ -215,10 +220,13 @@ function M.run(ctx)
     loaded[#loaded + 1] = spec
   end
 
+  -- the hook result is copied into `outcome` field by field: reassigning a
+  -- captured local from inside the callback does not stick under gopher-lua
   local outcome = {}
   lunatest.run({
     done = function(r)
-      outcome = r
+      outcome.pass, outcome.fail, outcome.err, outcome.skip =
+        r.pass, r.fail, r.err, r.skip
       -- lunatest's own totals and per-failure detail (default_hooks.done).
       if lunatest.default_hooks and lunatest.default_hooks.done then
         lunatest.default_hooks.done(r)

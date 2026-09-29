@@ -23,7 +23,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `6952605` = `origin/main`, working tree clean, 1 branch, 36 tracked files |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, **95 cases**, `go vet` clean; `kwik test` → **90 lunatest cases** (real CLI dispatch) |
+| Tests | `go test ./...` → 2 packages ok, **102 cases**, `go vet` clean; `kwik test` → **136 lunatest cases** (real CLI dispatch) |
 | History | 15 commits on `main`: initial CLI, tests, README, ISSUES, `run` logging, `--editor`, spec §19/§20/§21; the §19 implementation is on a branch |
 
 ## 3. What works today (implemented and verified)
@@ -32,6 +32,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 |---|---|
 | `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules via the template's own `update_kwik.sh` → fetch the `.ccx` into `UXP/` → write `.kwik/project.json` → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
+| `kwik layer` (§19.9, §20) | done — `list`, `add` (shape default; `--image` with a reused asset or a generated dummy: `--dummy-size ss|s|m|l|ll`, `--dummy-color`, `--no-dummy`), `set` (`_properties.lua` / class file, typed values, `--unset`), `remove` (`--class`, `--images`). Scenes are edited textually in both shapes and refused when unreadable |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua` and `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (one page, all layers, `@class` per layer) and `--command` fills the scene's commands |
 | `kwik test` / `test/specs/animation/` | done — lunatest specs (the library the Solar2D projects bundle) run headlessly inside the binary; one spec per animation page plus book/flags, sharing one build; reproduces `kwik5-sample-books/App/animation` end to end |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow` tees to the terminal, `--console` uses the GUI console. `--editor` ports `startSolar2D.command` (scale → skin, `Solar2D/main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
@@ -59,8 +60,7 @@ So the scene shape `lib/scaffold.render_scene` emits is the one the current plug
 
 | Spec | Scope | Questions |
 |---|---|---|
-| §19.9 | `kwik layer` / `kwik layer add` — layer kinds (image vs shape), asset resolution, generated dummy (`--dummy-size ss\|s\|m\|l\|ll`, `--dummy-color`); **shape is the default** | — |
-| §20 | `kwik layer set`, `page`/`layer`/`book remove` — modify and delete | Q19–Q24 |
+| §20 | `page remove`, `book remove`, the `.bak` policy (`layer set`/`remove` are done) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 
 **Blocking before implementation:**
@@ -159,11 +159,9 @@ parked as a future consideration. The ones most worth doing:
 1. **Answer Q19 and Q26** — they gate §20 and §21 respectively. §19 now provides the concrete
    scene shape (`lib/scaffold.render_scene`) and the index merge, so the §20/§21 work has a
    reference implementation to follow.
-2. **Answer the §19.9 open point** — `layer add`'s shape default and the placeholder image are
-   specced; the scene-insert mechanism for `layer add` is the same Q19 question as §20.
-3. **Implement `kwik layer set`** (§20, the durable half — it writes only `_properties.lua`),
-   then `kwik layer add` (§19.9) on top of the §19 scaffold.
-4. **`kwik remove` / `rename`** (§20/§21) once the scene question (Q19) is settled.
+2. **`kwik page remove` / `book remove`** (§20) and **`kwik layer rename`** (§21) — the
+   scene-insert mechanism `layer add` needed is now in `lua/lib/scene.lua`, and Q19 is
+   narrower: `layer remove` already edits scenes textually and refuses what it cannot read.
 5. Small: **#3**, and the `--json`/`--yes` gaps in the README's "not implemented yet" list.
 6. **Optional §19 follow-up**: decide whether generated `<page>.lua` should move to the editor's
    `local model = {...}` shape (SPEC.md §19.8 notes the trade-off).
@@ -173,8 +171,8 @@ parked as a future consideration. The ones most worth doing:
 ```bash
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik          # binary: ./kwik
-go test ./...                        # 95 cases
-./kwik test                          # 90 lunatest cases against the real CLI
+go test ./...                        # 102 cases
+./kwik test                          # 136 lunatest cases against the real CLI
 ./kwik version
 ./kwik --lua-dir lua version         # run Lua from disk, no rebuild (dev loop)
 ./kwik doctor <project> --offline     # fast, no network
@@ -192,6 +190,6 @@ go test ./...                        # 95 cases
 | `SPEC.md` | §19 scaffolding, §20 modify/remove, §21 rename, plus §2 decisions and §13 exit codes |
 | `ISSUES.md` | 19 open issues, 3 fixed, 1 deferred, and an "investigated and closed" section |
 | `README.md` | usage, flags, the manual walkthrough, the `--lua-dir` dev loop |
-| `lua/lib/` | `args log shell project sim release editor template scaffold` |
-| `lua/commands/` | `new update run doctor book page version help` |
+| `lua/lib/` | `args log shell project sim release editor template scaffold layer scene mustache` |
+| `lua/commands/` | `new update run doctor book page layer test version help` |
 | `host/` | the `kwik.*` syscall surface exposed to Lua (SPEC.md §4.1) |

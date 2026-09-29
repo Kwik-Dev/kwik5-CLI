@@ -16,6 +16,7 @@ local COMMANDS = {
   doctor = "commands.doctor",
   book = "commands.book",
   page = "commands.page",
+  layer = "commands.layer",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
