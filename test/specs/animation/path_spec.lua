@@ -1,21 +1,19 @@
 --- path_spec.lua
--- One page of the reproduced animation book: `path`.
+-- One page of the animation book, built **from scratch** by the CLI.
 --
--- Reproduced with (test_reproducing_command prints these commands and checks
--- their parameters against the reference scene):
+-- test_reproducing_command prints these commands and checks their parameters
+-- against the reference scene:
 --
 -- kwik page add animation path --force --no-layer --project <project>
--- kwik layer add SnowFlake \
---   --book animation --pages path --project <project> --layer $KWIK_SAMPLE_BOOKS/Solar2D/App/animation/components/path/layers/SnowFlake.lua
--- kwik layer add star \
---   --book animation --pages path --project <project> --layer $KWIK_SAMPLE_BOOKS/Solar2D/App/animation/components/path/layers/star.lua@path
+-- kwik layer add SnowFlake --book animation --pages path --project <project> --shape new_rectangle
+-- kwik layer add star --book animation --pages path --project <project> --shape new_rectangle --class path
 --
--- The page is created first — empty, with its commands — and each layer is then
--- added by copying the reference's own exported layer file and its class
--- siblings (`kwik layer add --layer …@class`, SPEC.md §19.6).
+-- The page skeleton comes first (with its commands), then each layer is
+-- generated from the plugin's own template for its kind, and each class from
+-- the plugin's `defaults/<class>.lua` (SPEC.md §19.8.1: from scratch is the
+-- default; importing an exported layer file is opt-in, see import_spec.lua).
 --
--- The shared machinery — reading the reference, building the book once, and the
--- assertions — is in animation_support.lua.
+-- The shared machinery is in animation_support.lua.
 
 local S = require("animation_support")
 local M = {}

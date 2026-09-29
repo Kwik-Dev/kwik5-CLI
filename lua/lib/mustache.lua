@@ -57,6 +57,13 @@ local function is_empty_list(v)
   return type(v) == "table" and #v == 0 and next(v) == nil
 end
 
+-- A section iterates only a list of *tables* (that is what `{{#layers}}` needs).
+-- A list of scalars is a single context instead: these templates read named keys
+-- (`{{#color}}` with `color = {1, 0, 0, 0.2}`), and this subset has no `{{.}}`.
+local function is_list_of_tables(v)
+  return type(v) == "table" and #v > 0 and type(v[1]) == "table"
+end
+
 -- render(template, context) -> string
 function M.render(template, context)
   local out = {}
@@ -90,7 +97,7 @@ function M.render(template, context)
       local value = context[name]
       if sigil == "#" then
         if type(value) == "table" then
-          if #value > 0 then
+          if is_list_of_tables(value) then
             for _, item in ipairs(value) do
               out[#out + 1] = M.render(body, item)
             end

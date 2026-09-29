@@ -98,16 +98,20 @@ eleven suites cost one build. It is built with the CLI, one layer at a time:
 1. `kwik book new animation <pages> --no-layer --select`
 2. `kwik page add animation <page> --force --no-layer [--command …]` — the page
    skeleton, carrying `linear`'s `eventPlay`
-3. `kwik layer add <layer> --book animation --pages <page> --layer <file>@<class>`
-   per layer — copying the reference's own exported layer file and its class
-   siblings (`SPEC.md` §19.6), which is the incremental path a real project takes
+3. `kwik layer add <layer> --book animation --pages <page> --shape <kind> --class <class>`
+   per layer — generated from the plugin's templates, nothing read from the
+   exporter, which is the incremental path a real project takes
 4. the reference's assets and command modules are copied in — exporter and asset
    outputs, not something the CLI synthesises
 
-This suite is therefore the **exporter-import** path by construction (SPEC.md
-§19.8.1): every layer it adds arrives through `--layer <reference file>`. The
-default, **from-scratch** path — `layer add` with no `--layer`, generating from a
-template and a dummy image — is covered by `test/specs/layer/`.
+Every layer here is therefore created **from scratch** (SPEC.md §19.8.1): the
+layer body is rendered from the plugin's `shape/<kind>.lua` template, and each
+class from `<group>/defaults/<class>.lua`. The reference is used only for the
+target — the layer names, their classes and their kinds — never its files.
+
+`import_spec.lua` is the one **opt-in import** case: it adds a layer with
+`--layer <reference file>` and checks the copy is byte-identical and reported as
+`source = "exporter"`.
 
 The **target is read from the reference itself** (`index.lua` and each
 `<page>.lua`), not hardcoded.

@@ -855,8 +855,9 @@ The generated `<page>.lua` keeps the scripts' inline shape from §19.5, so a CLI
 is byte-comparable with one the shell scripts make. The editor's newer
 `resources/template/pageX.lua` renders a `local model = {...}` shape instead; adopting it
 would change every generated scene and is a separate decision. `test/specs/animation/`
-(lunatest suites, run by `kwik test`) compares the two shapes **semantically**: it parses the
-reference's editor shape and the scene the CLI generates.
+(lunatest suites, run by `kwik test`) builds the same layer/class structure from scratch and
+compares the two shapes **semantically**: it parses the reference's editor shape and the scene
+the CLI generates.
 
 #### 19.8.1 Two paths: from scratch (default), exporter import (opt-in)
 
@@ -877,10 +878,13 @@ adopt, and it never opens the exporter's output unless a `--layer` argument poin
 `layer add` says which path it took: `"source": "generated" | "exporter" | "file"` in `--json`,
 and a `warn` line naming the layer when the imported file is exporter-owned.
 
-That is why the two suites are split: `test/specs/layer/` exercises the **default,
-from-scratch** path (shape kinds, size presets, generated dummies, conflicts), while
-`test/specs/animation/` is the **exporter-import** case by construction — it reproduces a book
-the exporter built, so every layer it adds arrives through `--layer <reference file>`.
+Both paths are tested. `test/specs/layer/` covers from scratch (shape kinds, size presets,
+generated dummies, conflicts) and the import; `test/specs/animation/` rebuilds a real book
+**from scratch** — `page add --no-layer`, then one `kwik layer add --shape … --class …` per
+layer, with each class rendered from the plugin's `defaults/<class>.lua` — and
+`test/specs/animation/import_spec.lua` is the single opt-in case that pulls an exporter file in
+with `--layer` and checks it is byte-identical to the source. Nothing else in the animation
+suite reads exporter output.
 
 ### 19.9 Layer kinds and assets
 

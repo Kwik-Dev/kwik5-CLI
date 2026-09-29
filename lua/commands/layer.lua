@@ -10,6 +10,7 @@
 -- a generated dummy.
 
 local args = require("lib.args")
+local classes = require("lib.classes")
 local layer = require("lib.layer")
 local log = require("lib.log")
 local project = require("lib.project")
@@ -254,6 +255,15 @@ local function add_page(root, book, page, name, opts)
       kind = "shape"
       shape = opts.shape
     end
+
+    -- one file per class, rendered from the plugin's defaults
+    for _, c in ipairs(opts.classes or {}) do
+      local rendered, err = classes.render(root, c, name)
+      if not rendered then
+        log.failure(3, err, "is the plugin installed? run: kwik update")
+      end
+      files[#files + 1] = { path = layers .. "/" .. name .. "_" .. c .. ".lua", content = rendered }
+    end
   end
 
   if not opts.dry_run then
@@ -359,9 +369,14 @@ local function add_layers(ctx, root)
       opts.replacements = scaffold.DEFAULT_REPLACEMENTS
     end
   else
+    -- classes are generated from the plugin's defaults (lib/classes.lua)
     if #opts.classes > 0 then
-      log.failure(1, "--class needs a layer to copy",
-        "attach classes with page add or the editor, or pass --layer <file.lua>")
+      for _, c in ipairs(opts.classes) do
+        if not classes.exists(root, c) then
+          log.failure(3, "unknown class " .. c,
+            "the installed plugin provides: " .. table.concat(classes.known(root), ", "))
+        end
+      end
     end
     if opts.image and args.value(ctx, "shape") then
       log.failure(1, "--image and --shape are mutually exclusive", USAGE)
