@@ -104,6 +104,11 @@ eleven suites cost one build. It is built with the CLI, one layer at a time:
 4. the reference's assets and command modules are copied in — exporter and asset
    outputs, not something the CLI synthesises
 
+This suite is therefore the **exporter-import** path by construction (SPEC.md
+§19.8.1): every layer it adds arrives through `--layer <reference file>`. The
+default, **from-scratch** path — `layer add` with no `--layer`, generating from a
+template and a dummy image — is covered by `test/specs/layer/`.
+
 The **target is read from the reference itself** (`index.lua` and each
 `<page>.lua`), not hardcoded.
 
@@ -147,6 +152,10 @@ layer/
 checkout, so `layer add` renders real templates; without the reference the
 suites skip. It also exposes a PNG-header reader so the dummy's size can be
 asserted without a decoder.
+
+These specs cover the **from-scratch** path — the default — and the opt-in
+**import** path (`--layer <file>`), including that the report distinguishes them
+(`"source": "generated" | "exporter" | "file"`).
 
 | variable | default | meaning |
 |---|---|---|

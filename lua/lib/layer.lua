@@ -41,6 +41,15 @@ M.COLORS = {
 
 M.SHAPES = { new_rectangle = "new_rectangle", new_ellipse = "new_ellipse", new_text = "new_text" }
 
+-- Exporter-generated layer files are marked with `-- $weight=…` as their first
+-- line (§20.1). The CLI only ever *imports* one of those because the caller
+-- asked for it with `--layer <file>`; it never reads them by itself.
+M.EXPORTER_MARKER = "-- $weight"
+
+function M.is_exporter_file(content)
+  return type(content) == "string" and content:sub(1, #M.EXPORTER_MARKER) == M.EXPORTER_MARKER
+end
+
 M.DUMMY_DEFAULT_COLOR = "magenta"
 M.SHAPE_DEFAULT_COLOR = "gray"
 

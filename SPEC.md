@@ -854,9 +854,33 @@ point the Simulator at a page in another book.
 The generated `<page>.lua` keeps the scripts' inline shape from §19.5, so a CLI-made page
 is byte-comparable with one the shell scripts make. The editor's newer
 `resources/template/pageX.lua` renders a `local model = {...}` shape instead; adopting it
-would change every generated scene and is a separate decision. `test/specs/animation_spec.lua`
-(a lunatest suite, run by `kwik test`) compares the two shapes **semantically**: it parses the
+would change every generated scene and is a separate decision. `test/specs/animation/`
+(lunatest suites, run by `kwik test`) compares the two shapes **semantically**: it parses the
 reference's editor shape and the scene the CLI generates.
+
+#### 19.8.1 Two paths: from scratch (default), exporter import (opt-in)
+
+A layer can come into being in two ways, and they must not be confused. The CLI never reads
+the exporter's output on its own initiative.
+
+| | **from scratch** — the default | **exporter import** — opt-in |
+|---|---|---|
+| how | `kwik layer add <layer>`; `page add` without `--layer` uses the plugin's `bg.lua` | `kwik layer add <layer> --layer <file>[@<class>]`, or `page add --layer <file>` |
+| what the CLI does | renders the plugin's own template (`shape/new_rectangle.lua`, `new_ellipse.lua`, `new_text.lua`, `new_image.lua`) with defaults, and generates the dummy image when the layer is an image | copies the file — and its `--class` siblings — verbatim, applying only the `emitter_gemini.lua → <page>.json` substitution |
+| whose file is it afterwards | the CLI's: `layer set` owns its `_properties.lua`, `add --force` replaces it | the exporter's: the first line is `-- $weight=…`, §20.1 marks it unsafe to edit, and **the next export rewrites it** |
+
+The import path exists because an exporter-generated layer carries geometry — the PSD's
+bounds, x/y, colour, sprite type — that the CLI has no way to invent. It is **always an
+explicit request**: the CLI does not scan `components/<page>/layers/` looking for files to
+adopt, and it never opens the exporter's output unless a `--layer` argument points at it.
+
+`layer add` says which path it took: `"source": "generated" | "exporter" | "file"` in `--json`,
+and a `warn` line naming the layer when the imported file is exporter-owned.
+
+That is why the two suites are split: `test/specs/layer/` exercises the **default,
+from-scratch** path (shape kinds, size presets, generated dummies, conflicts), while
+`test/specs/animation/` is the **exporter-import** case by construction — it reproduces a book
+the exporter built, so every layer it adds arrives through `--layer <reference file>`.
 
 ### 19.9 Layer kinds and assets
 
@@ -897,8 +921,14 @@ kwik layer add <layer> --book <book> --pages <pages>…
         [--shape new_rectangle|new_ellipse|new_text]     # default: new_rectangle
         [--image] [--type png|jpg]                       # image layer instead of a shape
         [--dummy-size ss|s|m|l|ll|<WxH>] [--dummy-color <name|#rrggbb>] [--no-dummy]
+        [--layer <file>[@<class>,…]]                     # opt-in: import instead of generate
+        [--replace <from>=<to>] [--no-replace]           # class-file substitution
         [--force] [--dry-run] [--json] [--project <path>]
 ```
+
+**`--layer` switches to the import path** (§19.8.1): the file is copied, with its class
+siblings, instead of rendering a template. It is mutually exclusive with `--image`/`--shape`,
+and the report says `source = "exporter"` when the file starts with `-- $weight=`.
 
 **Asset resolution for an image layer**, in order:
 
@@ -967,6 +997,7 @@ the CLI creates itself with `layer add`.
 | verb | code | asset |
 |---|---|---|
 | `layer add` (shape, **default**) | write `layers/<layer>.lua` from `new_rectangle.lua`, add the scene entry | none |
+| `layer add --layer <file>` (opt-in, §19.8.1) | copy an existing layer file and its class siblings, add the scene entry with those classes | none |
 | `layer add --image` | write `layers/<layer>.lua` from `new_image.lua`, add the scene entry | resolve from `assets/images/`, else generate a dummy (`--dummy-size`, `--dummy-color`, `--type`) |
 | `layer set` (§20) | properties only — `<layer>_properties.lua`, or the class file | never touched |
 | `layer rename` (§21) | rename the layer file(s), the `_properties`/class siblings and the scene key | rename `<old>.png|jpg` and its `@2x`/`@4x` to `<new>…`, and rewrite `imagePath` |
