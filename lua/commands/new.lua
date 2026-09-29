@@ -1,9 +1,19 @@
 -- commands/new — create a project from the template.
 --
 -- Pipeline (SPEC.md §6):
---   clone --depth 1  ->  strip  ->  git reinit  ->  install modules via the
---   template's update_kwik script  ->  fetch the Photoshop exporter  ->  write
---   the manifest.
+--   clone --depth 1  ->  strip  ->  install modules via the template's
+--   update_kwik script  ->  fetch the Photoshop exporter  ->  write the manifest
+--   ->  one initial commit.
+--
+-- Two shapes, depending on the target:
+--
+--   empty / missing target   clone straight into it (the normal path)
+--   non-empty target         only with --force: clone into a temporary sibling
+--                            and merge in the top-level entries that are missing.
+--                            Nothing that already exists is overwritten or
+--                            deleted, which is what makes --force safe to use on
+--                            a directory you already have work in — and on a
+--                            project whose earlier `kwik new` failed partway.
 
 local args = require("lib.args")
 local log = require("lib.log")
@@ -11,6 +21,7 @@ local project = require("lib.project")
 local release = require("lib.release")
 local shell = require("lib.shell")
 local sim = require("lib.sim")
+local template_lib = require("lib.template")
 
 local M = {}
 
@@ -30,6 +41,40 @@ local function dir_is_empty(path)
   return entries ~= nil and #entries == 0
 end
 
+local function contains(list, value)
+  for _, v in ipairs(list) do
+    if v == value then
+      return true
+    end
+  end
+  return false
+end
+
+-- clone(dest, ref, template) -> commit | nil  (raises on failure)
+local function clone(dest, ref, template)
+  log.step("cloning %s@%s", template, ref)
+
+  local code = shell.stream(string.format(
+    "git clone --depth 1 --branch %s %s %s",
+    shell.quote(ref), shell.quote(template), shell.quote(dest)
+  ))
+  if code ~= 0 then
+    log.failure(
+      6,
+      "git clone failed (exit code " .. code .. ")",
+      "check your network access and that the branch " .. ref .. " exists"
+    )
+  end
+
+  local _, rev = shell.run("git rev-parse HEAD", opts(dest))
+  return rev:match("^(%x+)") or ""
+end
+
+-- merge_template(tmp, dir) -> added (names), kept (names). See lib.template.
+local function merge_template(tmp, dir)
+  return template_lib.merge_missing(tmp, dir)
+end
+
 function M.run(ctx)
   local name = ctx.positional[1]
   if name == nil or name == "" then
@@ -45,19 +90,39 @@ function M.run(ctx)
   local with_modules = not args.bool(ctx, "no-modules")
   local with_exporter = not args.bool(ctx, "no-exporter")
 
-  if not dir_is_empty(dir) and not force then
+  local target_is_empty = dir_is_empty(dir)
+  if not target_is_empty and not force then
     log.failure(
       3,
       dir .. " already exists and is not empty",
-      "choose another name, or pass --force to install into it"
+      "choose another name, or pass --force to merge the template into it "
+        .. "(nothing already there is overwritten or deleted)"
     )
   end
 
-  log.step("creating %s from %s@%s", dir, template, ref)
+  -- A non-empty target means merge mode. `--git keep` never removes .git, but a
+  -- merge must never remove the user's .git either, whatever the mode.
+  local merge_mode = not target_is_empty
+  local had_git = kwik.fs.exists(dir .. "/.git")
+
+  if merge_mode then
+    log.step("merging the template into %s (existing files are kept)", dir)
+  else
+    log.step("creating %s from %s@%s", dir, template, ref)
+  end
 
   if dry_run then
+    if merge_mode then
+      log.note("would clone to a temporary directory and copy in the missing top-level entries")
+      log.note("would keep everything already in %s untouched", dir)
+      if had_git then
+        log.note("would leave the existing git repository alone")
+      end
+    else
+      log.note("would clone directly into %s", dir)
+    end
     log.note(
-      "would clone, strip %s, git %s, install modules: %s, exporter: %s",
+      "then strip %s, git %s, install modules: %s, exporter: %s",
       table.concat(ALWAYS_STRIP, " "),
       gitmode,
       tostring(with_modules),
@@ -67,42 +132,63 @@ function M.run(ctx)
   end
 
   -- 1. clone -----------------------------------------------------------------
-  local code = shell.stream(string.format(
-    "git clone --depth 1 --branch %s %s %s",
-    shell.quote(ref), shell.quote(template), shell.quote(dir)
-  ))
-  if code ~= 0 then
-    log.failure(
-      6,
-      "git clone failed (exit code " .. code .. ")",
-      "check your network access and that the branch " .. ref .. " exists"
-    )
+  local staging = dir
+  if merge_mode then
+    staging = dir .. ".kwik-template-tmp"
+    -- A leftover from an interrupted run would make git clone refuse; it is
+    -- ours by construction, so remove it rather than fail.
+    if kwik.fs.exists(staging) then
+      kwik.fs.rm_rf(staging)
+    end
   end
 
-  local commit = ""
-  local _, rev = shell.run("git rev-parse HEAD", opts(dir))
-  commit = rev:match("^(%x+)") or ""
-  log.ok("cloned %s (%s)", dir, commit:sub(1, 8))
+  local commit = clone(staging, ref, template)
 
-  -- 2. strip ----------------------------------------------------------------
+  -- 2. merge or move into place ---------------------------------------------
+  local added, kept = nil, {}
+  if merge_mode then
+    added, kept = merge_template(staging, dir)
+    kwik.fs.rm_rf(staging)
+
+    log.ok("added %d missing top-level entries from %s", #added, commit:sub(1, 8))
+    if #kept > 0 then
+      log.note("kept existing: %s", table.concat(kept, ", "))
+    end
+    if had_git then
+      log.note("left the existing git repository untouched")
+    end
+  else
+    log.ok("cloned %s (%s)", dir, commit:sub(1, 8))
+  end
+
+  -- 3. strip ----------------------------------------------------------------
+  -- In merge mode only entries this run actually added are elidable: an existing
+  -- `img/` may be the user's own.
   local strip = {}
   for _, p in ipairs(ALWAYS_STRIP) do
-    strip[#strip + 1] = p
+    if not merge_mode or (added and contains(added, p)) then
+      strip[#strip + 1] = p
+    end
   end
-  if gitmode ~= "keep" then
+  if not merge_mode and gitmode ~= "keep" and not had_git then
     strip[#strip + 1] = ".git"
   end
+
+  local removed = {}
   for _, p in ipairs(strip) do
     if kwik.fs.exists(dir .. "/" .. p) then
       kwik.fs.rm_rf(dir .. "/" .. p)
+      removed[#removed + 1] = p
     end
   end
-  log.ok("removed %s", table.concat(strip, ", "))
+  if #removed > 0 then
+    log.ok("removed %s", table.concat(removed, ", "))
+  end
 
-  -- 3. modules --------------------------------------------------------------
+  -- 4. modules --------------------------------------------------------------
   if with_modules then
     log.step("installing modules (downloads the latest plugin release)")
-    code = shell.stream(release.installer_command(), opts(dir))
+    local code = shell.stream(release.installer_command(), opts(dir))
     if code ~= 0 then
       local reason, advice = release.diagnose_install_failure(dir)
       log.failure(
@@ -121,7 +207,7 @@ function M.run(ctx)
     log.ok("modules installed")
   end
 
-  -- 4. exporter -------------------------------------------------------------
+  -- 5. exporter -------------------------------------------------------------
   local exporter_file = nil
   if with_exporter then
     log.step("downloading the Photoshop exporter")
@@ -134,7 +220,7 @@ function M.run(ctx)
     end
   end
 
-  -- 5. manifest -------------------------------------------------------------
+  -- 6. manifest -------------------------------------------------------------
   local latest = release.latest()
   local simpath = sim.resolve({})
 
@@ -157,10 +243,13 @@ function M.run(ctx)
   project.save(dir, manifest)
   log.ok("wrote %s", project.FILE)
 
-  -- 6. git history -----------------------------------------------------------
+  -- 7. git history ----------------------------------------------------------
   -- Done last, so the single initial commit covers everything the CLI created
-  -- and `git status` is clean immediately after `kwik new`.
-  if gitmode == "reinit" then
+  -- and `git status` is clean immediately after `kwik new`. A repository that
+  -- was already there belongs to the user and is left alone.
+  if had_git then
+    log.note("existing repository left for you to commit into")
+  elseif gitmode == "reinit" then
     shell.run("git init -q", opts(dir))
     shell.run("git add -A", opts(dir))
     local ccode = shell.run(string.format(

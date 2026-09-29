@@ -158,6 +158,7 @@ must be a `kwik` project (D-I).
 
 ```
 1. Resolve target  ./<name>  (or --dir).  Refuse if it exists and is non-empty  → exit 3
+   With --force, merge into it instead: see §6.1.
 2. git clone --depth 1 --branch <ref> <template-url> <dir>        (default ref: develop)
 3. Strip: .git  .github/  img/  UXP/kwik-exporter/                    (D-D)
 4. git init && git add -A && git commit -m "kwik: new project <name>"
@@ -178,12 +179,38 @@ Flags:
 | `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
 | `--no-modules` | off | Skip step 5 |
 | `--no-exporter` | off | Skip step 6 |
-| `--force` | off | Allow a non-empty target |
+| `--force` | off | Allow a non-empty target; merges without overwriting (§6.1) |
 | `--yes` | off | Non-interactive; assume yes |
 | `--json` | off | Machine-readable result on stdout |
 | `--dry-run` | off | Print the plan, change nothing |
 
 Idempotency: `new` twice into the same path is refused (exit 3) unless `--force`.
+
+### 6.1 `--force`: merging into an existing directory
+
+`git clone` refuses a non-empty destination, so `--force` does not clone into the target. It
+clones into a temporary sibling directory (`<dir>.kwik-template-tmp`, removed afterwards) and
+merges in only the top-level entries the target does not already have.
+
+Guarantees — a merge can never destroy the user's work:
+
+- An existing top-level entry is left **completely alone**: not merged into, not overwritten,
+  not deleted. A user's own `img/` or `README.md` keeps its contents — and that `img/` is then
+  not stripped, because it is not the template's.
+- `.git` is never copied from the template, and an existing `.git` is never removed, and never
+  committed into: `--force` into a repository leaves its history alone and says so.
+- Stripping applies only to entries this run actually **added**, so `.github/`, `img/` and
+  `UXP/kwik-exporter/` are removed only when they just came from the template.
+- If the target has no repository, one is still created (gitmode `reinit`), and the initial
+  commit covers everything the run produced.
+
+Consequences worth knowing:
+
+- `--force` cannot replace an existing file — including a stale template script. Repairing a
+  project whose `update_kwik.sh` predates a template fix therefore needs the file removed by
+  hand (ISSUES.md #22).
+- The manifest records the freshly cloned template commit even when older template files were
+  kept, so it can overstate what is on disk after a merge.
 
 ## 7. `kwik update [path]`
 
@@ -346,7 +373,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 0 | success |
 | 1 | usage error |
 | 2 | `doctor` found a failure |
-| 3 | target exists / conflict (`--force` overrides), or the project is not in the state a flag requires (e.g. `--scale` with no `scale = N` in `main.lua`) |
+| 3 | target exists / conflict (`--force` merges into it without overwriting, §6.1), or the project is not in the state a flag requires (e.g. `--scale` with no `scale = N` in `main.lua`) |
 | 4 | network / GitHub API failure |
 | 5 | upstream release has no usable plugin asset (B1/B2) |
 | 6 | `git` missing or clone failed |

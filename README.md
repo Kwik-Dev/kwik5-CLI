@@ -38,7 +38,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 
 | Command | What it does |
 |---|---|
-| `kwik new <name>` | create a project from the template |
+| `kwik new <name>` | create a project from the template; `--force` merges into an existing directory without overwriting |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
@@ -115,6 +115,33 @@ git -C MyBook log --oneline                      # exactly one commit
 ls MyBook/Solar2D/lua_modules/ | wc -l           # 40
 ls -l MyBook/Solar2D/lua_modules/kwiksher/kwik.lua
 ```
+
+### Creating into a directory that already has files (`--force`)
+
+Without `--force` a non-empty target is refused (exit 3). With it, the template is **merged**
+in instead of cloned over, so nothing already there is touched:
+
+```bash
+mkdir -p ~/kwik-test/existing/img && echo mine > ~/kwik-test/existing/README.md
+$K new Proj --dir ~/kwik-test/existing --force --no-exporter
+
+# ==> merging the template into ... (existing files are kept)
+#  ok added 11 missing top-level entries from 49c3676e
+#     kept existing: README.md, img
+#  ok removed .github
+```
+
+What is guaranteed:
+
+- an existing top-level entry is **never overwritten, merged into or deleted** — your
+  `README.md` and your `img/mine.png` survive, and an existing `img/` is not stripped (it is
+  yours, not the template's)
+- `.github/`, `img/` and `UXP/kwik-exporter/` are stripped only when the merge just added them
+- an existing git repository is left alone: no commit is created in it, and its history is
+  untouched — you commit the new files yourself
+- if there is no repository yet, one is created and the initial commit covers everything
+
+It cannot *replace* a file, including a stale template script — see [ISSUES.md](ISSUES.md) #22.
 
 ## Run, inspect, update
 
@@ -213,7 +240,7 @@ the script's `tmp.log`; pass `--log-file tmp.log` if a tool expects that name.
 | 0 | success |
 | 1 | usage error / unknown command |
 | 2 | `doctor` found a failure |
-| 3 | target exists / conflict (`--force` overrides) |
+| 3 | target exists / conflict (`--force` merges into it without overwriting) |
 | 4 | network / GitHub API failure |
 | 5 | release has no usable plugin asset |
 | 6 | `git` missing or clone failed |
