@@ -51,6 +51,7 @@ func Register(L *lua.LState, opts Options) {
 	set(fsTbl, "copy_tree", fsCopyTreeFn)
 	set(fsTbl, "list", fsListFn)
 	set(fsTbl, "is_file", fsIsFileFn)
+	set(fsTbl, "is_dir", fsIsDirFn)
 	mod.RawSetString("fs", fsTbl)
 
 	httpTbl := L.NewTable()
