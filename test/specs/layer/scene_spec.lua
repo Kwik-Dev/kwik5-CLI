@@ -40,6 +40,37 @@ local scene = require('controller.scene').new(sceneName, model)
 return scene
 ]]
 
+-- the reference books comment out an alternative class list *inside* the entry
+-- (`-- class={ … }  }`), so its braces must not close the entry early
+local COMMENTED = [[local sceneName = ...
+--
+local model = {
+  components = {
+    layers = {
+      {
+        bg = {
+        }
+      },
+      {
+        rect_0 = {
+          class={ "linear" }  }
+          -- class={ "linear","linear4center","button", }  }
+
+      },
+      {
+        ellipse_0 = {
+          class={ "linear" }  }
+          -- class={ "linear","linear4copy","linear4test", }  }
+      },
+    },
+    audios = {
+    }
+  },
+}
+local scene = require('controller.scene').new(sceneName, model)
+return scene
+]]
+
 function M.test_parses_the_cli_shape()
   local entries = scene.parse(INLINE)
   lunatest.assert_equal(2, #entries)
@@ -53,6 +84,16 @@ function M.test_parses_the_editor_shape_including_comments()
   lunatest.assert_equal(2, #entries)
   lunatest.assert_equal("bg", entries[1].name)
   lunatest.assert_equal("blink,linear", table.concat(entries[2].classes, ","))
+end
+
+function M.test_commented_class_lists_do_not_unbalance_the_scan()
+  local entries = scene.parse(COMMENTED)
+  lunatest.assert_equal(3, #entries)
+  lunatest.assert_equal("bg,rect_0,ellipse_0", table.concat({
+    entries[1].name, entries[2].name, entries[3].name,
+  }, ","))
+  lunatest.assert_equal("linear", entries[2].classes[1])
+  lunatest.assert_equal("linear", entries[3].classes[1])
 end
 
 function M.test_refuses_a_scene_with_no_layers_list()
