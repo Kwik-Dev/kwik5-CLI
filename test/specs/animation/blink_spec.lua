@@ -1,24 +1,36 @@
 --- blink_spec.lua
--- One page of the animation book, built **from scratch** by the CLI.
+-- The reference page `blink`, reproduced by the CLI with the raw commands below.
 --
--- test_reproducing_command prints these commands and checks their parameters
--- against the reference scene:
+-- Copy the blocks into a shell with PROJECT set to a kwik project to reproduce
+-- the page by hand: the first creates it, the second modifies the class with
+-- `kwik layer set --class`. The suite runs exactly these commands, asserts that
+-- `kwik layer list` on the built project is identical to `kwik layer` on the
+-- reference checkout (test_layer_list_matches_the_reference), prints each
+-- class's `M.properties`, and checks the modification landed.
 --
--- kwik page add animation blink --force --no-layer --project <project>
--- kwik layer add bg --book animation --pages blink --project <project> --shape new_rectangle
--- kwik layer add rect_0 --book animation --pages blink --project <project> --shape new_rectangle --class blink
--- kwik layer add ellipse_0 --book animation --pages blink --project <project> --shape new_ellipse
---
--- The page skeleton comes first (with its commands), then each layer is
--- generated from the plugin's own template for its kind, and each class from
--- the plugin's `defaults/<class>.lua` (SPEC.md §19.8.1: from scratch is the
--- default; importing an exported layer file is opt-in, see import_spec.lua).
---
--- The shared machinery is in animation_support.lua.
+-- The second block names the properties as `$PROPS`, expanded from `M.props`
+-- before the command runs (nested keys flatten with dots).
 
 local S = require("animation_support")
 local M = {}
 
-S.page_tests(M, "blink")
+M.props = {
+  duration = 250,
+  loop = 5,
+  easing = "outBack",
+}
+
+local t1 = [[
+kwik page add animation blink --force --no-layer --project $PROJECT
+kwik layer add bg --book animation --pages blink --project $PROJECT --shape new_rectangle
+kwik layer add rect_0 --book animation --pages blink --project $PROJECT --shape new_rectangle --class blink
+kwik layer add ellipse_0 --book animation --pages blink --project $PROJECT --shape new_ellipse
+]]
+
+local t2 = [[
+kwik layer set rect_0 --book animation --pages blink --class blink --project $PROJECT $PROPS
+]]
+
+S.page_tests(M, "blink", t1, t2)
 
 return M

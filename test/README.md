@@ -53,13 +53,13 @@ One file per page, plus the shared machinery:
 
 ```
 animation/
-├── animation_support.lua   shared: reference parsing, the build, assertions
-├── book_spec.lua           index order, book skeleton, assets/model.lua, copied assets
+├── animation_support.lua   shared: the build, the layer-list comparison, assertions
+├── book_spec.lua           the raw `kwik book new`, index order, book skeleton, assets
 ├── flags_spec.lua          page add flag behaviour
 ├── blink_spec.lua          ┐
 ├── bounce_spec.lua         │
 ├── filter_spec.lua         │
-├── linear_spec.lua         │  one page each, 8 cases
+├── linear_spec.lua         │  one page each, 10 cases
 ├── path_spec.lua           │
 ├── pulse_spec.lua          │
 ├── rotation_spec.lua       │
@@ -67,75 +67,102 @@ animation/
 └── tremble_spec.lua        ┘
 ```
 
-A page spec is three lines plus a header that shows how the page is built:
+Each page spec carries the **raw kwik CLI commands** that create its page, so
+the test and the documentation are the same text and a human can copy the block
+into a shell (`PROJECT=… ./kwik …`):
 
 ```lua
 --- blink_spec.lua
--- Reproduced with (test_reproducing_command prints this command and checks its
--- parameters against the reference scene):
---
--- kwik page add animation blink --force --project <project> \
---   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/bg.lua \
---   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/rect_0.lua --class blink \
---   --layer $KWIK_SAMPLE_BOOKS/…/blink/layers/ellipse_0.lua
-
 local S = require("animation_support")
 local M = {}
-S.page_tests(M, "blink")
+
+S.page_tests(M, "blink", [[
+kwik page add animation blink --force --no-layer --project $PROJECT
+kwik layer add bg --book animation --pages blink --project $PROJECT --shape new_rectangle
+kwik layer add rect_0 --book animation --pages blink --project $PROJECT --shape new_rectangle --class blink
+kwik layer add ellipse_0 --book animation --pages blink --project $PROJECT --shape new_ellipse
+]])
+
 return M
 ```
 
-Each page suite has a `test_reproducing_command` that **prints** the exact
-command (the one `build()` runs, with `<project>` and `$KWIK_SAMPLE_BOOKS` for
-readability) and asserts its `--layer`/`--class` parameters round-trip the
-reference scene — so the documented command cannot drift from what the test does.
-`book_spec.lua` does the same for `kwik book new`.
-
 `animation_support.lua` reproduces `kwik5-sample-books/Solar2D/App/animation`
 **once** — the first suite to run calls `prepare()`; the rest reuse the build — so
-eleven suites cost one build. It is built with the CLI, one layer at a time:
+the eleven suites cost one build. It runs the raw blocks verbatim (nothing is
+generated from Lua), in reference order:
 
-1. `kwik book new animation <pages> --no-layer --select`
-2. `kwik page add animation <page> --force --no-layer [--command …]` — the page
-   skeleton, carrying `linear`'s `eventPlay`
-3. `kwik layer add <layer> --book animation --pages <page> --shape <kind> --class <class>`
-   per layer — generated from the plugin's templates, nothing read from the
-   exporter, which is the incremental path a real project takes
-4. the reference's assets and command modules are copied in — exporter and asset
+1. the raw `kwik book new animation <pages> --no-layer --select` from `book_spec.lua`
+2. each page's raw block: `kwik page add …` (the skeleton, carrying `linear`'s
+   `eventPlay`) followed by one `kwik layer add …` per layer
+3. the reference's assets and command modules are copied in — exporter and asset
    outputs, not something the CLI synthesises
 
-Every layer here is therefore created **from scratch** (SPEC.md §19.8.1): the
-layer body is rendered from the plugin's `shape/<kind>.lua` template, and each
-class from `<group>/defaults/<class>.lua`. The reference is used only for the
-target — the layer names, their classes and their kinds — never its files.
+Every layer is therefore created **from scratch** (SPEC.md §19.8.1): the layer
+body is rendered from the plugin's `shape/<kind>.lua` template, and each class
+from `<group>/defaults/<class>.lua`. The reference checkout supplies the plugin
+templates and the target — the layer names, their classes and their kinds — never
+its files.
 
-`import_spec.lua` is the one **opt-in import** case: it adds a layer with
-`--layer <reference file>` and checks the copy is byte-identical and reported as
-`source = "exporter"`.
+### Validating the layers with `kwik layer` itself
+
+`prepare()` also writes a **reference project** in `/tmp`: a kwik manifest next to
+a copy of the reference's own `index.lua` and `<page>.lua` files. The CLI is then
+pointed at both projects and the two listings must be identical:
+
+```bash
+kwik layer list --book animation --pages <page> --project <reference> --json
+kwik layer list --book animation --pages <page> --project <built>     --json
+```
+
+That is `test_layer_list_matches_the_reference`, and it asserts the exact same
+layer and class structure on both sides — the CLI's reader is the oracle, so a
+page the CLI builds but cannot re-read fails the suite. (This is how the suite
+found that `lib/scene.lua` counted the `}` in the reference scenes'
+commented-out `class={ … }` lines.)
 
 The **target is read from the reference itself** (`index.lua` and each
-`<page>.lua`), not hardcoded.
+`<page>.lua`), not hardcoded: `test_reproducing_command` prints the raw block and
+checks its layer/`--class` arguments round-trip the reference scene.
+
+Each page spec also carries an optional second raw block of
+`kwik layer set --class …` commands — the **modification** case
+(`test_class_properties_can_be_modified`). The suite prints every class's
+`M.properties` and `M.layerOptions` (so a reader learns what the class accepts),
+runs the commands, and checks each named key landed and the file still compiles.
+`--unset` and `layerOptions.<key>` are exercised too (on `bounce` and `linear`).
+
+Every page spec names its properties once as a table and refers to it with
+`$PROPS` (`linear_spec.lua` also shows a nested `layerOptions`):
+
+```lua
+M.props = { duration = 1500, loop = 2, layerOptions = { deltaX = 40 } }
+-- the command block:  … --class linear --project $PROJECT $PROPS
+```
+
+Nested keys flatten with dots (`layerOptions.deltaX=40`), and the command the
+suite prints and runs carries the concrete arguments, so it is still copyable.
+Pass the table as `page_tests`' fifth argument, or set it as `M.props`.
 
 Per page it asserts:
 
 | assertion | what it proves |
 |---|---|
-| the printed `kwik page add` command describes the reference scene | the documentation is verified |
+| `kwik layer list` on the reference and on the built page is identical | the exact layer/class structure is reproduced |
+| the raw block's `layer add` names match the reference scene | the copyable commands cannot drift from the reference |
 | the scene declares exactly the reference layers, in order, with their classes | the reproduction is complete |
 | the scene declares the reference commands | `linear` needs `eventPlay` |
-| every `<layer>.lua` and `<layer>_<class>.lua` is **byte-identical** to the reference | the files are the reference's, not a lookalike |
+| every `<layer>.lua` is the CLI's rendering of the plugin's `shape/<kind>.lua` and compiles | the layer is generated from a template, not copied from the exporter |
 | `components/<page>/layers/` holds exactly those files — no extras, none missing | the file set matches the scene |
-| each class file's `name`, `class`, `properties`, `layerOptions`, `from`, `to`, `actions` parse equal to the reference's | the declarative properties survive |
+| each class file names its class and compiles | the class is generated, not a lookalike |
+| each raw `kwik layer set --class` change is in the class file | the class's documented properties are editable |
 | the component skeleton exists | the editor's layout, not just the scene |
 
 plus the book skeleton, `index.lua` order, `assets/model.lua`, and that every
 reference page was created (`book_spec.lua`).
 
-Byte comparison normalises the one rewrite the CLI applies to class files
-(`emitter_gemini.lua` → `<page>.json`, SPEC.md §19.4) before comparing, and
-reports the first differing byte with a short window rather than dumping both
-files. The animation book's class files contain no such reference, so in practice
-the comparison is exact.
+`import_spec.lua` is the one **opt-in import** case: it adds a layer with
+`--layer <reference file>` and checks the copy is byte-identical and reported as
+`source = "exporter"`.
 
 ## `test/specs/layer/`
 

@@ -1,23 +1,34 @@
 --- path_spec.lua
--- One page of the animation book, built **from scratch** by the CLI.
+-- The reference page `path`, reproduced by the CLI with the raw commands below.
 --
--- test_reproducing_command prints these commands and checks their parameters
--- against the reference scene:
+-- Copy the blocks into a shell with PROJECT set to a kwik project to reproduce
+-- the page by hand: the first creates it, the second modifies the class with
+-- `kwik layer set --class`. The suite runs exactly these commands, asserts that
+-- `kwik layer list` on the built project is identical to `kwik layer` on the
+-- reference checkout (test_layer_list_matches_the_reference), prints each
+-- class's `M.properties`, and checks the modification landed.
 --
--- kwik page add animation path --force --no-layer --project <project>
--- kwik layer add SnowFlake --book animation --pages path --project <project> --shape new_rectangle
--- kwik layer add star --book animation --pages path --project <project> --shape new_rectangle --class path
---
--- The page skeleton comes first (with its commands), then each layer is
--- generated from the plugin's own template for its kind, and each class from
--- the plugin's `defaults/<class>.lua` (SPEC.md §19.8.1: from scratch is the
--- default; importing an exported layer file is opt-in, see import_spec.lua).
---
--- The shared machinery is in animation_support.lua.
+-- The second block names the properties as `$PROPS`, expanded from `M.props`.
+-- The reference's `path` page has two layers and no `bg`.
 
 local S = require("animation_support")
 local M = {}
 
-S.page_tests(M, "path")
+M.props = {
+  duration = 800,
+  loop = 3,
+}
+
+local t1 = [[
+kwik page add animation path --force --no-layer --project $PROJECT
+kwik layer add SnowFlake --book animation --pages path --project $PROJECT --shape new_rectangle
+kwik layer add star --book animation --pages path --project $PROJECT --shape new_rectangle --class path
+]]
+
+local t2 = [[
+kwik layer set star --book animation --pages path --class path --project $PROJECT $PROPS
+]]
+
+S.page_tests(M, "path", t1, t2)
 
 return M
