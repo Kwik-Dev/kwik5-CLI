@@ -275,54 +275,49 @@ end
 -- the command that creates a page
 -- ---------------------------------------------------------------------------
 
--- page_args(page) is the exact `--layer`/`--command` tail handed to `page add`,
--- with classes attached as `--layer <file>@class,class`. It is what build()
--- runs, so the command shown by a spec is the command that ran.
-function M.page_args(page)
-  local args = {}
-  local page_dir = M.ANIM .. "/components/" .. page .. "/layers"
-  for _, layer in ipairs(M.layers(page) or {}) do
-    local spec = page_dir .. "/" .. layer.name .. ".lua"
-    if #layer.classes > 0 then
-      spec = spec .. "@" .. table.concat(layer.classes, ",")
-    end
-    args[#args + 1] = "--layer"
-    args[#args + 1] = spec
-  end
-  if #(M.commands(page) or {}) > 0 then
-    args[#args + 1] = "--command"
-    args[#args + 1] = table.concat(M.commands(page), ",")
-  end
-  return args
-end
-
--- layers_from_args reads that tail back into { name, classes }, which is how a
--- spec proves the shown command describes the reference scene.
-function M.layers_from_args(args)
+-- layer_specs(page) -> { { name, classes, src } } from the reference scene
+function M.layer_specs(page)
   local out = {}
-  for i = 1, #args do
-    if args[i] == "--layer" then
-      local spec = args[i + 1]
-      local path, classes = spec:match("^(.-)@(.*)$")
-      if not path then
-        path, classes = spec, nil
-      end
-      local name = (path:match("([^/]+)$") or path):gsub("%.lua$", "")
-      local list = {}
-      if classes then
-        for c in classes:gmatch("[^,]+") do
-          list[#list + 1] = c
-        end
-      end
-      out[#out + 1] = { name = name, classes = list }
-    end
+  local dir = M.ANIM .. "/components/" .. page .. "/layers"
+  for _, l in ipairs(M.layers(page) or {}) do
+    out[#out + 1] = {
+      name = l.name,
+      classes = l.classes,
+      src = dir .. "/" .. l.name .. ".lua",
+    }
   end
   return out
 end
 
--- the readable spelling: one `--layer` per layer, with a `--class` after the
--- layer it belongs to (the bare form attaches to the last --layer), and
--- $KWIK_SAMPLE_BOOKS / <project> for the paths.
+-- layer_argv(page, spec, project) -> the `kwik layer add` that creates one layer.
+-- This is what build() runs, so anything printed is the command that ran.
+function M.layer_argv(page, spec, project)
+  local value = spec.src
+  if #spec.classes > 0 then
+    value = value .. "@" .. table.concat(spec.classes, ",")
+  end
+  return {
+    "layer", "add", spec.name,
+    "--book", "animation", "--pages", page,
+    "--project", project,
+    "--layer", value,
+  }
+end
+
+-- page_argv(page, project) -> the skeleton step: the page with no layers, and
+-- any commands the reference scene declares.
+function M.page_argv(page, project)
+  local argv = { "page", "add", "animation", page, "--force", "--no-layer", "--project", project }
+  local commands = M.commands(page) or {}
+  if #commands > 0 then
+    argv[#argv + 1] = "--command"
+    argv[#argv + 1] = table.concat(commands, ",")
+  end
+  return argv
+end
+
+-- the readable spelling: $KWIK_SAMPLE_BOOKS for the reference, <project> for the
+-- project. `page_command` returns the whole per-page recipe as shell-ish text.
 local function display_path(path)
   if path:sub(1, #M.REF) == M.REF then
     return "$KWIK_SAMPLE_BOOKS" .. path:sub(#M.REF + 1)
@@ -330,29 +325,67 @@ local function display_path(path)
   return path
 end
 
+-- render_argv(argv, head, wrap): `head` words stay on the first line; the rest
+-- move to a continuation line when wrap is set.
+local function render_argv(argv, head, wrap)
+  local first, rest = {}, {}
+  for i = 1, #argv do
+    if i <= head then
+      first[#first + 1] = argv[i]
+    else
+      rest[#rest + 1] = argv[i]
+    end
+  end
+  local line = "kwik " .. table.concat(first, " ")
+  if #rest == 0 then
+    return line
+  end
+  if wrap then
+    return line .. " \\\n  " .. table.concat(rest, " ")
+  end
+  return line .. " " .. table.concat(rest, " ")
+end
+
 function M.layer_commands(page, project)
   local lines = {}
-  for _, layer in ipairs(M.layers(page) or {}) do
-    local line = "  --layer "
-      .. display_path(M.ANIM .. "/components/" .. page .. "/layers/" .. layer.name .. ".lua")
-    if #layer.classes > 0 then
-      line = line .. " --class " .. table.concat(layer.classes, ",")
-    end
-    lines[#lines + 1] = line
+  for _, spec in ipairs(M.layer_specs(page)) do
+    local argv = M.layer_argv(page, spec, project)
+    argv[#argv] = display_path(spec.src)
+      .. (#spec.classes > 0 and ("@" .. table.concat(spec.classes, ",")) or "")
+    lines[#lines + 1] = render_argv(argv, 3, true)
   end
-  if #(M.commands(page) or {}) > 0 then
-    lines[#lines + 1] = "  --command " .. table.concat(M.commands(page), ",")
-  end
-  return lines, (project or "<project>")
+  return lines
 end
 
 function M.page_command(page, project)
-  local lines, proj = M.layer_commands(page, project)
-  local cmd = { "kwik page add animation " .. page .. " --force --project " .. proj }
-  for _, line in ipairs(lines) do
-    cmd[#cmd + 1] = line
+  local proj = project or "<project>"
+  local argv = M.page_argv(page, proj)
+  local lines = { render_argv(argv, #argv, false) }
+  for _, line in ipairs(M.layer_commands(page, proj)) do
+    lines[#lines + 1] = line
   end
-  return table.concat(cmd, " \\\n")
+  return table.concat(lines, "\n")
+end
+
+-- layers_from_command(text) -> { { name, classes } } read back out of the
+-- printed command, so the documentation cannot drift from the reference.
+function M.layers_from_command(text)
+  local out = {}
+  for value in text:gmatch("%-%-layer%s+([^%s\\]+)") do
+    local path, classes = value:match("^(.-)@(.*)$")
+    if not path then
+      path, classes = value, nil
+    end
+    local name = (path:match("([^/]+)$") or path):gsub("%.lua$", "")
+    local list = {}
+    if classes then
+      for c in classes:gmatch("[^,]+") do
+        list[#list + 1] = c
+      end
+    end
+    out[#out + 1] = { name = name, classes = list }
+  end
+  return out
 end
 
 function M.book_args(project)
@@ -412,21 +445,27 @@ local function build()
   local root = state.root
   make_project(root)
 
-  local argv = M.book_args(root)
-  local code = cli.main(argv)
+  local code = cli.main(M.book_args(root))
   if code ~= 0 then
     error("book new exited " .. tostring(code), 0)
   end
 
   for _, page in ipairs(M.ref.pages) do
-    local page_argv = { "page", "add", "animation", page, "--force", "--project", root }
-    for _, arg in ipairs(M.page_args(page)) do
-      page_argv[#page_argv + 1] = arg
-    end
-    local page_code = cli.main(page_argv)
+    -- the skeleton, with the page's commands if it has any
+    local page_code = cli.main(M.page_argv(page, root))
     if page_code ~= 0 then
       error("page add " .. page .. " exited " .. tostring(page_code), 0)
     end
+
+    -- then one `kwik layer add` per layer, copying the reference's own layer
+    -- file and its class siblings (SPEC.md §19.6)
+    for _, spec in ipairs(M.layer_specs(page)) do
+      local layer_code = cli.main(M.layer_argv(page, spec, root))
+      if layer_code ~= 0 then
+        error("layer add " .. spec.name .. " on " .. page .. " exited " .. tostring(layer_code), 0)
+      end
+    end
+
     state.scenes[page] = read(root .. "/Solar2D/App/animation/" .. page .. ".lua")
   end
 
@@ -517,14 +556,15 @@ function M.page_tests(suite, page)
 
   suite.test_reproducing_command = function()
     guard()
-    -- The command that creates this page, with one --layer per layer and the
-    -- class attached to it (or the @class shorthand build() actually runs).
+    -- The commands that create this page: the skeleton, then one `layer add`
+    -- per layer with its class attached as `@class`.
+    local command = M.page_command(page)
     print("")
-    print(M.page_command(page))
-    -- ...and its parameters are the reference scene, not a hand-written note.
+    print(command)
+    -- ...and their parameters are the reference scene, not a hand-written note.
     lunatest.assert_equal(
       layers_key(M.layers(page)),
-      layers_key(M.layers_from_args(M.page_args(page))))
+      layers_key(M.layers_from_command(command)))
   end
 
   suite.test_scene_declares_the_reference_layers = function()

@@ -771,8 +771,10 @@ Other rules:
 - The port is portable by construction: substitutions happen in Lua, so the BSD-`sed` /
   PowerShell divergence disappears, and the path quoting bugs cannot recur.
 - **Future commands this shape leaves room for**: `kwik page remove`,
-  `kwik book select`. `kwik layer add` is now implemented (§19.9) for pages that already
-  exist, with the layer kinds and assets defined there.
+  `kwik book select`. `kwik layer add` is now implemented: it creates a layer on pages that
+  already exist, either from a template (the layer kinds and assets of §19.9) or by copying
+  a source file with `--layer <file>[@<class>]`, which is the same resolution, class-sibling
+  and substitution rule `page add --layer` uses.
 
 ### 19.7 Decisions needed before implementing
 

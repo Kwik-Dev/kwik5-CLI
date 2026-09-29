@@ -87,6 +87,38 @@ function M.test_a_scene_it_cannot_read_is_refused()
   lunatest.assert_false(S.exists(layer_file("star")))
 end
 
+function M.test_copies_an_existing_layer_file_and_its_class_siblings()
+  S.reset()
+  local src = S.REF .. "/Solar2D/App/animation/components/blink/layers/rect_0.lua"
+  lunatest.assert_equal(0, S.add("rect_0", "--layer", src .. "@blink"))
+
+  -- the copy is byte-identical to the source, and its class sibling came along
+  lunatest.assert_equal(S.read(src), S.read(S.layers_dir() .. "/rect_0.lua"))
+  lunatest.assert_true(S.exists(S.layers_dir() .. "/rect_0_blink.lua"))
+
+  local scene = require("lib.scene")
+  local found
+  for _, e in ipairs(scene.parse(S.read(S.scene_path())) or {}) do
+    if e.name == "rect_0" then
+      found = e
+    end
+  end
+  lunatest.assert_equal("blink", found.classes[1])
+end
+
+function M.test_copying_a_layer_needs_the_class_sibling()
+  S.reset()
+  local src = S.REF .. "/Solar2D/App/animation/components/blink/layers/rect_0.lua"
+  lunatest.assert_equal(3, S.add("rect_0", "--layer", src .. "@nope"))
+  lunatest.assert_false(S.exists(S.layers_dir() .. "/rect_0.lua"))
+end
+
+function M.test_layer_is_mutually_exclusive_with_image()
+  S.reset()
+  local src = S.REF .. "/Solar2D/App/animation/components/blink/layers/rect_0.lua"
+  lunatest.assert_equal(1, S.add("rect_0", "--layer", src, "--image"))
+end
+
 function M.test_unknown_shape_and_size_are_usage_errors()
   S.reset()
   lunatest.assert_equal(1, S.add("star", "--shape", "new_blob"))

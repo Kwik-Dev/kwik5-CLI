@@ -267,7 +267,9 @@ $K layer remove logo --images --book MyBook --pages page1
 
 - **`layer add` creates a shape by default** — a shape needs no asset, so it can always
   succeed. `--shape new_rectangle|new_ellipse|new_text` picks it; `--image` makes an image
-  layer instead. `--size ss|s|m|l|ll|<WxH>` sets the geometry (fractions of the canvas, which
+  layer instead. With **`--layer <file.lua>[@<class>,…]`** it copies an existing layer file
+  and its class siblings instead, the same semantics as `page add --layer` — that is how the
+  animation specs add the reference's exported layers to a page that already exists. `--size ss|s|m|l|ll|<WxH>` sets the geometry (fractions of the canvas, which
   is 1920×1280 in landscape) and `--color <name|#rrggbb>` the fill.
 - **An image layer reuses what is there**: `assets/images/<page>/<layer>.png`, `.jpg` or
   `.jpeg` is used as it is. If there is none, a flat dummy is **generated** at 1x/2x/4x —
