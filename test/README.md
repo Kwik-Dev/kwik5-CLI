@@ -15,11 +15,15 @@ it inside the CLI's own Lua VM — no Lua interpreter, no Node, no npm.
 
 ```bash
 cd kwik5-CLI
-./kwik test                                   # every spec in test/specs/
-./kwik test test/specs/animation_spec.lua     # one spec
-./kwik test --verbose                         # keep the CLI's own output
-./kwik test --json                            # machine-readable summary
+./kwik test                                              # every *_spec.lua under test/specs/
+./kwik test test/specs/animation/blink_spec.lua          # one spec
+./kwik test --verbose                                    # keep the CLI's own output
+./kwik test --json                                       # machine-readable summary
 ```
+
+Specs are discovered as `*_spec.lua` at any depth under `--dir` (default
+`test/specs`), and each spec's directory is put on `package.path`, so a spec can
+`require` a support module that sits next to it.
 
 `lunatest` prints progress dots, the totals line, and a `FAIL:`/`SKIP:` block per
 problem; `kwik test` exits 1 when anything failed or errored, 0 otherwise.
@@ -43,9 +47,38 @@ Two small shims make lunatest work outside Solar2D, both in
 accepts only `no`/`full`), and the CLI's own progress output is silenced so the
 runner's output stays readable. Real failures are still reported.
 
-## `animation_spec.lua`
+## `test/specs/animation/`
 
-Reproduces `kwik5-sample-books/Solar2D/App/animation` with the CLI:
+One file per page, plus the shared machinery:
+
+```
+animation/
+├── animation_support.lua   shared: reference parsing, the build, assertions
+├── book_spec.lua           index order, book skeleton, assets/model.lua, copied assets
+├── flags_spec.lua          page add flag behaviour
+├── blink_spec.lua          ┐
+├── bounce_spec.lua         │
+├── filter_spec.lua         │
+├── linear_spec.lua         │  one page each, 8 cases
+├── path_spec.lua           │
+├── pulse_spec.lua          │
+├── rotation_spec.lua       │
+├── switch_spec.lua         │
+└── tremble_spec.lua        ┘
+```
+
+A page spec is three lines:
+
+```lua
+local S = require("animation_support")
+local M = {}
+S.page_tests(M, "blink")
+return M
+```
+
+`animation_support.lua` reproduces `kwik5-sample-books/Solar2D/App/animation`
+**once** — the first suite to run calls `prepare()`; the rest reuse the build — so
+eleven suites cost one build. It is built with the CLI:
 
 1. `kwik book new animation <pages> --no-layer --select`
 2. `kwik page add animation <page> --force` once per page, with that page's
@@ -68,7 +101,8 @@ Per page it asserts:
 | each class file's `name`, `class`, `properties`, `layerOptions`, `from`, `to`, `actions` parse equal to the reference's | the declarative properties survive |
 | the component skeleton exists | the editor's layout, not just the scene |
 
-plus the book skeleton, `index.lua` order, and `assets/model.lua`.
+plus the book skeleton, `index.lua` order, `assets/model.lua`, and that every
+reference page was created (`book_spec.lua`).
 
 Byte comparison normalises the one rewrite the CLI applies to class files
 (`emitter_gemini.lua` → `<page>.json`, SPEC.md §19.4) before comparing, and
