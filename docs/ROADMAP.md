@@ -2,8 +2,9 @@
 
 A sequencing plan across the features that are specified but not built. Read `HANDOFF.md` first
 for repo state; the per-feature detail lives in `HANDOFF-asset.md` (SPEC §23) and
-`HANDOFF-recording.md` (no spec yet), and the newly written SPEC §24 (syntax help). Paths are
-relative to the repository root unless they start with `docs/`; this document lives in `docs/`.
+`HANDOFF-recording.md` (design note; the contract is SPEC §25), and the newly written SPEC §24
+(syntax help). Paths are relative to the repository root unless they start with `docs/`; this
+document lives in `docs/`.
 
 **Status: plan (2026-09-30).** Nothing here is started except where noted. Order is by
 **dependency × risk**: read-only/validation work first (cheap, touches no generated files), then
@@ -18,10 +19,11 @@ Done in the docs/layout session (2026-09-30); the workspace is clean.
 - The docs move (`docs/` holds `HANDOFF*`, `ROADMAP`, `ISSUES`), the Go-test move (`test/go/`,
   package `gotest`) and SPEC §24 are **committed** on `feat/class-generation-and-e2e`
   (`5e71528` add, `8a3c6ce` remove, `5ddfe48` spec).
-- `test/reference-books/` is committed and intact; the earlier "staged deletions" were a
-  GitButler workspace artifact, not a real delete.
-- **No spec exists yet for `kwik record`** — only `HANDOFF-recording.md`. Per `HANDOFF.md`'s
-  discipline (docs first), write SPEC §5/§22 lines + the `help.lua` line before its code.
+- `test/reference-books/` is committed (`0e2e4f3`, **104 tracked files**; the extra on-disk
+  `.kwik/logs/simulator.log` is ignored). Source of truth is `but status` / `git log` — not a
+  stale handoff paragraph.
+- **`kwik record` now has a spec** — **SPEC §25** (2026-09-30), which answers
+  `HANDOFF-recording.md` §10. That handoff stays the design note; SPEC §25 is the contract.
 - Upstream plugin work (#24–#26, #29, the recording routes) shares one release channel; batch it
   into **one** plugin branch, because re-tagging an asset under the same tag is a known pain
   (`ISSUES.md` #23).
@@ -71,7 +73,7 @@ not a serial one.
 
 | # | Task | Repo | Effort |
 |---|---|---|---|
-| 3.0 | SPEC §5/§22 + README + `help.lua` line (docs first) | CLI | S (0.5d) |
+| 3.0 | **done** — SPEC §25 (contract + resolved §10), the §5 line and the README section; the `help.lua` line lands with 3.2 | CLI | — |
 | 3.1 | `recordingManager.lua` routes + capture loop | plugin | M (1–1.5d) |
 | 3.2 | `kwik record` + ffmpeg assembly + exit codes | CLI | L (1.5–2d) |
 | 3.3 | `kwik test test/e2e --record` + `--record-hold` | CLI | M (1d) |
@@ -92,15 +94,14 @@ builds on the final scene model.
 
 ## Phase 5 — polish (fillers, any time)
 
-- `ISSUES #3` — exit codes 4 and 5 are documented but never raised.
-- `--json` / `--yes` gaps in the README's "not implemented yet" list.
+- `docs/ISSUES.md` **#3** — exit codes 4 and 5 are documented but never raised.
+- `docs/ISSUES.md` **#4/#8** (`--json` for `new`/`doctor`/`update`), **#7** (`--yes`), **#8/#15**
+  (`--force`/`--no-skins` for `update`) — the README "not implemented yet" list.
 - `page add --layer` should report the import (`source = "exporter"`) like `layer add`.
 - Give the test runner a deterministic order (sort lunatest suites; `zz_consistency_spec` becomes a
   guarantee, not a convention).
 - `layer add --target <layer>` for a class that animates another layer; decide whether `--action`
   grows into a general `--property key=value`.
-- Answer **Q19** (may the CLI rewrite an exported scene?) and **Q26** (which other component kinds
-  name a layer).
 
 ## Branch plan (GitButler)
 
@@ -154,12 +155,27 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 2.U plugin #24–#29 ──► 2.3 link/unlink ──► 2.4 sync/--asset ──► 2.5 tests
 2.1 show ──► 2.2 list/check ──────────────┘        (2.1/2.2 need no plugin)
 
-3.0 record spec ──► 3.1 plugin routes ──► 3.2 kwik record ──► 3.3 e2e --record
+3.0 record spec (SPEC §25, done) ──► 3.1 plugin routes ──► 3.2 kwik record ──► 3.3 e2e --record
                           (parallel with Phase 2)
 
 4.1 nested layers ──► 4.2 get/diff recursion + command diff
         (move before 2.3 if harness fidelity is the priority)
 ```
+
+## Repo boundaries
+
+Two repos, two branches:
+
+- **`kwik5-CLI`** (this repo) — the Go host, the Lua CLI, the specs and the reference fixture.
+  Every `kwik <command>` behaviour lives here.
+- **`~/GitHub/kwik5-plugin`** (sibling repo) — the Solar2D plugin: the templates the CLI renders
+  (`resources/template/…`) and the Simulator's HTTP server (`kwik/server/…`). The CLI never edits
+  this repo; at runtime it reads the plugin installed *inside a project*
+  (`<project>/Solar2D/lua_modules/kwiksher/…`).
+
+Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the editor-side work in
+`HANDOFF-asset.md` §6.2 — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5,
+3.2–3.3) are here and depend on a plugin being *installed*, not on editing the plugin repo.
 
 ## Decisions needed
 
@@ -167,8 +183,15 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
    asset ships sooner. Default: after 2.2, before 2.3.
 2. **Release the plugin fixes (#24–#26/#29) first, or keep the fixture's hand-workarounds and gate
    `link`?** The fixture is valid either way; gating is safer during a release freeze.
-3. **Does `kwik record` need a `--stop`/status route** (`HANDOFF-recording.md` §10) — affects the
-   route surface in 3.1.
+3. **Q19** (SPEC §20.5 — may the CLI rewrite an exported `<page>.lua`?) gates **1.1**
+   (`page remove`) and all of **1.2** (rename); weigh it against the exporter/editor overwrite risk
+   (SPEC §20.4).
+4. **Q26** (SPEC §21.6 — which other component kinds name a layer?) gates **1.2** and **4.1**;
+   enumerate the kinds before rename.
+
+Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recording.md` §10 is
+answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e
+output path, and `--stop` + a `status` route).
 
 ## Next action
 

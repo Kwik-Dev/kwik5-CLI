@@ -8,8 +8,10 @@ Paths are relative to the repository root unless they start with `docs/`; this d
 and the editor-side changes are written down, and a real reference book
 (`test/reference-books`, book `asset`) has been built and rendered end-to-end in the Simulator
 (**9/9 pages, no errors**). What does not exist yet is the `kwik asset` command itself, the
-`--asset` shortcut on `layer add`/`layer set`, and the editor revision. Nothing is committed —
-the repo sits on `gitbutler/workspace`.
+`--asset` shortcut on `layer add`/`layer set`, and the editor revision. The CLI-side spec, the
+README section and the reference book are **committed** on `feat/class-generation-and-e2e`
+(the fixture in `0e2e4f3`, the spec in `uxx`, the handoff in `lzr` — see `but status` / `git log`
+for the truth); the **plugin side is still uncommitted** in `~/GitHub/kwik5-plugin`.
 
 ---
 
@@ -197,18 +199,22 @@ layer name, which the file name alone cannot give.
   generator produces, and then be removed.
 - **`model.lua` is a data file, not a module.** The editor `require`s it (and caches it); the CLI
   should load it fresh. If the editor spec §4.1 is implemented, both do.
-- **Not committed.** Everything in §2 is working-tree only, on `gitbutler/workspace`; the plugin
-  repo also has a new untracked `kwik/editor/asset/SPEC.md` plus two pre-existing modified files
+- **CLI side committed, plugin side not.** `SPEC.md` §23, the README section, `ISSUES.md`
+  #24–#29, the `.gitignore` exception and `test/reference-books/` (104 tracked files; the extra
+  on-disk `.kwik/logs/simulator.log` is ignored) are all committed on
+  `feat/class-generation-and-e2e`. The plugin repo (`~/GitHub/kwik5-plugin`) still has an
+  untracked `kwik/editor/asset/SPEC.md` plus two pre-existing modified files
   (`kwik/controller/Application.lua`, `kwik/server/SPEC_server.md`) that are **not** this work.
+  Treat `but status` / `git log` as the source of truth if this table drifts.
 
 ## 9. Files
 
 | Repo | File | State |
-| `kwik5-CLI` | `SPEC.md` §23 (+ §19.9, §20.1 cross-refs) | written, uncommitted |
-| `kwik5-CLI` | `README.md` asset section, command table, flags | written, uncommitted |
-| `kwik5-CLI` | `ISSUES.md` #24–#29 | written, uncommitted |
-| `kwik5-CLI` | `.gitignore` (`test/reference-books`) | written, uncommitted |
-| `kwik5-CLI` | `test/reference-books/` (105 files, 1.6 MB) | built, untracked |
+| `kwik5-CLI` | `SPEC.md` §23 (+ §19.9, §20.1 cross-refs) | written, **committed** (`uxx`) |
+| `kwik5-CLI` | `README.md` asset section, command table, flags | written, **committed** |
+| `kwik5-CLI` | `ISSUES.md` #24–#29 | written, **committed** |
+| `kwik5-CLI` | `.gitignore` (`test/reference-books`) | written, **committed** |
+| `kwik5-CLI` | `test/reference-books/` (104 tracked files, 1.6 MB) | built, **committed** (`0e2e4f3`) |
 | `kwik5-CLI` | `lua/commands/asset.lua`, `lua/cli.lua`, `lua/commands/help.lua` | **to create** |
 | `kwik5-CLI` | `lua/lib/asset.lua` (model reader/writer, key rules) | **to create** |
 | `kwik5-CLI` | `lua/commands/layer.lua` (`--asset`) | **to edit** |
