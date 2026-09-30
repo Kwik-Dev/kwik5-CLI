@@ -1170,7 +1170,8 @@ scene, the module path and the module's own `name` must agree.
 validates an action list, renders `actionX.lua`, and lifts `ActionCommand.model` out of an
 imported module. The catalog it reads is `resources/template/commands/model.lua` — a Lua table
 literal that uses `goto` as a key, which gopher-lua reserves, so it is renamed around the load.
-(`lib/action.lua` currently points at `editor/action/_model.lua`; §24 corrects that.)
+(`lib/action.lua` now reads this file; §24.2 records why `editor/action/_model.lua` was the
+wrong one.)
 `layer add`'s relationship to `lib/classes.lua` is the same one `command add` has to it.
 
 The boundary is the one §19.8.1 draws for layers: the CLI owns the *names* (cheap, textual,

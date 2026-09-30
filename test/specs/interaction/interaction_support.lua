@@ -547,15 +547,13 @@ local function make_project(root)
   end
 
   -- the plugin's component templates (shape/ for a layer, <group>/ for a class)
-  -- and command template, plus the verb catalog: `layer add`, `command set` and
-  -- the render path all need them. An existing project already has them.
+  -- and command template: `layer add`, `command set` and the render path all
+  -- need them. An existing project already has them.
   local dirs = {
     { M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX",
       root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX" },
     { M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX",
       root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX" },
-    { M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action",
-      root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action" },
   }
   for _, d in ipairs(dirs) do
     if not kwik.fs.is_dir(d[2]) then
@@ -563,12 +561,13 @@ local function make_project(root)
     end
   end
 
-  -- `_model.lua` is the CLI's verb catalog and must be readable Lua. A
-  -- released plugin ships it (and the rest of the editor) as Lua 5.1 bytecode,
-  -- which the CLI's reader cannot load, so always take the reference's source.
+  -- `resources/template/commands/model.lua` is the CLI's verb catalog and must
+  -- be readable Lua. A released plugin ships it (like the rest of the plugin) as
+  -- Lua 5.1 bytecode, which the CLI's reader cannot load, so always take the
+  -- reference's source.
   kwik.fs.copy_tree(
-    M.REF .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action/_model.lua",
-    root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action/_model.lua")
+    M.REF .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/model.lua",
+    root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/model.lua")
 
   local argv = { "book", "new", M.BOOK }
   for _, page in ipairs(state.ref.pages) do

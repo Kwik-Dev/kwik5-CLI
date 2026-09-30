@@ -330,10 +330,9 @@ These cost real time. All were hit in this or the previous session.
     `pkill -9`, and treat an empty log as infrastructure, not a page result —
     `test/e2e/e2e_support.lua` retries it.
 18. **The installed plugin's `kwik/` is Lua 5.1 bytecode; the reference checkout's is source.**
-    The class renderer needs readable text for `editor/action/_model.lua` and
-    `resources/template/**`; a fresh `kwik new` project ships a **bytecode** `_model.lua`, so
-    `interaction_support.lua` always copies the reference's readable one. `grep -a` to read
-    bytecode, never `loadfile` it.
+    The action catalog and the class templates live under `resources/template/**`, which ships as
+    readable source; `interaction_support.lua` copies
+    `resources/template/commands/model.lua`. `grep -a` to read bytecode, never `loadfile` it.
 19. **gopher-lua's `loadstring` can panic** — it raised `invalid memory address or nil pointer
     dereference` instead of returning `nil, err` for a bad chunk in this session's probe. Parse
     the small arithmetic the reference files use (`1920/4`, `613 - 387`) by hand instead

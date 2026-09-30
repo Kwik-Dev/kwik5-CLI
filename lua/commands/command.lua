@@ -182,7 +182,7 @@ local function add_commands(ctx, root)
       end
       local ok, reason = action.validate(catalog, actions)
       if not ok then
-        log.failure(3, reason, "known commands are listed in editor/action/_model.lua")
+        log.failure(3, reason, "known commands are listed in resources/template/commands/model.lua")
       end
     end
     local rendered, why = action.render(root, name, actions)
@@ -270,7 +270,7 @@ local function set_commands(ctx, root)
     end
     local ok, reason = action.validate(catalog, actions)
     if not ok then
-      log.failure(3, reason, "known commands are listed in editor/action/_model.lua")
+      log.failure(3, reason, "known commands are listed in resources/template/commands/model.lua")
     end
   end
   local rendered, why = action.render(root, name, actions)

@@ -14,12 +14,14 @@ func actionProject(t *testing.T) string {
 	root := t.TempDir()
 
 	mustWriteLua(t,
-		filepath.Join(root, "Solar2D", "lua_modules", "kwiksher", "kwik", "editor", "action", "_model.lua"),
+		filepath.Join(root, "Solar2D", "lua_modules", "kwiksher", "resources", "template", "commands", "model.lua"),
 		`M = {}
 M.commands = {
   animation = {
     play = {_target = ""},
     pause = {_target = ""},
+    playRandom = {filter = "", playOnce = true},
+    playSequential = {filter = "", playOnce = true},
   },
   audio = {
     play = {_target = "", volume = ""},
@@ -38,7 +40,9 @@ function ActionCommand:new()
   function command:execute(params)
 {{#actions}}{{#animation}}{{#play}}
     AC.Animation:play(UI.animations["{{target}}"])
-{{/play}}{{/animation}}{{/actions}}
+{{/play}}{{#playRandom}}
+    AC.Animation:playRandom("{{filter}}", {{playOnce}})
+{{/playRandom}}{{/animation}}{{/actions}}
   end
   return command
 end
@@ -69,6 +73,10 @@ func TestActionCatalogValidateRender(t *testing.T) {
 		})
 		local badClass, reasonClass = action.validate(catalog, {{command = "nope.play"}})
 		local badVerb, reasonVerb = action.validate(catalog, {{command = "animation.nope"}})
+		local okRandom = action.validate(catalog, {
+			{command = "animation.playRandom", params = {filter = "", playOnce = true}},
+		})
+		local badAll, reasonAll = action.validate(catalog, {{command = "animation.playAll"}})
 
 		local src = action.render(ROOT, "shine", {
 			{command = "animation.play", params = {target = "star"}},
@@ -81,6 +89,9 @@ func TestActionCatalogValidateRender(t *testing.T) {
 			tostring(reasonClass:find("unknown command class", 1, true) ~= nil),
 			tostring(badVerb == nil),
 			tostring(reasonVerb:find("unknown animation command", 1, true) ~= nil),
+			tostring(okRandom),
+			tostring(badAll == nil),
+			tostring(reasonAll:find("unknown animation command", 1, true) ~= nil),
 			tostring(src:find("AC.Animation:play", 1, true) ~= nil),
 			tostring(src:find('UI.animations["star"]', 1, true) ~= nil),
 			tostring(loadstring(src) ~= nil),
@@ -91,7 +102,7 @@ func TestActionCatalogValidateRender(t *testing.T) {
 		t.Fatalf("lua error: %v", err)
 	}
 
-	want := "true|true|true|true|true|true|true|true|true"
+	want := "true|true|true|true|true|true|true|true|true|true|true|true"
 	if got := lua.LVAsString(L.Get(-1)); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
