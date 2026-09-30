@@ -56,6 +56,7 @@ func Register(L *lua.LState, opts Options) {
 
 	httpTbl := L.NewTable()
 	set(httpTbl, "download", httpDownloadFn)
+	set(httpTbl, "request", httpRequestFn)
 	mod.RawSetString("http", httpTbl)
 
 	imageTbl := L.NewTable()
