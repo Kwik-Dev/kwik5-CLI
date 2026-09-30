@@ -163,7 +163,7 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 
 ### Verified
 
-- **Every reference page opens in the real Simulator (this session).**
+- **Every reference page opens in the real Simulator (previous session).**
   `KWIK_TEST_PROJECT=$PWD/test/sample-books ./kwik test test/e2e` → **19 passed, 0 failed**:
   animation 9, `book` 3, interaction 4, layer 3. It patches `main.lua`'s `env.book`/`env.page`
   per page, waits for the editor's asset scan, and fails on any `ERROR` in
@@ -171,7 +171,7 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 - **Class generation runs, not just compiles.** The animation suite's
   `test_class_files_match_the_runtime_contract` loads every generated class in a sandbox and
   compares its runtime contract (the `components.kwik.layer_<x>` mixin, a populated
-  `filterTable` entry, `to`/`from`) against the reference's own file. Before this session
+  `filterTable` entry, `to`/`from`) against the reference's own file. Before the previous session
   `filter` generated a file that compiled but crashed the Simulator at
   `M.filterTable[name].get()`.
 - **§19 in the real Simulator** (previous session): `book new CliBook page1 page2 --select` then
@@ -191,7 +191,7 @@ scan).
 
 **Public recipes** — `test/specs/` (one spec per reference page; each animation page is 14: the
 page checks plus the reference-derived `--size`, `--x`/`--y`/`--color` and runtime-contract
-checks added this session):
+checks added previously):
 
 - [x] `animation/book_spec.lua` — 6 passed
 - [x] `animation/blink_spec.lua` — 14 passed
@@ -386,7 +386,7 @@ These cost real time. All were hit in this or the previous session.
   exporter's positional `{ 1, 0, 0, 0.2 }` (normalised to named); variables sit in **unquoted** Lua
   positions, so a missing value must render as `nil`; `{{layer}}` is quoted only for the templates
   whose source wraps it in quotes.
-- **Mustache sections stack the parent context** (`lua/lib/mustache.lua`, this session). The plugin
+- **Mustache sections stack the parent context** (`lua/lib/mustache.lua`, previous session). The plugin
   reads `{{layer}}` *inside* `{{#properties}}` (`layer_button`, `layer_shake`, `layer_spin`,
   `layer_swipe`, `layer_filter`), so a lookup must fall back through the enclosing context. Without
   that the render is silently `target = ""` and the runtime indexes a string. `classes.render`
@@ -459,7 +459,7 @@ These cost real time. All were hit in this or the previous session.
 - `test/specs/animation/` = one spec per page, building the book **from scratch**
   (`book new --no-layer`, `page add --no-layer`, one `kwik layer add --shape … --class …` per
   layer) and checking the scene against the reference plus that every generated file is the
-  template's output and compiles. This session it also asserts that each raw `layer add` carries
+  template's output and compiles. It also asserts that each raw `layer add` carries
   the `--size` / `--x`/`--y`/`--color` the reference's own file uses, and that every generated
   class matches the reference's **runtime contract** (loaded in a sandbox, not just `loadfile`).
   `zz_consistency_spec.lua` closes the loop: after every animation suite has run, the whole book
