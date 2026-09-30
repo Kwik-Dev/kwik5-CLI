@@ -196,7 +196,7 @@ What is guaranteed:
   untouched — you commit the new files yourself
 - if there is no repository yet, one is created and the initial commit covers everything
 
-It cannot *replace* a file, including a stale template script — see [ISSUES.md](ISSUES.md) #22.
+It cannot *replace* a file, including a stale template script — see [docs/ISSUES.md](docs/ISSUES.md) #22.
 
 ## Create a book and its pages
 
@@ -578,7 +578,7 @@ $K request POST http://127.0.0.1:9090/api/interaction/dispatch \
 **Testing without the endpoint.** The Go unit tests (`go test ./...`) start a stub HTTP server with
 `httptest`, point `interact send --url <stub>` at it, and assert the method, path, `Content-Type`
 and JSON body the CLI sent, plus the exit codes for a failed dispatch, a silent dispatch and an
-unreachable one. See `interact_test.go` and `host/http_test.go`. `./kwik test` also runs
+unreachable one. See `test/go/interact_test.go` and `host/http_test.go`. `./kwik test` also runs
 `test/specs/interaction/dispatch_spec.lua`, which drives the **reference** `interaction/button`
 page (`kwkwitch`, `readMe/en`) through a Python stub endpoint and follows the endpoint spec's
 T1–T11 cases; it skips without the sample-books checkout or `python3`, and it never needs a live
@@ -779,6 +779,7 @@ preload.go         embeds lua/ and registers the modules
 lua/cli.lua        dispatch + exit-code contract
 lua/lib/           args log shell project sim release
 lua/commands/      new update run doctor version help
+test/go/           Go unit/contract tests (embed, scaffold, interact, …)
 SPEC.md            locked decisions, verified background, open questions
 ```
 

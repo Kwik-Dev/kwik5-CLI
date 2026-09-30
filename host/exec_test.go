@@ -167,7 +167,7 @@ func TestSpawnDoesNotWait(t *testing.T) {
 	})
 }
 
-// TestSpawnWritesLog is the regression for ISSUES.md #6: a detached process's
+// TestSpawnWritesLog is the regression for docs/ISSUES.md #6: a detached process's
 // output is only recoverable through opts.log, which is what makes `kwik run`
 // usable from an agent.
 func TestSpawnWritesLog(t *testing.T) {
