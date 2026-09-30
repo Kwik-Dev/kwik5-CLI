@@ -291,9 +291,18 @@ tables (the interaction recipes).
 `spin`, `swipe`) **from scratch**: `book new interaction <pages> --no-layer` lays down the book,
 the plugin's `components/pageX` (the `shape/` templates and the `<group>/` class defaults) and
 `commands/pageX` templates and `editor/action/_model.lua` are copied in, and then each page's
-`t1` runs: `page add --no-layer`, one `layer add --shape … --class …` per scene layer, and one
+`t1` runs: `page add --no-layer`, one `layer add … --class …` per scene layer, and one
 `command add --from <reference module>` per scene command. Nothing is read from the reference's
-layer files — only its scenes (the target) and its command modules (the opt-in import).
+layer files — only its scenes (the target), its command modules (the opt-in import), and, for the
+`button` page, its layer files' `width`/`height`/`x`/`y`.
+
+The reference `button` layers are PSD **images** (`kind = smartObject`, `type = "png"`), so that
+page's `t1` uses `--image` instead of a shape. Its `$GEOM` token expands to
+`--dummy-size WxH --x=… --y=…` read from the reference layer file (`M.image_flags`,
+`M.reference_geometry` — a small arithmetic evaluator, since the exporter writes `741 - 437`
+and `1450 + (1239 -1450)/2`). The dummy PNG is generated at the reference's design size and
+the runtime scales it, so the stand-in keeps the reference's own size and position. The dummy
+colour is the recipe's (`#rrggbbaa`, so overlapping stand-ins blend instead of hiding).
 
 Per page it asserts:
 
@@ -301,6 +310,7 @@ Per page it asserts:
 |---|---|
 | the reproduced page has the reference's layer/class structure, in order | the scratch page matches the reference (read back by `kwik layer list`) |
 | every layer and class file was generated and compiles | the layer body is the plugin's `shape/<kind>.lua`; the class is the plugin's defaults |
+| a `$GEOM` page's image layers carry the reference's own `width`/`height`/`x`/`y` (`button`) | the stand-in reproduces the reference's size and position, not a default |
 | the raw `t1` block's `command add` names match the reference scene | the copyable commands cannot drift from the reference |
 | every reference command is in the scene list, in order | the scene is reproduced (the list is a set) |
 | every command has a module and a model | the paired files are written |

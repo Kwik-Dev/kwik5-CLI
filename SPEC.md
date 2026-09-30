@@ -1592,10 +1592,16 @@ an error, so the command still returns what is on screen. The command checks the
 before writing, so a server that answers with an error body is exit 3 rather than a corrupt file;
 an unreachable server is exit 4.
 
-The reference `interaction/button` page reproduces its PSD **image** layers as
-`--shape new_rectangle` stand-ins, which is why it reads as a flat field until the recipe carries
-reference-derived `--color`/`--size`/`--x`/`--y` (the animation suite already does this). The
-screenshot is how that is seen rather than guessed.
+The reference `interaction/button` page reproduces its PSD **image** layers with
+`--image` and reference-derived geometry: the recipe's `$GEOM` token expands to
+`--dummy-size WxH --x=… --y=…` read from the reference layer file (an arithmetic
+evaluator handles the exporter's `741 - 437` and `1450 + (1239-1450)/2`), so the
+stand-in keeps the reference's own size and position. `--dummy-color #rrggbbaa`
+keeps overlapping stand-ins visible. `test/specs/interaction` asserts the
+built layer matches the reference geometry; `kwik layer add --image` renders the
+plugin's `shape/new_image.lua` template, which calls `setProps` (the exporter
+path) so the runtime scales the design size to content. The screenshot is how
+that is seen rather than guessed.
 
 ### 22.8 Open questions
 

@@ -156,7 +156,7 @@ kwik request <method> <url> [--json-body <json>] [--body <text>] [--file <path>]
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **271 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
+`./kwik test` — **273 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
 passes **on its own**. `./kwik test test/e2e` — **19 passed** (real Simulator, not in the default
 scan).
 
@@ -177,7 +177,7 @@ checks added this session):
 - [x] `animation/flags_spec.lua` — 3 passed
 - [x] `animation/zz_consistency_spec.lua` — 1 passed (end-of-run: the whole book still matches)
 - [x] `interaction/book_spec.lua` — 2 passed
-- [x] `interaction/button_spec.lua` — 9 passed, 1 skipped (no action-bearing command)
+- [x] `interaction/button_spec.lua` — 9 passed, 1 skipped (no action-bearing command). This session its `t1` uses `--image $GEOM` + `--dummy-color`: `$GEOM` reads the reference layer file's `width`/`height`/`x`/`y` (`M.image_flags`/`M.reference_geometry`), so the stand-in keeps the reference's size and position; `test_image_layers_reproduce_the_reference_geometry` checks it. The other interaction pages stay `--shape`.
 - [x] `interaction/shake_spec.lua` — 10 passed
 - [x] `interaction/spin_spec.lua` — 9 passed, 1 skipped
 - [x] `interaction/swipe_spec.lua` — 9 passed, 1 skipped
