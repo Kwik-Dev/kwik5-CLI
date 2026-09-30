@@ -108,7 +108,8 @@ kwik5-CLI/
 ├── host/                     thin syscall surface exposed to Lua
 │   ├── exec.go               exec, exec_stream
 │   ├── fs.go                 exists, read, write, mkdir, rm_rf, copy_tree, list
-│   ├── http.go               download(url, dest, {sha256, progress})
+│   ├── http.go               download(url, dest, {sha256, progress});
+│   │                         request(method, url, {body, headers, timeout})
 │   ├── platform.go           OS/arch, Simulator discovery, skins dir
 │   └── json.go               encode/decode
 ├── lua/                      ALL CLI logic lives here  (go:embed all:lua)
@@ -132,6 +133,7 @@ adding a `.lua` file.
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
 | `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
+| `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |

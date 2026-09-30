@@ -48,12 +48,14 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command remove` | remove a command action from pages |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
+| `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
+| `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help` | usage |
 
-Aliases: `init` → `new`, `sim`/`open` → `run`.
+Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
 All commands except `new`, `version` and `help` require a project created by `kwik new`
 (a directory containing `.kwik/project.json`), otherwise they exit 9.
@@ -373,6 +375,79 @@ $K command remove nextPage --book MyBook --pages page1
 - **`command set`** re-renders the module and model from the new action list and leaves the scene
   entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
   (exit 3) unless `--force` when the command is already there; the list is a set.
+
+## Interaction dispatch (`kwik interact`)
+
+The Kwik Simulator's server exposes an interaction endpoint that receives an event for a named
+scene layer and synthesizes the matching pointer/touch event onto it, so the layer's button, drag,
+swipe, … fires exactly as it would from real input
+(`Solar2D/lua_modules/kwiksher/kwik/server/SPEC_interaction_endpoint.md`). `kwik interact` lists
+the layer objects a project has and dispatches one event at them.
+
+`interact list` reads the **local project** (the same scenes `kwik layer` reads), so it works while
+the endpoint is under construction:
+
+```bash
+$K interact list --book interaction --page button
+$K interact list --json
+```
+
+`interact send` builds the endpoint's request body and POSTs it to
+`<base>/api/interaction/dispatch`:
+
+```bash
+# tap the kwkwitch button on the reference interaction/button page
+$K interact send kwkwitch --book interaction --page button
+
+# channel is tap by default; touch/swipe/accelerometer/release/select/alt/control/rightClick are the rest
+$K interact send ellipse_0 --book interaction --page drag --channel touch --phase began --x 960 --y 640
+$K interact send readMe/en --channel release
+$K interact send kwkwitch --table layerTable --channel select
+
+# print the request body and send nothing (endpoint still under construction)
+$K interact send kwkwitch --dry-run --json
+
+# ordered list for drag/swipe, from a file or a literal
+$K interact sequence --file drag.json        # {"events":[…],"stepMs":50}
+```
+
+- `--url <base>` (default `http://127.0.0.1:9090`) points at a live Simulator or a stub; a URL
+  that already names a route is used as it stands. `--path` overrides the route.
+- `--page` defaults to the page in the same book that declares the layer, which is what `list`
+  is for.
+- `--no-target` sends the event with no `event.target`; the endpoint injects the layer by default
+  because the interaction classes read their properties through it.
+- `--expect-events` fails (exit 3) when the dispatch fired nothing — the endpoint's
+  silent-failure mode has no other symptom. `--expect-no-events` is the inverse.
+- A `success: false` body is exit 3; an unreachable endpoint is exit 4 (SPEC.md §13).
+
+The command needs the Simulator's HTTP server: `env.props.httpServer = true` in `Solar2D/main.lua`,
+started with the refresh watcher off. Without it, `--url` at a stub is the way to exercise the CLI.
+
+### Generic request (`kwik request`)
+
+`kwik request` is the raw HTTP verb behind `interact`, useful for `/hprint` and other routes:
+
+```bash
+$K request POST http://127.0.0.1:9090/hprint --json-body '"hello"'
+$K request GET  http://127.0.0.1:9090/app --json
+$K request POST http://127.0.0.1:9090/api/interaction/dispatch \
+   --json-body '{"layer":"kwkwitch","channel":"tap"}' --json
+```
+
+- `--json-body <json>` parses and re-encodes the body and sets `Content-Type: application/json`;
+  `--body <text>` sends it verbatim; `--file <path>` reads it (`.json` is treated as JSON).
+- `--header <name:value>` is repeatable. `--timeout <seconds>`. `--fail` exits 3 on a non-2xx.
+- `--json` prints `{status, ok, headers, body}`; otherwise the body is printed.
+
+**Testing without the endpoint.** The Go unit tests (`go test ./...`) start a stub HTTP server with
+`httptest`, point `interact send --url <stub>` at it, and assert the method, path, `Content-Type`
+and JSON body the CLI sent, plus the exit codes for a failed dispatch, a silent dispatch and an
+unreachable one. See `interact_test.go` and `host/http_test.go`. `./kwik test` also runs
+`test/specs/interaction/dispatch_spec.lua`, which drives the **reference** `interaction/button`
+page (`kwkwitch`, `readMe/en`) through a Python stub endpoint and follows the endpoint spec's
+T1–T11 cases; it skips without the sample-books checkout or `python3`, and it never needs a live
+Simulator.
 
 ## Run, inspect, update
 
