@@ -18,3 +18,8 @@
 !/test/internal/**
 !/test/e2e/
 !/test/e2e/**
+
+# The golden fixture for `kwik asset` (SPEC.md §23.11) is hand-authored, not a
+# scratch project, so it is tracked.
+!/test/reference-books/
+!/test/reference-books/**
