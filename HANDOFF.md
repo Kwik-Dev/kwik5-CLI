@@ -577,6 +577,11 @@ parked. The ones most worth doing:
 9. **Video recording** (`kwik record`) — designed in **`HANDOFF-recording.md`** (Option C: an
    in-Simulator capture loop behind `/api/recording/{start,stop}`, `ffmpeg` assembly, and a
    `kwik test test/e2e --record` hook). Separate handoff; not started.
+10. **The asset library** (`kwik asset`) — specified in **SPEC.md §23** and handed off in
+   **`HANDOFF-asset.md`**: `list`/`show`/`check`/`link`/`unlink`/`sync`, `--asset` on
+   `layer add`/`layer set`, the editor revision (`kwik5-plugin/kwik/editor/asset/SPEC.md`) and
+   the golden fixture at **`test/reference-books`** (built; e2e 9/9). Separate handoff; not
+   started.
 
 ## 9. Quick reference
 
@@ -623,6 +628,8 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 |---|---|
 | `HANDOFF.md` | this file — repo state, gotchas, verified facts, next steps |
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design only, not implemented) |
+| `HANDOFF-asset.md` | the `kwik asset` feature handoff (specified + fixture built/e2e-green; not implemented) |
+| `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | 19 open issues, 3 fixed, 1 deferred, an "investigated and closed" section |
 | `README.md` | usage, flags, the manual walkthrough, layer CRUD, the interact/request/screenshot section, the `--lua-dir` dev loop |
