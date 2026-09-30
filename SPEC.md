@@ -160,16 +160,24 @@ kwik page remove <page>…            Remove pages                              
 kwik layer remove <layer> [flags]   Remove a layer, or one of its classes          (§20)
 kwik layer get <layer> [flags]      Show a layer's files (path, size, digest)      (§19.9)
 kwik layer diff <layer> [flags]     Diff a layer's files against another project   (§19.9)
+kwik command [<book>] [flags]       List a page's command actions                   (§19.10)
+kwik command add <command> [flags]  Add a command action to pages                   (§19.10)
+kwik command set <command> [flags]  Edit a command action's actions                 (§19.10)
+kwik command remove <command> …     Remove a command action from pages              (§19.10)
 kwik book remove <book>             Remove a whole book                            (§20)
 kwik book rename <book> <new>       Rename a book                                  (§21)
 kwik page rename <page> <new>       Rename a page                                  (§21)
 kwik layer rename <layer> <new>     Rename a layer and everything referencing it    (§21)
+kwik interact [list] [flags]        List the layer objects an event can target       (§22)
+kwik interact send <layer> [flags]  Dispatch one synthetic event to the endpoint     (§22)
+kwik interact sequence [flags]      Dispatch an ordered list of events               (§22)
+kwik request <method> <url> [flags] Send one HTTP request and print the response      (§22)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
 ```
 
-Aliases: `init`→`new`, `sim`/`open`→`run`, `book create`→`book new`, `page list`→`page`,
+Aliases: `init`→`new`, `sim`/`open`→`run`, `dispatch`/`mouse`→`interact`, `book create`→`book new`, `page list`→`page`,
 `delete`→`remove`. `[path]` defaults to the current directory and
 must be a `kwik` project (D-I).
 
@@ -1458,3 +1466,113 @@ answer before `layer rename` can claim to be complete.
 **Q29.** Should `kwik book new` create the editor's book-level skeleton (§21.5) even though
 `Scripts/create_book.command` — which §19 ports — does not? It changes what a CLI-made project
 contains. — **resolved: yes**; implemented in §19.8.
+
+## 22. Interaction dispatch (`kwik interact`) and the HTTP verb (`kwik request`)
+
+The Kwik Simulator's server exposes an interaction endpoint that receives one event for a named
+scene layer and synthesizes the matching pointer/touch event onto it, so the layer's button, drag,
+swipe, … fires exactly as it would from real input. It is specified in the sample-books repo next
+to the server (`Solar2D/lua_modules/kwiksher/kwik/server/SPEC_interaction_endpoint.md`); this
+section is the CLI side. `kwik interact` lists the layer objects a project has and dispatches
+events at them; `kwik request` is the generic HTTP verb underneath.
+
+This is the first CLI work that talks to a **running Simulator over HTTP** rather than to files,
+so it introduces one new host primitive (§4.1) and one new command group.
+
+### 22.1 Command surface
+
+```
+kwik interact [list] [--book <b>] [--page <p>] [--json]
+kwik interact send <layer> [flags]
+kwik interact sequence (--file <events.json> | --events '<json>') [flags]
+kwik request <method> <url> [flags]
+```
+
+`send` flags: `--book`, `--page`, `--class`, `--table`, `--channel`, `--num-taps`, `--phase`,
+`--x`, `--y`, `--delta-x`, `--delta-y`, `--direction`, `--id`, `--no-target`, `--settle-ms`,
+`--url`, `--path`, `--timeout`, `--dry-run`, `--expect-events`, `--expect-no-events`, `--json`;
+`sequence` adds `--file`/`--events` and otherwise shares them; `request` takes `--json-body`,
+`--body`, `--file`, `--header` (repeatable), `--timeout`, `--fail`, `--json`.
+
+A leading positional that is not a subcommand is the layer name, so
+`kwik interact kwkwitch …` is `kwik interact send kwkwitch …`. Aliases: `dispatch`/`mouse` →
+`interact`.
+
+### 22.2 `list` reads the project, not the server
+
+`interact list` is the "what may I dispatch to?" step. It reads the same scenes `kwik layer`
+reads (`lib.scene`), so it names the layer objects a page declares, with their classes, without a
+running Simulator and while the endpoint is under construction. It is deliberately **not** a
+server query: the endpoint has no list route, and a cold Simulator's `layerTable.objs` and
+`UI.sceneGroup` are empty until a page is rendered (endpoint spec §3.4).
+
+`send` uses that list to default `--page` to the page in `--book` that declares the layer; a layer
+the project does not declare is reported (`warn`) but still sent, because the endpoint is
+authoritative and nested/editor names are not all in the scene.
+
+### 22.3 The request body
+
+The body is the endpoint's schema (endpoint spec §3.2 and §9.8), not a CLI invention:
+
+| Field | From | Notes |
+| `layer` | the positional | a slash path for a nested layer (`readMe/en`) |
+| `channel` | `--channel`, default `tap` | `tap`, `touch`, `swipe`, `accelerometer`, `release`, `select`, `alt`, `control`, `rightClick`; anything else is exit 1 |
+| `book` / `page` | `--book` / `--page`, else resolved from the project | the endpoint selects them before dispatching |
+| `class` | `--class` | the class child of a layer, not a type declaration |
+| `table` | `--table`, default `layerTable` on the server | editor-table channels only (`select`, `alt`, `control`, `rightClick`) |
+| `numTaps` | `--num-taps`, default `1` on `tap` | load-bearing: a button class filters on `btaps` |
+| `phase` / `id` | `--phase` / `--id` | required by the `touch` channel |
+| `x` / `y`, `deltaX` / `deltaY` | `--x`/`--y`/`--delta-x`/`--delta-y` | default to the object's position server-side |
+| `direction` | `--direction` | required by `swipe` |
+| `target` | `--no-target` | `true` by default: `dispatchEvent` does not fill `event.target` in, and the interaction classes resolve their props through it |
+| `settleMs` | `--settle-ms` | delay before the response, for timer effects |
+
+`sequence` wraps a list as `{"events": [ … ], "stepMs": N}` for drag/swipe, and posts to
+`/api/interaction/sequence`; everything else posts to `/api/interaction/dispatch`. `--url`
+(default `http://127.0.0.1:9090`) is a base unless it already names a route; `--path` overrides.
+
+### 22.4 Exit codes and the silence rule
+
+- **1** — usage error, including an unknown `--channel` or `--table`; nothing is sent.
+- **3** — the endpoint answered `success: false`, or returned a non-2xx status or a body that is
+  not JSON, or `--expect-events` found an empty `sceneEvents`.
+- **4** — the endpoint could not be reached (connection refused, timeout). The hint names
+  `main.lua`'s `env.props.httpServer`.
+
+A `dispatchEvent` that nothing listened to returns **without error**, so a `success: true` body
+with an empty `sceneEvents` is the endpoint's silent-failure mode. The CLI does not treat it as a
+failure by default (a stub may not report events), but `--expect-events` turns it into exit 3 and
+`--expect-no-events` is its inverse, so a caller can assert either outcome explicitly.
+
+### 22.5 The host primitive
+
+`kwik.http.request(method, url, opts) -> {status, ok, headers, body} | nil, err` (§4.1) is the one
+new Go binding. `opts.body` may be a Lua table (JSON-encoded, `Content-Type: application/json`) or
+a string (verbatim); `opts.headers` and `opts.timeout` are optional. Unlike `kwik.http.download`
+it returns the response instead of writing a file, and a non-2xx status is a **result**
+(`ok = false`), not an error — the endpoint carries failures in a 200 body, and a caller may want
+to read an error response. `download` is unchanged.
+
+### 22.6 Testing without the endpoint
+
+The endpoint is under construction, so every layer is exercised against a stub:
+
+- **Go** — `interact_test.go` starts an `httptest` server, points `interact send --url <stub>`
+  at it, and asserts method, path, `Content-Type` and JSON body, plus the failure, silence and
+  unreachable exit codes; `host/http_test.go` covers the binding (table vs verbatim body, headers,
+  non-2xx, unreachable).
+- **`./kwik test`** — `test/internal/interact/dispatch_spec.lua` covers `list` and `--dry-run`
+  with no server; `test/specs/interaction/dispatch_spec.lua` carries the reference `button` page's
+  recipe and runs the `kwik interact …` examples (no assertions, so the file reads as the command
+  list), and `dispatch_spec_assert.lua` is the same file with the assertions, run directly.
+  `dispatch_stub.lua` is a small Python HTTP stub that records each request and answers like the
+  real endpoint for the page's two buttons.
+
+None of them needs a live Simulator. The reference names (`kwkwitch`, `readMe/en`) and the page
+precondition belong to `SPEC_interaction_endpoint.md`; the CLI specs reference them by name.
+
+### 22.7 Open questions
+
+**Q30.** Should `kwik run --editor` grow a flag that sets `env.props.httpServer = true` in
+`main.lua` before launching, so the endpoint is reachable without a hand edit? `main.lua` is
+user-owned, so a flag (not a silent write) is the only acceptable form.
