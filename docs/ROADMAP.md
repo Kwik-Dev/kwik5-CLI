@@ -34,7 +34,7 @@ Done in the docs/layout session (2026-09-30); the workspace is clean.
 |---|---|---|---|---|
 | 0.1 | **Repoint the action catalog** to `resources/template/commands/model.lua`; regression test (`animation.playRandom` accepted, `animation.playAll` rejected) | `lua/lib/action.lua`, `test/go/action_test.go` / spec | S (0.5d) | — |
 | 0.2 | **§24 syntax help** — `help commands` / `command <c.v>` / `classes` / `class <n>`, `--json`; export `classes.defaults` | `lua/commands/help.lua`, `lua/lib/classes.lua`, `lua/cli.lua`, `test/internal/help/` | M (1–1.5d) | 0.1 (shared reader) |
-| 0.3 | **Class ↔ actionCommand check** — `M.actions.onTap` must name a page command whose module and model exist; add to `layer add`/`get` + interaction spec | `lua/lib/classes.lua`, `lua/commands/layer.lua` | S (0.5–1d) | 0.1 |
+| 0.3 | **done** — **Class ↔ actionCommand check** — `M.actions.onTap` must name a page command whose module and model exist; checked by `layer add` (exit 3) and reported by `layer get` (committed on `feat/help-syntax`) | `lua/lib/classes.lua`, `lua/commands/layer.lua`, `lua/lib/scaffold.lua`, `test/internal/layer/action_spec.lua` | S (0.5–1d) | 0.1 |
 
 Why first: 0.1 is a **live silent bug** (`command add` rejects real verbs and accepts
 `animation.playAll`, which renders an empty action); 0.2 is the point of SPEC §24 and is

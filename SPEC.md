@@ -935,6 +935,17 @@ editor (`onTap = "actWitch"`); `kwik layer add … --class button --action onTap
 does the same. `layer set --class` can still edit `M.properties` afterwards (`eventType`,
 `mask`, `over`), but the action binding is generation-time.
 
+**The binding is checked against the page's commands.** A generated class's effective
+`M.actions` (its defaults with `--action` merged) is resolved when `layer add` runs —
+including `--dry-run`: a non-empty value must be listed in the page's scene `commands`
+list *and* have both `commands/<page>/<value>.lua` and
+`models/<page>/commands/<value>.json`, or the add exits **3** naming the class, key, value
+and what is missing (`no command <name> on <page>` / `command <name> has no module` / … `no
+model`). An empty value is a **warning**, not a failure — and only when the page has
+commands, so a class generated for a command-less page stays quiet. `kwik layer get`
+reports each binding and its status (`ok` / `unknown command` / `no module` / `no model` /
+`unbound`) in text and `--json`; it is a report, so a finding never changes its exit code.
+
 `kwik layer list` reads only the **scene**, so it cannot show that: it reports which layers
 and classes a page names, not what their files contain. `kwik layer get <layer>` prints each
 own file's path, size and digest (`--class`, `--content`, `--json`), and `kwik layer diff

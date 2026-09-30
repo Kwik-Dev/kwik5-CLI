@@ -865,6 +865,38 @@ function M.page_tests(suite, page, commands, extra, opts)
         end
       end
     end
+
+    -- ... and the action names a command the page actually has. A generated
+    -- button whose `onTap = ""` sat next to a valid command was undetected until
+    -- the live endpoint harness ran (`sceneEvents = [""]`); SPEC.md §19.9 now
+    -- makes the CLI refuse a non-empty binding that names no page command.
+    suite.test_generated_classes_actions_name_page_commands = function()
+      guard()
+      local page_commands = M.reference_commands(page)
+      for _, line in ipairs(recipes[page]) do
+        local value = line:match("%-%-action%s+[^%s=]+=(%S+)")
+        if value then
+          local known = false
+          for _, n in ipairs(page_commands) do
+            if n == value then
+              known = true
+            end
+          end
+          lunatest.assert_true(known, value .. " is not a command on " .. page)
+        end
+      end
+    end
+
+    -- A non-empty binding that names no page command (and whose module/model
+    -- are therefore absent) is refused at generation time, not left for the
+    -- endpoint to discover (`--dry-run` reports the same failure).
+    suite.test_an_action_that_is_not_a_page_command_is_refused = function()
+      guard()
+      lunatest.assert_equal(3, run({
+        "layer", "add", "actionProbe", "--book", M.BOOK, "--pages", page,
+        "--project", M.root, "--class", "button", "--action", "onTap=nope", "--dry-run",
+      }))
+    end
   end
 
   -- the raw `t1` block, printed so it can be copied, and checked to name exactly
