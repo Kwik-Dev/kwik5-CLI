@@ -166,6 +166,12 @@ local function expand(token, root)
   return out
 end
 
+-- Exposed so a suite that drives the built project (dispatch_spec) can run the
+-- same raw `kwik …` command blocks a recipe uses, with its own substitutions.
+M.split_commands = split_commands
+M.tokenize = tokenize
+M.expand = expand
+
 -- `$PROPS` is expanded from the spec's `M.props`. A plain map renders as
 -- `key=value` arguments (the animation specs' shape); a list of action tables
 -- renders as the JSON `--actions` list takes.
@@ -656,7 +662,11 @@ end
 -- scene already carries them, so the page stays byte-identical); `extra` is the
 -- raw `command set` block that edits a command, which the suite runs, checks and
 -- restores.
-function M.page_tests(suite, page, commands, extra)
+--
+-- `opts.asserts = false` registers the page with the shared build (and sets the
+-- suite's setup) without defining the page's own assertions. button_spec owns
+-- those; dispatch_spec drives the same page and only adds its own tests.
+function M.page_tests(suite, page, commands, extra, opts)
   if not kwik.fs.is_dir(M.INT) then
     only_skip(suite)
     return
@@ -665,6 +675,10 @@ function M.page_tests(suite, page, commands, extra)
   recipes[page] = expand_props(split_commands(commands), props)
   extras[page] = expand_props(split_commands(extra), props)
   suite.suite_setup = M.prepare
+
+  if opts and opts.asserts == false then
+    return
+  end
 
   local function guard()
     M.need()
