@@ -175,7 +175,7 @@ kwik request <method> <url> [flags] Send one HTTP request and print the response
 kwik screenshot [path] [flags]      Save a PNG of the running Simulator's screen      (§22.7)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
-kwik help [command]
+kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
 ```
 
 Aliases: `init`→`new`, `sim`/`open`→`run`, `dispatch`/`mouse`→`interact`, `book create`→`book new`, `page list`→`page`,
@@ -480,7 +480,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | Go host (`host/`): `exec`, `spawn`, `fs.*`, `http.download`, simulator/skins discovery, `json`, args | done |
 | Embedded Lua loading (`embed.go`, `cmd/kwik/main.go`) + `--lua-dir` | done |
 | `cli.lua` dispatch, aliases, exit-code contract | done |
-| `kwik version` (+ `--json`), `kwik help` | done |
+| `kwik version` (+ `--json`), `kwik help` | done (static text); the syntax topics (§24) are spec'd, not implemented |
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
@@ -1071,23 +1071,27 @@ are §23 (`kwik asset`).
 
 ### 19.10 Command actions (`--command`)
 
-Status: **implemented** — `kwik command list|add|remove` (`lua/commands/command.lua`,
+Status: **implemented** — `kwik command list|add|set|remove` (`lua/commands/command.lua`,
 `lua/lib/action.lua`, and the command list in `lua/lib/scene.lua`), with `test/specs/interaction/`
 reproducing the reference `interaction` book and a Go unit test for the library.
 
 The editor's **action** system lives in `lua_modules/kwiksher/kwik/editor/action/`. What the UI
 calls an action, the runtime calls an **ActionCommand**: a *named, ordered list* of actions,
 each `{ command = "<class>.<verb>", params = { … } }`, drawn from the catalog in
-`editor/action/_model.lua` (`M.commands`; `M.menu` is the UI menu that reaches it):
+`resources/template/commands/model.lua` (`M.commands`; `M.menu` is the UI menu that reaches
+it). This is the catalog the editor's action-command builder itself reads
+(`editor/action/controller/selectActionCommand.lua`), and the CLI adopts it as its source of
+truth (§24). `editor/action/_model.lua` is a **different** table — the editor's *action-table*
+UI — and must not be used for validation (§24 records the drift):
 
 ```json
 {"name":"eventPlay","actions":[{"command":"animation.play","params":{"target":"rect_0_linear4center"}}]}
 ```
 
 The vocabulary is `commandClass.verb` — `animation.play`, `audio.play`, `layer.showHide`,
-`page.gotoPage`, `timer.create`, … Each verb's parameters are the fields `_model.lua` lists for
-it (`animation.play` takes `_target`; `audio.play` takes `channel`, `delay`, `loops`, …). A
-`_target` becomes `params.target`.
+`page.gotoPage`, `timer.create`, … Each verb's parameters are the fields `commands/model.lua`
+lists for it (`animation.play` takes `_target`; `audio.play` takes `channel`, `delay`, `loops`,
+…). A `_target` becomes `params.target`.
 
 **What the editor writes.** On save (`editor/action/controller/save.lua`) the renderer
 `controller/index.lua:render` writes
@@ -1145,9 +1149,9 @@ scene, the module path and the module's own `name` must agree.
     validated; the file brings its own code.
   - **`--actions <json>`** / **`--actions-file <path>`** — render the module from the plugin's
     `resources/template/commands/pageX/actionX.lua`, with every action validated as
-    `<class>.<verb>` against `editor/action/_model.lua`; an unknown class or verb is exit 3
-    listing what the plugin provides. The action JSON is either the bare list or the editor's
-    `{ name, actions }` object.
+    `<class>.<verb>` against `resources/template/commands/model.lua` (`M.commands`); an unknown
+    class or verb is exit 3 listing what the plugin provides. The action JSON is either the bare
+    list or the editor's `{ name, actions }` object.
   - **`--empty`** — a command with no actions, for a hand-written `:execute`.
 
   `remove` deletes the module, the model JSON and the scene entry (all-or-nothing). `set`
@@ -1159,11 +1163,12 @@ scene, the module path and the module's own `name` must agree.
   reports, per command, whether the module and the model exist. All four take `--book`,
   `--pages`, `--dry-run` and `--json` like the other nouns.
 
-`lua/lib/action.lua` is the CLI's half of the contract: it reads the plugin's verb catalog
-(`_model.lua` is a Lua table literal that uses `goto` as a key, which gopher-lua reserves, so
-it is renamed around the load), validates an action list, renders `actionX.lua`, and lifts
-`ActionCommand.model` out of an imported module. `layer add`'s relationship to `lib/classes.lua`
-is the same one `command add` has to it.
+`lua/lib/action.lua` is the CLI's half of the contract: it reads the plugin's verb catalog,
+validates an action list, renders `actionX.lua`, and lifts `ActionCommand.model` out of an
+imported module. The catalog it reads is `resources/template/commands/model.lua` — a Lua table
+literal that uses `goto` as a key, which gopher-lua reserves, so it is renamed around the load.
+(`lib/action.lua` currently points at `editor/action/_model.lua`; §24 corrects that.)
+`layer add`'s relationship to `lib/classes.lua` is the same one `command add` has to it.
 
 The boundary is the one §19.8.1 draws for layers: the CLI owns the *names* (cheap, textual,
 part of the scene) and can now generate or import the *code*, but it never invents an action
@@ -2182,3 +2187,101 @@ class files, is `test/reference-books/PLAN.md`; the re-runnable reproduction com
 
 The reference is CLI-owned, so its `Solar2D/main.lua` sets `env.props.assetModelWrite = false`
 (§23.10), documenting the Q2 contract in a place that runs.
+
+## 24. Syntax help (`kwik help`)
+
+Status: **not implemented** — specified (2026-09-30). Today `lua/commands/help.lua` prints one
+static page and ignores its arguments; §5 has promised `kwik help [command]` since the first
+draft. This section is the syntax reference an **AI coding agent or a user** needs: the exact
+Lua table a class takes, and the exact JSON/Lua an action takes, without reading the plugin's
+source.
+
+The plugin already ships both syntaxes inside the project. The CLI surfaces them instead of
+inventing them, and validates against the same files it documents — so help and validation can
+never disagree.
+
+### 24.1 The sources
+
+All under the project's `Solar2D/lua_modules/kwiksher/resources/template/`:
+
+| Syntax | File | Shape |
+| Action catalog | `commands/model.lua` → `M.commands` | `{ class = { verb = { param = default } } }` |
+| Rendering template | `commands/pageX/actionX.lua` | the Mustache body per `{{#class}}{{#verb}}` — the renderer, **not** the syntax source |
+| Class defaults | `components/pageX/<group>/defaults/<class>.lua` | a Lua table literal (`name`, `properties`, `actions`, `from`/`to`, …) |
+| Effect params | `components/pageX/<group>/defaults/filters.json` | the parameter table the filter/composite/generator templates flatten |
+
+### 24.2 Decision: `commands/model.lua` is the catalog
+
+**`M.commands` in `resources/template/commands/model.lua` is the CLI's action catalog.** It is
+the table the editor's own action-command builder reads
+(`kwik/editor/action/controller/selectActionCommand.lua`), and its verbs and parameter names
+match the `{{#…}}` sections of `actionX.lua` and the runtime's `AC.*` helpers — it is the
+catalog that actually gets rendered.
+
+**Parsing `actionX.lua` for syntax is rejected.** It is a Mustache *renderer*: its
+`{{target}}`/`{{playOnce}}` substitutions are positional and unquoted, several sections are
+commented out, and it carries no defaults. The catalog is data, and it already carries the
+default value of every parameter, which is what help must print.
+
+`kwik/editor/action/_model.lua` is a **different** catalog — the editor's *action-table* UI, not
+this one. The two disagree with each other and with the runtime:
+
+| Class.verb | `_model.lua` | `commands/model.lua` | `actionX.lua` / runtime |
+| `animation.playRandom` | absent | present | rendered (`{{#playRandom}}`), `AC.Animation:playRandom` |
+| `animation.playSequential` | absent | present | rendered, `AC.Animation:playSequential` |
+| `animation.playAll` | present | absent | **no section** — renders an empty action |
+| `page.gotoPage` param | `page` | `pageName` | rendered as `AC.Page:gotoPage("{{pageName}}", …)` |
+| `page.reload` | `reload` | `reload` | runtime verb is `reloadPage`; `actionX.lua` renders `reloadPage` |
+
+So `lib/action.lua`'s catalog source changes from `editor/action/_model.lua` to
+`commands/model.lua`. This is a correctness fix, not a preference: today `kwik command add
+--actions` **rejects** `animation.playRandom`/`playSequential` (they exist) while **accepting**
+`animation.playAll` (which renders nothing). Where `commands/model.lua` and `actionX.lua` still
+disagree (`page.reload`), the catalog is the reported syntax and the rendering template remains
+the ground truth for what executes; the mismatch is a plugin-side issue, not something the CLI
+should paper over.
+
+### 24.3 Command surface
+
+```
+kwik help                                  the static usage page (today's behaviour)
+kwik help commands [--json]                every class.verb with its params and defaults
+kwik help command <class.verb> [--json]    one action: params, defaults, the JSON form
+kwik help classes [--json]                 every class the plugin ships, with its group
+kwik help class <name> [--json]            one class: the Lua table it generates
+```
+
+Aliases: `help actions` → `commands`, `help action` → `command`.
+
+### 24.4 Rules
+
+- **Bare `kwik help` stays project-free** (it is the static page, as today). Every syntax topic
+  resolves a project exactly like the other nouns (`--project <path>`, else the current
+  directory); without a readable plugin tree it is exit 3 with the `kwik update` hint.
+- **One reader for the catalog.** `commands`/`command` load `commands/model.lua` through the
+  same code `lib/action.lua` validates with (including the `goto` key, which gopher-lua
+  reserves, renamed around the load). Help cannot describe a verb validation would reject.
+- **`class` shows what `layer add --class` writes.** It reuses `lib/classes.lua`'s discovery
+  (`known`, `locate`) and defaults loader, and prints the same table (with the effect group's
+  `filters.json` flattened). What help prints is what the CLI generates.
+- **Text by default, `--json` for agents.** Text is a readable table plus a copy-pasteable
+  example; `--json` is the machine form:
+
+  ```json
+  {"classes":[{"name":"animation","verbs":[{"name":"play","params":{"_target":""}}]}]}
+  {"classes":[{"name":"linear","group":"animation","defaults":{ … }}]}
+  ```
+
+- **No network, no writes.** Help only reads the installed plugin; it never touches `App/`,
+  never needs the Simulator, and exits 0.
+- `commands`/`classes` list the whole catalogue (what the plugin provides), not just the classes
+  a given page uses — the question being answered is "what can I write", not "what exists here".
+
+### 24.5 Test plan
+
+- A Go/Lua unit test for the `commands/model.lua` loader: `animation.play` → `{ _target = "" }`,
+  `web.goto` survives the `goto` rename, `page.gotoPage` → `pageName`.
+- `test/internal/help/`: `commands` and `classes` against the sample project, `--json` shape,
+  and a missing-project exit 3.
+- A regression assertion for §24.2: `command add --actions '[{"command":"animation.playRandom",
+  "params":{"filter":"","playOnce":true}}]'` is accepted, and `animation.playAll` is not.

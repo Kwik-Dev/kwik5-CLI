@@ -46,7 +46,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
 | `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
-| `kwik command remove` | remove a command action from pages |
+| `kwik command set` / `kwik command remove` | edit a command's action list / remove a command action from pages |
 | `kwik asset` / `kwik asset link` | *(planned, SPEC.md §23)* list a book's asset files / bind one to a layer's class and update `assets/model.lua` |
 | `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
@@ -56,7 +56,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
-| `kwik help` | usage |
+| `kwik help [topic]` | usage; the class/action syntax reference is *(planned, SPEC.md §24)* |
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
@@ -115,6 +115,7 @@ asset unlink <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --pa
            --force   --dry-run   --json   --project <path>
 asset sync [<book>]   --prune   --dry-run   --json   --project <path>
 version --json
+help      (the §24 syntax topics are not implemented yet; bare `kwik help` is the usage page)
 ```
 
 ### Locating the Simulator
@@ -386,7 +387,9 @@ $K command remove nextPage --book MyBook --pages page1
 
 - **`--actions <json>` / `--actions-file <path>`** renders `commands/<page>/<name>.lua` from the
   plugin's `actionX.lua` template and writes the model JSON. Every `<class>.<verb>` is checked
-  against the plugin's `editor/action/_model.lua`; an unknown one is exit 3 listing what exists.
+  against `M.commands` in the plugin's `resources/template/commands/model.lua` (the catalog the
+  editor's action builder and the `actionX.lua` renderer agree on); an unknown one is exit 3
+  listing what exists.
   The JSON is the bare action list or the editor's `{ name, actions }` object.
 - **`--from <file.lua>`** is the opt-in import (like `layer --layer`): the module is copied
   byte-for-byte and its `ActionCommand.model` becomes the model JSON.
@@ -394,6 +397,35 @@ $K command remove nextPage --book MyBook --pages page1
 - **`command set`** re-renders the module and model from the new action list and leaves the scene
   entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
   (exit 3) unless `--force` when the command is already there; the list is a set.
+
+### Syntax help (`kwik help`)
+
+> **Not implemented yet.** Specified in **[SPEC.md](SPEC.md) §24**. Today `kwik help` prints one
+> static page and ignores its arguments.
+
+The purpose is that an AI coding agent or a user can learn the **exact** syntax of a class's Lua
+table or of a command action (JSON or Lua) without reading the plugin's source. The plugin
+already ships both, so the CLI surfaces them rather than inventing a second copy:
+
+| What | Where it comes from |
+| Action syntax | `M.commands` in `resources/template/commands/model.lua` — `{ class = { verb = { param = default } } }` |
+| Class syntax | `components/pageX/<group>/defaults/<class>.lua` — the same table `layer add --class` renders |
+
+Planned usage:
+
+```bash
+$K help                       # the usage page (works today)
+$K help commands              # every class.verb with its parameter defaults
+$K help command animation.play # one action: params, defaults, the JSON form
+$K help classes               # every class the plugin ships, with its group
+$K help class linear          # the Lua table a `layer add --class linear` writes
+```
+
+`commands`/`command` read the same catalog `command add --actions` validates against, so help and
+validation cannot disagree; `class` reuses `lib/classes.lua`, so what help prints is what the CLI
+generates. `--json` is the machine form for agents. `commands/model.lua` is deliberately the
+source of truth rather than the rendering template `actionX.lua` (a Mustache renderer with no
+defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
