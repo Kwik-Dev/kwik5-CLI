@@ -53,6 +53,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
+| `kwik record [path]` | *(planned, SPEC.md §25)* record the running Simulator to a video file |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
@@ -126,6 +127,9 @@ request   <method> <url>   --json-body <j> | --body <b> | --file <f>
            --header <h>   --timeout <s>   --fail   --json
 screenshot [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --timeout <s>   --json   --project <path>
+record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
+           --fps <n>   --seconds <s> | --frames <n>   --keep-frames   --timeout <s>
+           --force   --stop   --json   --project <path>
 version --json
 help      (the §24 syntax topics are not implemented yet; bare `kwik help` is the usage page)
 ```
@@ -613,6 +617,27 @@ exactly the stage pixels (no window chrome). `--book`/`--page` select and render
 because a cold Simulator shows the previous page. Exit 3 when the server does not return a PNG,
 exit 4 when it is unreachable. The route lives in the plugin (`kwik/server/index.lua`).
 
+### Simulator recording (`kwik record`)
+
+> **Not implemented yet.** Specified in **[SPEC.md](SPEC.md) §25** and designed in
+> [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md).
+
+Record the Simulator to a video so an animation or interaction can be reviewed (and analyzed by
+an AI) afterwards. Like `screenshot`, the capture happens **inside** the Simulator — its server
+saves a PNG every frame — and the CLI reads the frames and assembles them with `ffmpeg`. No
+Screen Recording permission, no window chrome, exact stage pixels.
+
+Planned usage:
+
+```bash
+$K record test/sample-books --book animation --page blink --fps 15 --seconds 3 --out /tmp/blink.mp4
+$K test test/e2e --record                 # one .kwik/logs/record/<page>.mp4 per page
+```
+
+The plugin side adds `GET /api/recording/{start,stop,status}` and `DELETE /api/recording`; the CLI
+waits `--seconds` (or `--frames`), stops the loop, runs `ffmpeg`, and deletes the frames unless
+`--keep-frames`. Exit 3 when the server or `ffmpeg` fails, exit 4 when the server is unreachable.
+
 ## Run, inspect, update
 
 ```bash
@@ -806,8 +831,9 @@ SPEC.md            locked decisions, verified background, open questions
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet:** `--json` for `doctor`/`update`, `--yes` (no prompts exist),
-  `--force`/`--no-skins` for `update`, Windows and Linux support.
+- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--json` for `new`/`doctor`/`update`
+  (#4, #8), `--yes` (#7), `--force`/`--no-skins` for `update` (#8, #15), exit codes 4 and 5 are
+  documented but never raised (#3), and Windows/Linux support.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator
