@@ -175,8 +175,9 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
   `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
   dependency × risk).
 - `SPEC.md` — the authoritative design/decision record (`§2` locked decisions,
-  `§13` error taxonomy, `§4` architecture, `§19-24` feature specs). `§23`
-  (asset library) and `§24` (syntax help) are planned, **not implemented**.
+  `§13` error taxonomy, `§4` architecture, `§19-25` feature specs). `§23`
+  (asset library) and `§25` (`kwik record`) are planned, **not implemented**;
+  `§24` (syntax help) is implemented.
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
 

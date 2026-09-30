@@ -57,7 +57,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
-| `kwik help [topic]` | usage; the class/action syntax reference is *(planned, SPEC.md §24)* |
+| `kwik help [topic]` | usage, or the action/class syntax reference (**SPEC.md §24**) |
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
@@ -131,7 +131,8 @@ record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --fps <n>   --seconds <s> | --frames <n>   --keep-frames   --timeout <s>
            --force   --stop   --json   --project <path>
 version --json
-help      (the §24 syntax topics are not implemented yet; bare `kwik help` is the usage page)
+help      [topic]   bare `kwik help` is the usage page; the §24 topics are commands,
+           command <class.verb>, classes, class <name>
 ```
 
 ### Locating the Simulator
@@ -416,25 +417,23 @@ $K command remove nextPage --book MyBook --pages page1
 
 ### Syntax help (`kwik help`)
 
-> **Not implemented yet.** Specified in **[SPEC.md](SPEC.md) §24**. Today `kwik help` prints one
-> static page and ignores its arguments.
-
 The purpose is that an AI coding agent or a user can learn the **exact** syntax of a class's Lua
-table or of a command action (JSON or Lua) without reading the plugin's source. The plugin
-already ships both, so the CLI surfaces them rather than inventing a second copy:
+table or of a command action (JSON or Lua) without reading the plugin's source — the contract is
+**[SPEC.md](SPEC.md) §24**. The plugin already ships both, so the CLI surfaces them rather than
+inventing a second copy:
 
 | What | Where it comes from |
 | Action syntax | `M.commands` in `resources/template/commands/model.lua` — `{ class = { verb = { param = default } } }` |
 | Class syntax | `components/pageX/<group>/defaults/<class>.lua` — the same table `layer add --class` renders |
 
-Planned usage:
+Usage:
 
 ```bash
-$K help                       # the usage page (works today)
-$K help commands              # every class.verb with its parameter defaults
+$K help                        # the usage page (project-free)
+$K help commands               # every class.verb with its parameter defaults
 $K help command animation.play # one action: params, defaults, the JSON form
-$K help classes               # every class the plugin ships, with its group
-$K help class linear          # the Lua table a `layer add --class linear` writes
+$K help classes                # every class the plugin ships, with its group
+$K help class linear           # the Lua table a `layer add --class linear` writes
 ```
 
 `commands`/`command` read the same catalog `command add --actions` validates against, so help and

@@ -1,4 +1,17 @@
--- commands/help — usage text.
+-- commands/help — usage text and the action/class syntax reference (SPEC.md §24).
+--
+-- Bare `kwik help` is the static usage page and stays project-free. The syntax
+-- topics read the plugin tree the project already has, through the same readers
+-- the CLI validates with — `lib.action` for commands, `lib.classes` for the
+-- classes — so help cannot describe a verb `command add` would reject or a class
+-- `layer add --class` would refuse. Nothing here writes, needs the network,
+-- touches `App/`, or needs the Simulator.
+
+local action = require("lib.action")
+local args = require("lib.args")
+local classes = require("lib.classes")
+local log = require("lib.log")
+local project = require("lib.project")
 
 local M = {}
 
@@ -33,7 +46,13 @@ local LINES = {
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
   "  version         print versions",
-  "  help            this text",
+  "  help [topic]    this text, or the syntax reference",
+  "",
+  "syntax reference (a topic needs a project):",
+  "  help commands [--json]           every class.verb with its parameter defaults",
+  "  help command <class.verb>        one action's parameters and its --actions JSON",
+  "  help classes [--json]            every class the plugin ships, with its group",
+  "  help class <name> [--json]       the Lua table `layer add --class` writes",
   "",
   "common options:",
   "  --json          machine-readable output",
@@ -47,9 +66,302 @@ local LINES = {
   "  9 not a kwik project           10 internal error",
 }
 
-function M.run()
-  print(table.concat(LINES, "\n"))
+-- `help actions` → `commands`, `help action` → `command` (SPEC.md §24.3)
+local ALIASES = { actions = "commands", action = "command" }
+
+-- ---------------------------------------------------------------------------
+-- reading the plugin
+-- ---------------------------------------------------------------------------
+
+-- The syntax topics are the only topics that resolve a project (SPEC.md §24.4);
+-- bare `kwik help` never reaches this. A project without the plugin tree is exit
+-- 3 with the `kwik update` hint — the same failure `layer add` gives.
+local function read_plugin(ctx)
+  local root = args.value(ctx, "project", ".")
+  project.require_project(root)
+  if not kwik.fs.is_dir(classes.base(root)) then
+    log.failure(3, "the plugin is not installed in " .. root, "run: kwik update")
+  end
+  return root
+end
+
+local function catalog_of(root)
+  local catalog, reason = action.catalog(root)
+  if not catalog then
+    log.failure(3, reason, "run: kwik update")
+  end
+  return catalog
+end
+
+local function sorted_names(t)
+  local out = {}
+  for k in pairs(t or {}) do
+    out[#out + 1] = k
+  end
+  table.sort(out)
+  return out
+end
+
+-- text(value) -> the one-line form of a parameter default: a string is quoted,
+-- a table is the encoder's (sorted) JSON, so a column stays deterministic.
+local function text(value)
+  if type(value) == "string" then
+    return string.format("%q", value)
+  end
+  if type(value) == "table" then
+    return kwik.json_encode(value)
+  end
+  return tostring(value)
+end
+
+-- literal(value, indent) -> the Lua literal of a defaults table
+local function literal(value, indent)
+  if type(value) ~= "table" then
+    return text(value)
+  end
+  local keys = sorted_names(value)
+  if #keys == 0 then
+    return "{}"
+  end
+  local parts = {}
+  for _, k in ipairs(keys) do
+    local key = k:match("^[%a_][%w_]*$") and k or ("[" .. string.format("%q", k) .. "]")
+    parts[#parts + 1] = string.rep(" ", indent + 2) .. key .. " = " .. literal(value[k], indent + 2)
+  end
+  return "{\n" .. table.concat(parts, ",\n") .. ",\n" .. string.rep(" ", indent) .. "}"
+end
+
+-- params_text(params) -> "key=default  key=default" | "(no params)"
+local function params_text(params)
+  local keys = sorted_names(params)
+  if #keys == 0 then
+    return "(no params)"
+  end
+  local parts = {}
+  for _, k in ipairs(keys) do
+    parts[#parts + 1] = k .. "=" .. text(params[k])
+  end
+  return table.concat(parts, "  ")
+end
+
+-- actions_json(command, params) -> the `--actions` argument for one action
+local function actions_json(command, params)
+  return kwik.json_encode({ { command = command, params = params } })
+end
+
+-- `commands` and `command` report the same payload; the second narrows it to one
+-- verb of one class (SPEC.md §24.4).
+local function command_payload(catalog, names, only_verb)
+  local out = { classes = {} }
+  for _, name in ipairs(names) do
+    local verbs = {}
+    for _, verb in ipairs(sorted_names(catalog[name])) do
+      if only_verb == nil or verb == only_verb then
+        verbs[#verbs + 1] = { name = verb, params = catalog[name][verb] }
+      end
+    end
+    out.classes[#out.classes + 1] = { name = name, verbs = verbs }
+  end
+  return out
+end
+
+-- ---------------------------------------------------------------------------
+-- the topics
+-- ---------------------------------------------------------------------------
+
+local function show_commands(ctx)
+  local root = read_plugin(ctx)
+  local catalog = catalog_of(root)
+  local names = sorted_names(catalog)
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode(command_payload(catalog, names)))
+    return 0
+  end
+
+  local width = 0
+  for _, name in ipairs(names) do
+    for _, verb in ipairs(sorted_names(catalog[name])) do
+      width = math.max(width, #(name .. "." .. verb))
+    end
+  end
+
+  local lines, first = {}, nil
+  for _, name in ipairs(names) do
+    if #lines > 0 then
+      lines[#lines + 1] = ""
+    end
+    lines[#lines + 1] = name
+    for _, verb in ipairs(sorted_names(catalog[name])) do
+      local command = name .. "." .. verb
+      lines[#lines + 1] = "  " .. command .. string.rep(" ", width - #command + 1)
+        .. params_text(catalog[name][verb])
+      first = first or command
+    end
+  end
+
+  if not first then
+    print("(the plugin's command catalog is empty)")
+    return 0
+  end
+  local class, verb = first:match("^([%w_]+)%.(.+)$")
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "example:"
+  lines[#lines + 1] = "  kwik command add <name> --pages <page> --actions '"
+    .. actions_json(first, catalog[class][verb]) .. "'"
+  print(table.concat(lines, "\n"))
   return 0
+end
+
+local function show_command(ctx)
+  local root = read_plugin(ctx)
+  local spec = ctx.positional[2]
+  if spec == nil or spec == "" then
+    log.failure(1, "kwik help command needs a <class>.<verb>",
+      "for example: kwik help command animation.play")
+  end
+  local class, verb = spec:match("^([%w_]+)%.(.+)$")
+  if not class then
+    log.failure(1, string.format("%q is not <class>.<verb>", spec),
+      "for example: kwik help command animation.play")
+  end
+
+  local catalog = catalog_of(root)
+  if not catalog[class] then
+    log.failure(3, string.format("unknown command class %q", class), "run: kwik help commands")
+  end
+  local params = catalog[class][verb]
+  if params == nil then
+    log.failure(3, string.format("unknown %s command %q", class, verb), "run: kwik help commands")
+  end
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode(command_payload(catalog, { class }, verb)))
+    return 0
+  end
+
+  local lines = { spec, "" }
+  local keys = sorted_names(params)
+  if #keys == 0 then
+    lines[#lines + 1] = "params: none"
+  else
+    lines[#lines + 1] = "params:"
+    for _, key in ipairs(keys) do
+      lines[#lines + 1] = string.format("  %s  default %s", key, text(params[key]))
+    end
+  end
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "example:"
+  lines[#lines + 1] = "  kwik command add <name> --pages <page> --actions '"
+    .. actions_json(spec, params) .. "'"
+  print(table.concat(lines, "\n"))
+  return 0
+end
+
+local function show_classes(ctx)
+  local root = read_plugin(ctx)
+  local names = classes.known(root)
+
+  if args.bool(ctx, "json") then
+    local out = { classes = {} }
+    for _, name in ipairs(names) do
+      out.classes[#out.classes + 1] = { name = name, group = classes.group(root, name) }
+    end
+    print(kwik.json_encode(out))
+    return 0
+  end
+
+  local groups, order = {}, {}
+  for _, name in ipairs(names) do
+    local group = classes.group(root, name)
+    if not groups[group] then
+      groups[group] = {}
+      order[#order + 1] = group
+    end
+    groups[group][#groups[group] + 1] = name
+  end
+  table.sort(order)
+
+  local lines = {}
+  for _, group in ipairs(order) do
+    if #lines > 0 then
+      lines[#lines + 1] = ""
+    end
+    lines[#lines + 1] = group
+    for _, name in ipairs(groups[group]) do
+      lines[#lines + 1] = "  " .. name
+    end
+  end
+
+  lines[#lines + 1] = ""
+  lines[#lines + 1] = "example:"
+  lines[#lines + 1] = "  kwik layer add <layer> --class " .. (names[1] or "<name>")
+    .. " --pages <page>"
+  print(table.concat(lines, "\n"))
+  return 0
+end
+
+local function show_class(ctx)
+  local root = read_plugin(ctx)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik help class needs a class name", "run: kwik help classes")
+  end
+
+  -- the same words and the same exit code as `layer add --class`: help must not
+  -- accept a class the CLI would refuse
+  local group = classes.group(root, name)
+  if not group then
+    log.failure(3, "unknown class " .. name,
+      "the installed plugin provides: " .. table.concat(classes.known(root), ", "))
+  end
+  local defaults, reason = classes.defaults(root, name)
+  if not defaults then
+    log.failure(3, reason, "is the plugin installed? run: kwik update")
+  end
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode({
+      classes = { { name = name, group = group, defaults = defaults } },
+    }))
+    return 0
+  end
+
+  print(table.concat({
+    name .. " (" .. group .. ")",
+    "",
+    "local M = " .. literal(defaults, 0),
+    "",
+    "`layer add --class " .. name .. "` fills `name` and any `properties.target`",
+    "with the layer it adds.",
+    "",
+    "example:",
+    "  kwik layer add <layer> --class " .. name .. " --pages <page>",
+  }, "\n"))
+  return 0
+end
+
+function M.run(ctx)
+  local positional = ctx.positional or {}
+  local topic = positional[1]
+  if topic == nil then
+    print(table.concat(LINES, "\n"))
+    return 0
+  end
+
+  topic = ALIASES[topic] or topic
+  if topic == "commands" then
+    return show_commands(ctx)
+  elseif topic == "command" then
+    return show_command(ctx)
+  elseif topic == "classes" then
+    return show_classes(ctx)
+  elseif topic == "class" then
+    return show_class(ctx)
+  end
+
+  log.failure(1, "unknown help topic " .. topic,
+    "topics: commands, command <class.verb>, classes, class <name>")
 end
 
 return M

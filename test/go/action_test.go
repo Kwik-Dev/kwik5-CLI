@@ -26,6 +26,12 @@ M.commands = {
   audio = {
     play = {_target = "", volume = ""},
   },
+  page = {
+    gotoPage = {pageName = ""},
+  },
+  web = {
+    goto = {url = ""},
+  },
 }
 return M
 `)
@@ -103,6 +109,45 @@ func TestActionCatalogValidateRender(t *testing.T) {
 	}
 
 	want := "true|true|true|true|true|true|true|true|true|true|true|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestActionCatalogKeepsTheReservedGotoVerb covers the two catalog edges the
+// loader has to survive (SPEC.md §24.2): gopher-lua reserves `goto`, which
+// `web.goto` uses as a verb key, and `page.gotoPage`'s parameter is `pageName`,
+// not the editor's unrelated `page`.
+func TestActionCatalogKeepsTheReservedGotoVerb(t *testing.T) {
+	L := newLuaState(t)
+	root := actionProject(t)
+	L.SetGlobal("ROOT", lua.LString(root))
+
+	err := L.DoString(`
+		local action = require("lib.action")
+
+		local catalog = action.catalog(ROOT)
+		local web = catalog.web
+		local page = catalog.page
+		local ok = action.validate(catalog, {
+			{command = "web.goto", params = {url = "https://kwik.example"}},
+			{command = "page.gotoPage", params = {pageName = "page2"}},
+		})
+
+		return table.concat({
+			tostring(web ~= nil and web["goto"] ~= nil),
+			tostring(web ~= nil and web["_goto"] == nil),
+			tostring(web ~= nil and web["goto"] ~= nil and web["goto"].url == ""),
+			tostring(page ~= nil and page.gotoPage ~= nil and page.gotoPage.pageName == ""),
+			tostring(page ~= nil and page.gotoPage ~= nil and page.gotoPage.page ~= nil),
+			tostring(ok),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "true|true|true|true|false|true"
 	if got := lua.LVAsString(L.Get(-1)); got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}

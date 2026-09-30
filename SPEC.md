@@ -482,7 +482,7 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | Go host (`host/`): `exec`, `spawn`, `fs.*`, `http.download`, simulator/skins discovery, `json`, args | done |
 | Embedded Lua loading (`embed.go`, `cmd/kwik/main.go`) + `--lua-dir` | done |
 | `cli.lua` dispatch, aliases, exit-code contract | done |
-| `kwik version` (+ `--json`), `kwik help` | done (static text); the syntax topics (§24) are spec'd, not implemented |
+| `kwik version` (+ `--json`), `kwik help` (incl. the §24 syntax topics) | done |
 | `kwik doctor` (environment, project, release channel; `--offline`) | done |
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
