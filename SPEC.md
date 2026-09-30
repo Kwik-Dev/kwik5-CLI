@@ -172,6 +172,7 @@ kwik interact [list] [flags]        List the layer objects an event can target  
 kwik interact send <layer> [flags]  Dispatch one synthetic event to the endpoint     (§22)
 kwik interact sequence [flags]      Dispatch an ordered list of events               (§22)
 kwik request <method> <url> [flags] Send one HTTP request and print the response      (§22)
+kwik screenshot [path] [flags]      Save a PNG of the running Simulator's screen      (§22.7)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [command]
@@ -1571,7 +1572,32 @@ The endpoint is under construction, so every layer is exercised against a stub:
 None of them needs a live Simulator. The reference names (`kwkwitch`, `readMe/en`) and the page
 precondition belong to `SPEC_interaction_endpoint.md`; the CLI specs reference them by name.
 
-### 22.7 Open questions
+### 22.7 Screenshots (`kwik screenshot`)
+
+`kwik screenshot [path] [--out <file>] [--url <base>] [--book <b> --page <p>] [--timeout <s>]
+[--json]` saves a PNG of what the Simulator is showing, so the CLI (and an agent reading the
+image) can inspect the UI. The file defaults to `<project>/.kwik/logs/screenshot.png`, the same
+fixed-path convention as `.kwik/logs/simulator.log`.
+
+**The capture happens inside the Simulator**, at `GET /api/screenshot`: the server does
+`display.captureScreen` and returns the bytes. The alternative — macOS `screencapture` — needs
+Screen Recording permission and a window id, includes the window chrome, and is macOS-only;
+the in-Simulator route needs neither, and returns exactly the stage pixels. The route lives in
+the plugin (`kwik/server/index.lua`), next to the other `serve*` helpers, so it is available
+whenever the HTTP server is.
+
+`--book`/`--page` issue the same `GET /<book>/<page>` selection the other routes do before the
+capture, because a cold Simulator shows the previous page; a failed selection is a warning, not
+an error, so the command still returns what is on screen. The command checks the PNG signature
+before writing, so a server that answers with an error body is exit 3 rather than a corrupt file;
+an unreachable server is exit 4.
+
+The reference `interaction/button` page reproduces its PSD **image** layers as
+`--shape new_rectangle` stand-ins, which is why it reads as a flat field until the recipe carries
+reference-derived `--color`/`--size`/`--x`/`--y` (the animation suite already does this). The
+screenshot is how that is seen rather than guessed.
+
+### 22.8 Open questions
 
 **Q30.** Should `kwik run --editor` grow a flag that sets `env.props.httpServer = true` in
 `main.lua` before launching, so the endpoint is reachable without a hand edit? `main.lua` is

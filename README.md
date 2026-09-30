@@ -50,6 +50,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
+| `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
@@ -448,6 +449,23 @@ unreachable one. See `interact_test.go` and `host/http_test.go`. `./kwik test` a
 page (`kwkwitch`, `readMe/en`) through a Python stub endpoint and follows the endpoint spec's
 T1–T11 cases; it skips without the sample-books checkout or `python3`, and it never needs a live
 Simulator.
+
+### Screenshot (`kwik screenshot`)
+
+Save what the Simulator is showing, for UI inspection (by a human or an AI):
+
+```bash
+$K screenshot test/sample-books --book interaction --page button
+# -> .kwik/logs/screenshot.png
+
+$K screenshot test/sample-books --out /tmp/button.png --json
+```
+
+The capture happens **inside** the Simulator — its server's `GET /api/screenshot` does
+`display.captureScreen` — so it needs no Screen Recording permission, no window id, and returns
+exactly the stage pixels (no window chrome). `--book`/`--page` select and render the page first,
+because a cold Simulator shows the previous page. Exit 3 when the server does not return a PNG,
+exit 4 when it is unreachable. The route lives in the plugin (`kwik/server/index.lua`).
 
 ## Run, inspect, update
 
