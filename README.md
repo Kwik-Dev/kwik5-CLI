@@ -276,7 +276,9 @@ book new   <book> [<page>…]     page add   [<book>] [<page>…]
   exact path, never a half-built page.
 - **`--command`** is repeatable and comma-separated; it fills the scene's
   `commands` list (it does not create the command module, which is code you or
-  an agent writes).
+  an agent writes). A **copied class's `M.actions` is checked** against that list before
+  anything is written: an action naming a command the page does not list is exit 3, and one
+  whose module and model `kwik command add` has not written yet is a warning (SPEC.md §19.9).
 - Inside a class file the scripts' hardcoded rewrite is applied by default:
   `emitter_gemini.lua` → `<page>.json`. `--replace from=to` adds or overrides
   entries (`{page}` expands to the page name), and `--no-replace` disables it.
@@ -345,6 +347,11 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   (repeatable) binds one entry of its `M.actions` table. The plugin's `button` default leaves
   `onTap = ""`, so a generated button dispatches a *nameless* scene event; `--action
   onTap=actWitch` writes the action name the runtime relays to `UI.scene`.
+- **A binding that does not resolve is refused** (exit 3): `--action onTap=actWitch` needs
+  `actWitch` in the page's `commands` list *and* its `commands/<page>/actWitch.lua` +
+  `models/<page>/commands/actWitch.json`; an empty `M.actions` value is only a warning, and
+  only when the page has commands. `--json` carries those warnings as each page's `warnings`
+  array (SPEC.md §19.9).
 - **`layer set` writes the durable override**, `<layer>_properties.lua`, creating it when the
   page only has the generated layer. With `--class <name>` it writes the class file's
   `M.properties`, and `layerOptions.<key>` addresses `M.layerOptions`. Values are typed —

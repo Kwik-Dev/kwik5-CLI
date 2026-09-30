@@ -15,6 +15,7 @@
 -- user's or an agent's job; the CLI only lays down the code skeleton.
 
 local args = require("lib.args")
+local binding = require("lib.binding")
 local log = require("lib.log")
 
 local M = {}
@@ -769,6 +770,29 @@ function M.scaffold(root, book, pages, opts)
   local index_path = book_dir .. "/index.lua"
   local model_path = book_dir .. "/assets/model.lua"
 
+  -- Which pages this call writes: an existing scene is reported and skipped
+  -- unless --force says otherwise (the loop below).
+  local function writes_page(page)
+    return opts.force or not kwik.fs.is_file(book_dir .. "/" .. page .. ".lua")
+  end
+
+  -- A copied class brings its own `M.actions`; resolve them against the command
+  -- names the page's scene will carry, before a directory or a file is created
+  -- (lib.binding, SPEC.md §19.9). An action naming a command the page does not
+  -- list is exit 3; a listed command whose module and model `kwik command add`
+  -- has not written yet is a warning.
+  for _, page in ipairs(pages) do
+    if writes_page(page) then
+      local copied = {}
+      for _, layer in ipairs(layers) do
+        for _, class in ipairs(layer.class_files) do
+          copied[#copied + 1] = class
+        end
+      end
+      binding.check_copied(root, book, page, commands, copied)
+    end
+  end
+
   -- Work out the index result up front, so an unrecognised file refuses before
   -- a single page directory is created.
   local existing_index = kwik.fs.read(index_path)
@@ -824,7 +848,7 @@ function M.scaffold(root, book, pages, opts)
     end
     entry.dirs = page_dirs
 
-    if scene_exists and not opts.force then
+    if not writes_page(page) then
       entry.action = "skipped"
       report.pages[#report.pages + 1] = entry
     else

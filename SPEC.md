@@ -907,8 +907,9 @@ suite reads exporter output.
 Status: **implemented** — `lua/lib/layer.lua` (kinds, sizes, templates, dummy
 images), `lua/lib/scene.lua` (the `layers` list inside a page scene, both shapes),
 `lua/lib/mustache.lua` (the plugin's templates are Mustache), `host/image.go`
-(`kwik.image.write`), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`, `get`,
-`diff`), and `test/internal/layer/` (46 lunatest cases). This is what `kwik layer add` (above),
+(`kwik.image.write`), `lua/lib/binding.lua` (the class ↔ command check `layer add` and the two
+create verbs share), `lua/commands/layer.lua` (`list`, `add`, `set`, `remove`, `get`,
+`diff`), and `test/internal/layer/` (lunatest cases). This is what `kwik layer add` (above),
 `kwik layer set` / `kwik layer remove` (§20) and `kwik layer rename` (§21) have to agree on:
 a layer draws one of two things, and the CLI must know which before it can create or change one.
 
@@ -945,6 +946,18 @@ model`). An empty value is a **warning**, not a failure — and only when the pa
 commands, so a class generated for a command-less page stays quiet. `kwik layer get`
 reports each binding and its status (`ok` / `unknown command` / `no module` / `no model` /
 `unbound`) in text and `--json`; it is a report, so a finding never changes its exit code.
+In `--json`, each page also carries a `warnings` array: one string per binding finding that did
+not fail the add (the empty-binding case), and empty when there is none.
+
+**`book new` / `page add` run the same check on a class they copy.** Those verbs take a class
+sibling as it is (`--layer <f>@<class>`, or `--class <c> --src <f>`) instead of generating it, and
+they only record command *names* (`--command`) — the module and model are materialized later by
+`kwik command add --from`. The resolution is the same, but the severity is not: an action naming
+a command the new page's list does not have is exit **3**, while a
+listed command whose module or model is not written *yet* is a **warning** naming the class, key,
+value and the `kwik command add` that would fix it (an empty binding warns as above). It runs
+once per page **before any file is written**, and in `--dry-run` too, so a refused create leaves
+the project untouched.
 
 `kwik layer list` reads only the **scene**, so it cannot show that: it reports which layers
 and classes a page names, not what their files contain. `kwik layer get <layer>` prints each

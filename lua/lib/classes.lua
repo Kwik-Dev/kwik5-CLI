@@ -416,6 +416,12 @@ end
 -- The `actions = { … }` table of a rendered class file. The templates lay it out
 -- either one `key = "value"` per line (interaction) or inline (animation), so both
 -- shapes are read; the brace match keeps a following table out.
+--
+-- Known limitation: this is a brace match plus a `key = "value"` heuristic, not a
+-- Lua parser. It ignores single-quoted values and can misread a quoted assignment
+-- that sits inside a comment. The templates are deterministic, so that is enough for
+-- the check that consumes it — but it is not authoritative, and a hand-edited class
+-- file can read differently from what Lua would load.
 function M.parse_actions(source)
   if not source then
     return nil
