@@ -45,6 +45,8 @@ read, made the animation/interaction/layer recipes carry the reference's
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua`, `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (`file@class` per layer) and `--command` fills the scene's commands |
 | `kwik layer` (§19.9, §20) | done — `list`, `add`, `set`, `remove`, `get`, `diff` (below) |
+| `kwik interact` (this session) | done — `list` reads the project's layer objects; `send` POSTs one interaction event to the endpoint (SPEC_interaction_endpoint.md); `sequence` posts an ordered list. `--dry-run`, `--json`. A stub URL (`--url`) is enough, so it works while the endpoint is under construction |
+| `kwik request` (this session) | done — the generic HTTP verb behind `interact` (`kwik.http.request`); `--json-body`/`--body`/`--file`, repeatable `--header`, `--timeout`, `--fail` |
 | `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under the default dirs (`test/specs`, then `test/internal`), or under files/`--dir` you pass, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>`. `test/e2e/` is a **third** layer — the real Simulator — and is deliberately **not** in the default scan: run it with `./kwik test test/e2e` and `KWIK_TEST_PROJECT` (§3) |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
@@ -95,6 +97,41 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
   layer) when the exporter's own curve is not there, and fills `path.filename`. The same idea as
   a dummy image; an existing file is left alone.
 
+### `kwik interact` / `kwik request` in detail
+
+```
+kwik interact [list] [--book b] [--page p] [--json]
+kwik interact send <layer> [--channel tap|touch|swipe|accelerometer|release|select|alt|control|rightClick]
+                           [--book b] [--page p] [--class c] [--table t]
+                           [--num-taps N] [--phase p] [--x N --y N] [--delta-x N --delta-y N]
+                           [--direction d] [--id N] [--no-target] [--settle-ms N]
+                           [--url <base>] [--timeout s] [--dry-run] [--json]
+kwik interact sequence --file <events.json> | --events '<json>' [--url <base>]
+kwik request <method> <url> [--json-body <json>] [--body <text>] [--file <path>]
+                           [--header name:value] [--timeout s] [--fail] [--json]
+```
+
+- `list` reads the **local project** (the same scenes `kwik layer` reads), so it names the layer
+  objects a dispatch may target without a running Simulator. `send` uses that list to default
+  `--page` to the page that declares the layer.
+- `send` POSTs the endpoint spec's request body (`layer`, `channel`, `book`, `page`, `class`,
+  `numTaps`, `phase`, `x`/`y`, `direction`, `id`, `target`, `settleMs`) to
+  `<url>/api/interaction/dispatch`; `sequence` posts to `/api/interaction/sequence`. A `--url`
+  that already names a route is used as-is.
+- `--channel` is the endpoint's channel, not an internal object type; `tap` (with `numTaps: 1`)
+  is the default, `--no-target` opts out of the injected `event.target`. Exit 3 when the endpoint
+  reports `success: false`, exit 4 when it cannot be reached. `--expect-events`/`--expect-no-events`
+  guard the endpoint's silent-success mode.
+- The **host binding** is new: `kwik.http.request(method, url, opts) -> {status, ok, headers, body}`
+  (`host/http.go`). A table body is JSON-encoded with `Content-Type: application/json`; a non-2xx
+  status is a result, not an error. `download` is unchanged.
+- **The endpoint is stubbed in tests.** `interact_test.go` starts an `httptest` server and asserts
+  the request the CLI sent (method, path, header, body) and the exit codes; `host/http_test.go`
+  covers the binding. `test/internal/interact/dispatch_spec.lua` covers `list` and `--dry-run`
+  without a server. `test/specs/interaction/dispatch_spec.lua` drives the **reference**
+  `interaction/button` page (`kwkwitch`, `readMe/en`) through a Python stub endpoint that records
+  the request and answers like the real one (T1–T11). No live Simulator is needed for any of them.
+
 ### Verified
 
 - **Every reference page opens in the real Simulator (this session).**
@@ -119,7 +156,7 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **252 passed, 0 failed, 0 error(s), 3 skipped** across 27 specs; every spec also
+`./kwik test` — **271 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
 passes **on its own**. `./kwik test test/e2e` — **19 passed** (real Simulator, not in the default
 scan).
 
@@ -144,6 +181,7 @@ checks added this session):
 - [x] `interaction/shake_spec.lua` — 10 passed
 - [x] `interaction/spin_spec.lua` — 9 passed, 1 skipped
 - [x] `interaction/swipe_spec.lua` — 9 passed, 1 skipped
+- [x] `interaction/dispatch_spec.lua` — 9 passed (this session: `kwik interact send` at the reference `button` page, against a Python stub endpoint — T1–T11; skips without `KWIK_SAMPLE_BOOKS`/`python3`)
 - [x] `layer/book_spec.lua` — 2 passed
 - [x] `layer/properties_spec.lua` — 5 passed
 - [x] `layer/addCode_spec.lua` — 5 passed
@@ -165,11 +203,12 @@ checks added this session):
 - [x] `layer/set_spec.lua` — 15 passed
 - [x] `layer/remove_spec.lua` — 7 passed
 - [x] `layer/scene_spec.lua` — 10 passed
+- [x] `interact/dispatch_spec.lua` — 10 passed (this session: `list`, `--dry-run`, page resolution, exit codes; no server)
 
 **Go unit tests** (`go test ./...`):
 
-- [x] root package (`action_test.go`, `scaffold_test.go`, `embed_test.go`) — ok
-- [x] `host` package (`fs`, `json`, `exec`, `platform`, `image`) — ok
+- [x] root package (`action_test.go`, `scaffold_test.go`, `embed_test.go`, `interact_test.go` — the `httptest` stub endpoint) — ok
+- [x] `host` package (`fs`, `json`, `exec`, `platform`, `image`, `http` — the `kwik.http.request` binding) — ok
 
 ## 4. What is only spec'd (no code yet)
 

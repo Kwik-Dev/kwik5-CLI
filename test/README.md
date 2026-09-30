@@ -217,6 +217,29 @@ These specs cover the **from-scratch** path — the default — and the opt-in
 **import** path (`--layer <file>`), including that the report distinguishes them
 (`"source": "generated" | "exporter" | "file"`).
 
+## `test/internal/interact/`
+
+`kwik interact` — listing a project's layer objects and the dispatch request the
+command builds for the interaction endpoint:
+
+```
+interact/
+├── interact_support.lua  builds a throwaway project (no reference checkout needed)
+└── dispatch_spec.lua     list, dry-run request bodies, page resolution, exit codes
+```
+
+`interact_support.lua` writes the manifest, `main.lua` and two scenes itself, so
+these specs never skip. They assert the CLI side only: `interact list` reads the
+scenes, `interact send --dry-run` prints the exact request body, an unknown
+channel is exit 1, and an unreachable endpoint is exit 4.
+
+The endpoint itself is stubbed in the **Go** tests: `interact_test.go` starts an
+`httptest` server, points `interact send --url <stub>` at it, and asserts the
+method, path, `Content-Type` and JSON body that reached it, plus a `success:false`
+body (exit 3), a silent dispatch (`--expect-events`, exit 3) and an unreachable
+one (exit 4). `host/http_test.go` covers the `kwik.http.request` binding
+directly.
+
 ## `test/specs/interaction/`
 
 Command actions (`kwik command`) on the reference **`interaction`** book, laid out like
@@ -229,7 +252,10 @@ interaction/
 ├── button_spec.lua          ┐
 ├── shake_spec.lua           │  one page each: layers, commands, modules, models
 ├── spin_spec.lua            │
-└── swipe_spec.lua           ┘
+├── swipe_spec.lua           ┘
+├── dispatch_stub.lua        the stub HTTP endpoint (records requests, answers like the real one)
+├── dispatch_spec.lua        the dispatch command examples, run without assertions
+└── dispatch_spec_assert.lua the same commands with assertions (run it directly)
 ```
 
 Each page spec carries the raw CLI commands it runs, like the animation specs —
@@ -293,6 +319,42 @@ the tests do not depend on lunatest's order.
 
 `lib.action`'s catalog/validate/render and `lib.scene`'s command list also have Go unit tests
 (`action_test.go`), which run without the reference checkout.
+
+### `dispatch_spec.lua` — the interaction endpoint
+
+`SPEC_interaction_endpoint.md` section 8 is the test plan, and the suite follows
+it on the reference **`button`** page: `kwkwitch` (a tap listener, `btaps = 1`)
+and `readMe/en` (a widget button on `obj.on`). Two files, so the commands stay
+readable:
+
+- **`dispatch_spec.lua`** is the human-readable list of `kwik interact …`
+  commands (T1–T11), each a copy-pasteable block. It carries the same
+  `M.props` + `t1` + `t2` recipe as `button_spec.lua`, registered with
+  `S.page_tests(M, "button", t1, t2, { asserts = false })` — the shared build
+  creates the page from scratch once, but the page's own assertions stay in
+  `button_spec`. Its tests run each command (so the examples are real commands,
+  not stale comments) but assert nothing, which is what keeps the file readable
+  in `kwik test`.
+- **`dispatch_spec_assert.lua`** is the same file with the `lunatest.assert_*`
+  lines added: it runs each command and checks the request and response. It is
+  not named `*_spec.lua`, so `kwik test` does not discover it as a second suite;
+  run it directly for the checks:
+  `./kwik test test/specs/interaction/dispatch_spec_assert.lua`.
+
+The endpoint is under construction, so `dispatch_stub.lua` starts a small
+**Python HTTP stub** in place of it. The stub records every request (method,
+path, `Content-Type`, body) to a JSON-lines file and answers the way the real
+endpoint does for those two layers, which is what lets one suite cover T1 (tap
+fires the tap button), T2 (`numTaps` is honored, so `btaps=1` filters a double
+tap), T3 (`release` runs the widget button), T4 (a tap on the widget button is
+accepted but silent — and `--expect-events` turns that into exit 3), T6
+(`target` is injected, `--no-target` opts out), T8 at the request level (an
+editor channel carries `--table`) and T11 (an unknown channel sends nothing).
+No Simulator is needed.
+
+The suite needs the sample-books checkout for the reference page
+(`KWIK_SAMPLE_BOOKS`), and `python3` for the stub; without either it skips. The
+stub is stopped in `suite_teardown`, so it does not outlive the suite.
 
 ## `test/specs/layer/`
 
