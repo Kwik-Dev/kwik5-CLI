@@ -140,11 +140,16 @@ out to `update_kwik.bat`; Linux is unsupported.
   `luarocks`/`lua_ls` warnings like `undefined-global kwik` — `kwik` is the injected
   global, so those `undefined-global kwik` warnings are also expected noise.)
 - **`.gitignore` ignores scratch projects under `test/`.** `test/specs/`,
-  `test/internal/`, `test/e2e/`, and `test/reference-books/` are explicitly
-  re-included (they are tracked fixtures); everything else under `test/`
+  `test/internal/`, `test/e2e/`, `test/go/`, and `test/reference-books/` are
+  explicitly re-included (tracked fixtures/source); everything else under `test/`
   (e.g. `test/MyBook`, `test/sample-books`, generated build output) is **not**
   committed and a kwik project there would become a submodule. Don't `git add` a
-  generated scratch project.
+  generated scratch project. When adding a tracked `test/` subdirectory, add its
+   `!/test/<dir>/` + `!/test/<dir>/**` re-inclusion block to `.gitignore` too.
+- **`test/reference-books/` can show *staged deletions* in `git status` that are a
+   GitButler quirk, not a real delete.** It is the hand-authored golden fixture and
+  acceptance gate for `kwik asset` (SPEC §23); verify the on-disk index
+  (`~105 files`) before trusting `git status`.
 - **The animation suite shares one build.** The first spec to run calls
   `prepare()` once and the others reuse it; `zz_consistency_spec.lua` (the `zz_`
   sorts last) re-reads every page at the end to catch a later spec that mutated an
@@ -156,6 +161,15 @@ out to `update_kwik.bat`; Linux is unsupported.
 
 ## Reference docs in-repo
 
+Read **`docs/HANDOFF.md` first** (current state), then `docs/ISSUES.md` /
+   `docs/ROADMAP.md`; usage is `README.md`, design is `SPEC.md`. The repo's working
+   discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
+   *before* its code, and keep the handoff current.
+
+- `docs/` holds the narrative: `HANDOFF.md` (state), `HANDOFF-asset.md`
+   (SPEC §23, asset library), `HANDOFF-recording.md` (`kwik record`, no spec yet),
+   `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
+    dependency × risk).
 - `SPEC.md` — the authoritative design/decision record (sections `§2` locked
   decisions, `§13` error taxonomy, `§4` architecture, `§19-24` feature specs).
   `§23` (asset library) and `§24` (syntax help) are planned, **not implemented**.

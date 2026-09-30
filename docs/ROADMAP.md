@@ -13,13 +13,13 @@ the fixture-gated feature, then the plugin-dependent add-on, then structural sce
 
 ## Phase −1 — settle the working tree
 
-The plan assumes a clean base.
+Done in the docs/layout session (2026-09-30); the workspace is clean.
 
-- `test/reference-books/` exists on disk (**105 files**) but git shows **12 staged deletions** for
-  it. It is the acceptance gate for all of `kwik asset` — verify the index before Phase 2. Looks
-  like a GitButler `gitbutler/workspace` quirk, not a real delete.
-- SPEC §23 (asset), SPEC §24 (help) and the README updates are **uncommitted**. Commit the docs
-  before the code that implements them, so each feature's spec lands with it.
+- The docs move (`docs/` holds `HANDOFF*`, `ROADMAP`, `ISSUES`), the Go-test move (`test/go/`,
+  package `gotest`) and SPEC §24 are **committed** on `feat/class-generation-and-e2e`
+  (`5e71528` add, `8a3c6ce` remove, `5ddfe48` spec).
+- `test/reference-books/` is committed and intact; the earlier "staged deletions" were a
+  GitButler workspace artifact, not a real delete.
 - **No spec exists yet for `kwik record`** — only `HANDOFF-recording.md`. Per `HANDOFF.md`'s
   discipline (docs first), write SPEC §5/§22 lines + the `help.lua` line before its code.
 - Upstream plugin work (#24–#26, #29, the recording routes) shares one release channel; batch it
@@ -101,6 +101,47 @@ builds on the final scene model.
   grows into a general `--property key=value`.
 - Answer **Q19** (may the CLI rewrite an exported scene?) and **Q26** (which other component kinds
   name a layer).
+
+## Branch plan (GitButler)
+
+Virtual branches should follow **coherent, mergeable change slices**, not CLI command names. A
+command is a good boundary only when it is genuinely self-contained (`kwik asset`, `kwik record`);
+shared code (`lua/lib/scene.lua`, `lua/lib/classes.lua`, `lua/lib/action.lua`) and the repo-wide
+test suite (`kwik test` scans every spec, and `zz_consistency_spec` re-checks the whole book)
+couple the nouns, so a branch per command would just stack at the lib layer and buy no isolation.
+
+| Branch | ROADMAP tasks | Stacking / notes |
+|---|---|---|
+| `fix/action-catalog` | 0.1 | **independent**, land first; correctness fix |
+| `feat/help-syntax` | 0.2 + 0.3 | stacks on the fix (shares the catalog reader) |
+| `feat/crud-completion` | 1.1 + 1.2 | one stack; remove then rename share the scene editor |
+| `feat/asset` | 2.1–2.5 | own stack; fixture-gated |
+| `feat/record` | 3.0–3.3 | own stack; also needs the plugin branch below |
+| `feat/nested-layers` | 4.1 + 4.2 | own stack; before `asset link` if harness fidelity leads |
+| `chore/polish` | 5 | fillers, any time |
+
+The plugin repo (`~/GitHub/kwik5-plugin`) mirrors it: one branch for the template fixes
+(#24–#26, #29) and one for the recording server routes.
+
+Rules:
+
+- **One stack per dependency chain, one branch per reviewable slice.** Stack only where files or
+  tests are shared; independent features get their own stack.
+- **Keep the spec/doc commits on the branch of the code they describe** (the §24 pattern). Docs
+  land with the feature, not separately.
+- **Land `feat/class-generation-and-e2e` first.** It holds all the code today (27 commits), so any
+  new branch is forced to stack on it; pushing/landing it makes `fix/action-catalog` genuinely
+  independent.
+- **Do not retroactively shatter the 27 commits** unless a reviewer asks: the stack interleaves
+  `docs`/`feat`/`test`, and a rename committed as one change has produced GitButler bookkeeping
+  that only a delete-only + add-only pair keeps consistent.
+- **Keep few applied stacks** (2–3). With more than one applied stack, `but commit` needs an
+  explicit `-b`, and uncommitted changes are auto-assigned by last-touched file. `but pull`
+  rebases *every* applied branch, so a long-lived forest multiplies conflict surface — land slices
+  promptly.
+
+Commands: `but commit -b <branch>` (creates it), `but move <child> --above <parent>` to stack,
+`but move <branch> --unstack` to tear off, `but pr new <branch>` (stack top: `but pr new <top> -t`).
 
 ## Dependency graph
 
