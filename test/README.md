@@ -14,7 +14,7 @@ The specs come in two kinds, and the difference is deliberate:
 | | |
 |---|---|
 | **public recipes** | `test/specs/animation/`, `test/specs/interaction/` and `test/specs/layer/` — one `<page>_spec.lua` per page of a sample book. Each is a self-contained, copy-pasteable recipe in the same shape: `M.props`, `t1` (create the page), `t2` (modify it), `S.page_tests(M, "<page>", t1, t2)`. They document how the CLI reproduces a book. |
-| **internal tests** | `test/internal/layer/` (CRUD edge cases), the `*_support.lua` modules (the build/assert machinery the recipes `require`), and the Go `*_test.go` unit tests. |
+| **internal tests** | `test/internal/layer/` (CRUD edge cases), the `*_support.lua` modules (the build/assert machinery the recipes `require`), and the Go `*_test.go` unit tests under `test/go/`. |
 
 A public recipe carries only the raw CLI commands a user would type; everything
 else — reference parsing, the shared build, the assertions — lives in the support
@@ -233,7 +233,7 @@ these specs never skip. They assert the CLI side only: `interact list` reads the
 scenes, `interact send --dry-run` prints the exact request body, an unknown
 channel is exit 1, and an unreachable endpoint is exit 4.
 
-The endpoint itself is stubbed in the **Go** tests: `interact_test.go` starts an
+The endpoint itself is stubbed in the **Go** tests: `test/go/interact_test.go` starts an
 `httptest` server, points `interact send --url <stub>` at it, and asserts the
 method, path, `Content-Type` and JSON body that reached it, plus a `success:false`
 body (exit 3), a silent dispatch (`--expect-events`, exit 3) and an unreachable
@@ -328,7 +328,7 @@ temporary `renderedCommand` is filtered out of the order comparison and removed 
 the tests do not depend on lunatest's order.
 
 `lib.action`'s catalog/validate/render and `lib.scene`'s command list also have Go unit tests
-(`action_test.go`), which run without the reference checkout.
+(`test/go/action_test.go`), which run without the reference checkout.
 
 ### `dispatch_spec.lua` — the interaction endpoint
 

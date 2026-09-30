@@ -1,0 +1,166 @@
+# AGENTS.md — working in kwik5-CLI
+
+`kwik` is a CLI that turns a name into a runnable Kwik 5 / Solar2D project and
+keeps it updated. It is a **Go host that runs the CLI's entire logic in Lua** —
+the Go side is deliberately dumb; it owns only the VM, the embed, and OS
+primitives. Everything that a user sees (commands, options, messages, exit
+codes) is Lua. Design rationale lives in **`SPEC.md`**; this file is the
+non-obvious stuff you would otherwise trip over.
+
+## Architecture (the single most important thing)
+
+```
+cmd/kwik/main.go   Go host: new gopher-lua state, register kwik.*, run lua/cli.lua with os.Args
+host/              thin syscall surface exposed to Lua — contains NO CLI logic
+  exec.go  fs.go  http.go  image.go  json.go  platform.go
+lua/               ALL CLI logic lives here (go:embed all:lua)
+  cli.lua          argv dispatch + exit-code contract
+  lib/             args, log, project, sim, shell, template, scene, layer, ...
+  commands/        new, update, run, doctor, book, page, layer, command,
+                   interact, request, screenshot, test, version, help, update
+```
+
+- **`kwik` (the global table) is the only bridge from Lua to Go.** It is built in
+  `host/host.go` `Register()`. Its full contract is in `SPEC.md §4.1`. Prefer it
+  over shelling out: commands should call `kwik.fs.*` rather than invoke `cp`/`rm`,
+  so Windows keeps working.
+- **Adding/moving a command is a Lua-only task.** To add one: drop a file in
+  `lua/commands/<name>.lua` exporting `M.run(ctx) -> exitCode`, then add
+  `<name> = "commands.<name>"` to the `COMMANDS` table in `lua/cli.lua`. An alias
+  goes in the `ALIASES` table in the same file. No Go changes needed.
+- **Go owns the embed.** `//go:embed all:lua` in `embed.go` compiles the Lua in at
+  build time. Running a *modified* Lua tree without rebuilding is what
+  `--lua-dir <dir>` is for (development only; `PreloadLua(L, dir)` reads from disk).
+
+## The two test suites (don't conflate them)
+
+There are two independent test commands. Run **both** after a change.
+
+```bash
+go test ./...          # Go: host primitives + Lua-lib contract tests (fast, offline)
+./kwik test            # Lua: lunatest specs that drive the real CLI headlessly
+./kwik test test/specs/animation/blink_spec.lua   # one spec
+./kwik test --json     # machine-readable summary
+```
+
+- `go test ./...` is the unit layer. New Go host functions get a `*_test.go` in
+  `host/`; new Lua libs get a `*_test.go` in `test/go/` that drives them through the
+  real entry point (`newLuaState(t, ...)` → `PreloadLua` → call).
+- `./kwik test` runs **`lunatest` inside the gopher-lua VM** — no Lua interpreter,
+  no Node, no npm. Specs are `*_spec.lua` files discovered at any depth under
+  `test/specs/` (public recipes) and `test/internal/` (internal tests). A spec is a
+  Lua module that returns a table of `test_*` functions and can call
+  `require("cli").main{argv}` to drive the real dispatch; it asserts the returned
+  exit code. Each spec's own directory is put on `package.path` so it can
+  `require` a sibling support module.
+- The runner is `lua/commands/test.lua`. It **silences stdout/stderr while running**
+  (`log.set_quiet` + stream proxies) because specs call the CLI many times; real
+  failures still reach stderr through `cli.lua`, so an exit code of `1` means
+  something failed. `set_quiet` lives in `lua/lib/log.lua`.
+- `lunatest` was written for Solar2D, so two things are shimmed in `test.lua`: its
+  `setvbuf("line")` is proxied (gopher-lua accepts only `no`/`full`), and the CLI's
+  own progress output is suppressed.
+
+## Errors and exit codes (a deliberate convention)
+
+A command signals a diagnosed failure by `log.failure(code, message, hint)`, which
+**raises a table** `{ kwikError = true, code, message, hint }`. `cli.lua` catches
+that and writes `kwik: <message>` + `hint: <hint>` to stderr and exits with
+`result.code`. Anything else that escapes a command is a CLI bug and exits **10**.
+
+Fixed taxonomy (`SPEC.md §13`) — use the right code, don't invent a new one:
+
+| Code | Meaning |
+|---|---|
+| 0 | success |
+| 1 | usage error |
+| 2 | `doctor` found a failure |
+| 3 | target exists / conflict (`--force` merges without overwriting), or project not in the state a flag requires |
+| 4 | network / GitHub API failure |
+| 5 | upstream release has no usable plugin asset |
+| 6 | `git` missing or clone failed |
+| 7 | Simulator not found |
+| 8 | module install failed |
+| 9 | not a kwik project (no `.kwik/project.json` manifest) |
+| 10 | Lua script error / CLI bug |
+
+Every error path should print what failed, why, and the exact next command.
+
+## Build & run
+
+```bash
+go build -o kwik ./cmd/kwik   # produces the `kwik` binary (Go 1.26+ required)
+./kwik version ; ./kwik help  # smoke test, no side effects
+./kwik doctor                 # outside a project: warns, exits 0
+```
+
+- `kwik` binary and `/dist/` are gitignored; the checked-in `kwik` file is a stale
+  build artifact, not source.
+- The Go module requires **Go 1.26.4+** (`go.mod`), and its only dependency is
+  `gopher-lua`.
+- `flag.Parse` in `cmd/kwik/main.go` stops at the first non-flag argument, so
+  subcommand flags (`kwik new MyBook --force`) arrive untouched in `flag.Args()`.
+  That is why global flags must precede the subcommand.
+- Most commands except `new`, `version`, `help` require a kwik project (a dir
+  containing `.kwik/project.json`), otherwise they exit 9. The manifest is loaded by
+  `lua/lib/project.lua`.
+
+## Simulator discovery (macOS is primary)
+
+Resolution order is `--solar2d <path>` → `KWIK_SOLAR2D_PATH` env → path remembered
+in the manifest → platform default. The Go candidate list is in
+`host/platform.go: simulatorCandidateList()`; `doctor` prints it when nothing is
+found. macOS default is
+`/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`.
+Skins dir is `~/Library/Application Support/Corona/Simulator/Skins`. Windows shells
+out to `update_kwik.bat`; Linux is unsupported.
+
+## Conventions worth knowing
+
+- **Lua comment style is `--`**, and Go files use `//`. Two filetypes sit side by
+  side in the repo.
+- **`lib.args` is intentionally generic**: `--flag value`, `--flag=value`, bare
+  `--bool`, and `--` to stop parsing. A flag repeated more than once collects every
+  value into an ordered list (this is what `--layer a --layer b` means); a single
+  occurrence stays a plain string. Helpers: `args.bool`, `args.list`, `args.value`.
+- **Command output** goes through `lib.log`: `step`/`ok`/`warn`/`fail`/`note`
+  (prefixed `==>`, ` ok`, `warn`, `fail`, `    `) plus `log.failure(code,msg,hint)`
+  for the exit-code path.
+- **`--json`** on a command returns a deterministic JSON payload (Go's JSON encoder
+  sorts keys, which is why the Go tests compare encoded JSON).
+- A kwik project is itself its own git repo; `kwik new` makes exactly one clean
+  initial commit.
+
+## Gotchas
+
+- **The LSP reports hundreds of false-positive "lua Lua Syntax Check" errors on
+  `.go` files** (`go.mod`, `cmd/kwik/main.go`, `host/*.go`, `test/go/*_test.go`). The Lua
+  language server is mis-parsing Go as Lua. Ignore every diagnostic whose path ends
+  in `.go`; only trust diagnostics on `.lua` files. (Real Lua diagnostics are the
+  `luarocks`/`lua_ls` warnings like `undefined-global kwik` — `kwik` is the injected
+  global, so those `undefined-global kwik` warnings are also expected noise.)
+- **`.gitignore` ignores scratch projects under `test/`.** `test/specs/`,
+  `test/internal/`, `test/e2e/`, and `test/reference-books/` are explicitly
+  re-included (they are tracked fixtures); everything else under `test/`
+  (e.g. `test/MyBook`, `test/sample-books`, generated build output) is **not**
+  committed and a kwik project there would become a submodule. Don't `git add` a
+  generated scratch project.
+- **The animation suite shares one build.** The first spec to run calls
+  `prepare()` once and the others reuse it; `zz_consistency_spec.lua` (the `zz_`
+  sorts last) re-reads every page at the end to catch a later spec that mutated an
+  already-passed page.
+- **`index.lua` is always merged, never replaced.** New pages append in order;
+  `--force-index` regenerates it destructively.
+- **`--lua-dir`, `--dry-run`, `--json`** are cross-cutting flags to reuse, not
+  reinvent. `--dry-run` previews without writing.
+
+## Reference docs in-repo
+
+- `SPEC.md` — the authoritative design/decision record (sections `§2` locked
+  decisions, `§13` error taxonomy, `§4` architecture, `§19-24` feature specs).
+  `§23` (asset library) and `§24` (syntax help) are planned, **not implemented**.
+- `docs/ISSUES.md` — open issues.
+- `docs/HANDOFF.md`, `docs/HANDOFF-asset.md`, `docs/HANDOFF-recording.md` — context for prior
+  work sessions; `docs/ROADMAP.md` — the cross-feature implementation order.
+- `test/README.md` — the full test-suite design, incl. the "public recipe vs
+  internal test" split.

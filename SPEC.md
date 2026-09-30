@@ -103,6 +103,8 @@ viable with D-E unchanged, and `env.lua`'s own installer prompt becomes a no-op 
 ```
 kwik5-CLI/
 ├── go.mod                    module github.com/<org>/kwik5-CLI
+├── embed.go                  go:embed all:lua (LuaFS)
+├── preload.go                PreloadLua: registers every lua/ file as a module
 ├── cmd/kwik/main.go          Go host: builds the gopher-lua VM, registers kwik.*,
 │                             runs the embedded lua/cli.lua with os.Args
 ├── host/                     thin syscall surface exposed to Lua
@@ -116,8 +118,7 @@ kwik5-CLI/
 │   ├── cli.lua               argv parsing + dispatch
 │   ├── lib/{args,log,ui,project,sim}.lua
 │   └── commands/{new,update,run,doctor,version}.lua
-└── tests/
-```
+└── test/go/                  Go unit / contract tests (package gotest)
 
 The Go side is deliberately dumb: it owns the VM, the embed, and OS primitives. Subcommand
 behaviour, option parsing, messages, prompts and exit codes are Lua. Adding a command means
@@ -419,7 +420,7 @@ Resolved and moved into §2 or implemented — see §18:
 - **Q1** — the B1 fix was committed and pushed to `develop` as `49c3676` by the owner, and
   `kwik new` now works end to end against upstream. The optional B2 guard and the release-
   pipeline change were **deferred by decision**: the tarball stays a manual upload, which is
-  now tracked as a future consideration in [ISSUES.md](ISSUES.md).
+  now tracked as a future consideration in [docs/ISSUES.md](docs/ISSUES.md).
 - **Q2** — locked: the Lua is embedded, with `--lua-dir` for development.
 - **Q3** — locked: macOS first, Windows later.
 - **Q4** — locked: module `github.com/kwiksher/kwik5-CLI`.
@@ -525,13 +526,14 @@ tracked. `run` calls the same helper for projects created before this existed.
 
 ```
 kwik5-CLI/
-├── go.mod, go.sum, .gitignore, SPEC.md, embed.go
+├── go.mod, go.sum, .gitignore, SPEC.md, embed.go, preload.go
 ├── cmd/kwik/main.go        Go host: VM, embed, preload, exit code
 ├── host/                   exec.go fs.go http.go platform.go json.go host.go
 ├── lua/
 │   ├── cli.lua             dispatch + exit-code contract
-│   ├── lib/                args log shell project sim release
-│   └── commands/           new update run doctor version help
+│   ├── lib/                args log shell project sim release editor template scaffold layer classes scene mustache http
+│   └── commands/           new update run doctor book page layer command interact request screenshot test version help
+├── test/go/                Go unit / contract tests (package gotest)
 └── kwik                    built binary (gitignored)
 ```
 
@@ -541,7 +543,7 @@ copied to `/tmp/kwik5-spike-backup/` before deletion.
 ## 19. Book and page scaffolding (`kwik book`)
 
 Status: **implemented** — `lua/lib/scaffold.lua`, `lua/commands/book.lua`,
-`lua/commands/page.lua`, `scaffold_test.go` (2026-09-29). Ports
+`lua/commands/page.lua`, `test/go/scaffold_test.go` (2026-09-29). Ports
 `Scripts/create_book.command` and `Scripts/create_book_class.command`
 (and the `.bat` twins, which are behaviourally identical)
 into the CLI, the same way `--editor` ports `startSolar2D.command`.
@@ -1577,7 +1579,7 @@ to read an error response. `download` is unchanged.
 
 The endpoint is under construction, so every layer is exercised against a stub:
 
-- **Go** — `interact_test.go` starts an `httptest` server, points `interact send --url <stub>`
+- **Go** — `test/go/interact_test.go` starts an `httptest` server, points `interact send --url <stub>`
   at it, and asserts method, path, `Content-Type` and JSON body, plus the failure, silence and
   unreachable exit codes; `host/http_test.go` covers the binding (table vs verbatim body, headers,
   non-2xx, unreachable).
