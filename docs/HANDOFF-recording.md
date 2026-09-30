@@ -1,10 +1,12 @@
 # Handoff — Simulator video recording (`kwik record`)
 
 A feature handoff for a future session. **Not implemented yet.** Read `HANDOFF.md`
-first for the repo state, then this. Paths are relative to the repository root unless they
-start with `docs/`; this document lives in `docs/`. The design is locked to **Option C** below
-(an in-Simulator capture loop driven by the HTTP server) — no OS-level
-`screencapture -v` and no CLI-side frame polling.
+first for the repo state, then this. **SPEC §25 is now the contract** (2026-09-30): it resolves
+the open questions in §10 and fixes the route surface, so implement from SPEC §25 and treat this
+file as the design rationale. Paths are relative to the repository root unless they start with
+`docs/`; this document lives in `docs/`. The design is locked to **Option C** below (an
+in-Simulator capture loop driven by the HTTP server) — no OS-level `screencapture -v` and no
+CLI-side frame polling.
 
 ---
 
@@ -204,20 +206,16 @@ Only `test/e2e/pages_spec.lua` launches the real Simulator — the headless
 
 ## 10. Open questions
 
-- **Subdirectory creation.** `display.save` writes under `baseDir`; creating
-  `system.TemporaryDirectory/kwikrec-<id>/` first needs a mkdir. If Solar2D's
-  `lfs` (or `os.execute("mkdir -p …")`) is not reliably available, keep the
-  flat-prefixed filenames suggested in §3.2. Decide with a one-line probe in the
-  running Simulator.
-- **`--seconds` vs `--frames`.** Both, with `--seconds` the friendly one;
-  `maxFrames` is what the route enforces.
-- **Remote Simulator.** Only then add `GET /api/recording/frame/<n>` and make
-  the CLI download frames instead of reading `dir`.
-- **Where e2e recordings live** — `.kwik/logs/record/<page>.mp4` proposed;
-  maybe `test/e2e/recordings/` is easier to collect (but it is inside `<test/*`,
-  gitignored).
-- **Do we need `kwik record --stop` (or a `status` route)** so a hand-run
-  recording can be stopped without waiting out `--seconds`?
+**Resolved in SPEC §25.9** (2026-09-30) — the table below is kept for context; implement from
+§25, not from this list.
+
+| Question | Resolution |
+|---|---|
+| Subdirectory vs flat frames | **Flat** `<id>-frame-%05d.png` in `system.TemporaryDirectory`; no `mkdir` dependency |
+| `--seconds` vs `--frames` | **Both**; `--seconds` default 5 s, `--frames` overrides; cap 1800 |
+| Remote Simulator | **Deferred**; no `frame/<n>` route in v1 |
+| Where e2e recordings live | `<project>/.kwik/logs/record/<page>.mp4` |
+| `--stop` / `status` route | **Yes** — `kwik record --stop`, backed by `GET /api/recording/status` |
 
 ## 11. Files this will touch
 
@@ -227,5 +225,5 @@ Only `test/e2e/pages_spec.lua` launches the real Simulator — the headless
 | `kwik5-CLI` | `lua/commands/recording.lua` | the `kwik record` command |
 | `kwik5-CLI` | `lua/cli.lua`, `lua/commands/help.lua` | register `record`, usage |
 | `kwik5-CLI` | `lua/commands/test.lua`, `test/e2e/e2e_support.lua` | `--record` wiring + `--record-hold` |
-| `kwik5-CLI` | `README.md`, `SPEC.md` (§5, §22), `test/README.md` | document the command |
+| `kwik5-CLI` | `README.md`, `SPEC.md` (§5, §25), `test/README.md` | document the command |
 | `kwik5-CLI` | `test/go/recording_test.go` (or a spec) | stub the routes, assert the request/ffmpeg/exit codes |

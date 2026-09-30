@@ -174,6 +174,7 @@ kwik interact send <layer> [flags]  Dispatch one synthetic event to the endpoint
 kwik interact sequence [flags]      Dispatch an ordered list of events               (§22)
 kwik request <method> <url> [flags] Send one HTTP request and print the response      (§22)
 kwik screenshot [path] [flags]      Save a PNG of the running Simulator's screen      (§22.7)
+kwik record [path] [flags]          Record the running Simulator to a video file       (§25)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
@@ -2287,3 +2288,165 @@ Aliases: `help actions` → `commands`, `help action` → `command`.
   and a missing-project exit 3.
 - A regression assertion for §24.2: `command add --actions '[{"command":"animation.playRandom",
   "params":{"filter":"","playOnce":true}}]'` is accepted, and `animation.playAll` is not.
+
+## 25. Simulator recording (`kwik record`)
+
+Status: **not implemented** — specified (2026-09-30). The design comes from
+`docs/HANDOFF-recording.md` (Option C: an in-Simulator capture loop driven by the HTTP server);
+this section is the CLI/plugin contract and resolves that handoff's open questions (§25.9). It
+reuses the machinery `kwik screenshot` already ships (§22.7).
+
+### 25.1 Goal
+
+Record the running Solar2D Simulator to a video: `kwik record` starts a frame-capture loop inside
+the Simulator, waits, stops it, and assembles the frames with `ffmpeg` into an `.mp4`. It must work
+without OS Screen Recording permission and without window chrome, and be usable by hand
+(`kwik record`) and from the end-to-end spec (`kwik test test/e2e --record`), so an animation or
+interaction can be reviewed (and analyzed by an AI) after the fact.
+
+### 25.2 Why the capture is inside the Simulator
+
+The OS route (`screencapture`) needs Screen Recording permission and a window id and captures the
+desktop; polling `/api/screenshot` from the CLI costs one HTTP round trip per frame. Instead the
+Simulator captures its own frames on a timer (the same `display.captureScreen` + `display.save`
+`serveScreenshot` uses), the CLI asks when to stop, and reads the frames off disk.
+
+### 25.3 Plugin routes (`kwik/server/`)
+
+A new `controller/recordingManager.lua`, wired like `interactionManager.lua`:
+
+```
+GET    /api/recording/start?fps=<n>&maxFrames=<n>[&force=1]  -> {id, dir, pattern, fps, frame}
+GET    /api/recording/stop                                    -> {id, dir, pattern, fps, frames}
+GET    /api/recording/status                                  -> {recording=true, id, frame, maxFrames} | {recording=false}
+DELETE /api/recording                                         -> {removed=true}
+```
+
+- `start` refuses with `{error="already recording", …}` while one is running, unless `force=1`
+  (cancel and restart). `maxFrames` is mandatory and capped by the route (1800).
+- `stop` cancels the timer and reports the frame count, the **absolute** directory, and the
+  filename pattern. A Simulator restart loses an in-flight recording — report `frames=0`, not an
+  error.
+- `status` lets `kwik record --stop` find and stop a hand-run recording.
+- `DELETE` removes the frame files.
+- `GET /api/recording/frame/<n>` is **deferred** (§25.9): only a remote Simulator needs it.
+
+### 25.4 The capture loop
+
+```lua
+-- start
+local id = "kwikrec-" .. os.time()            -- one recording at a time
+recording = { id = id, fps = fps, frame = 0, maxFrames = maxFrames,
+              dir = system.TemporaryDirectory, pattern = id .. "-frame-%05d.png" }
+recording.timer = timer.performWithDelay(math.floor(1000 / fps), function()
+  recording.frame = recording.frame + 1
+  local snap = display.captureScreen(false)
+  if snap then
+    display.save(snap, { filename = string.format(recording.pattern, recording.frame),
+                         baseDir = recording.dir })
+    snap:removeSelf()
+  end
+  if recording.frame >= recording.maxFrames then stop() end
+end)
+```
+
+`display.captureScreen(false)` + `display.save` is exactly `serveScreenshot`'s call; no new
+Solar2D API. `pattern` is a **flat** name (prefix + frame number) in
+`system.TemporaryDirectory`, so no `mkdir` is needed.
+
+### 25.5 Where the frames land
+
+`system.TemporaryDirectory` resolves to a real path on the CLI's machine
+(`~/Library/Application Support/Corona Simulator/…` on macOS), so `stop` returns an absolute `dir`
+and the CLI reads the `*.png` files directly with `kwik.fs` and feeds them to `ffmpeg`. No HTTP
+per frame for the local case; the remote `frame/<n>` download is deferred.
+
+### 25.6 CLI surface
+
+```
+kwik record [path] [--out <file>] [--url <base>] [--book <b> --page <p>]
+                   [--fps <n>] [--seconds <s> | --frames <n>]
+                   [--keep-frames] [--timeout <s>] [--force] [--stop] [--json]
+```
+
+Alias `rec` → `record`. A new `lua/commands/recording.lua`, registered in `lua/cli.lua`
+(`record = "commands.recording"`) and added to `help.lua`, like `screenshot`.
+
+### 25.7 Flow
+
+1. `project.require_project(root)`; default `--out` = `<project>/.kwik/logs/recording.mp4` (the
+   fixed-dir convention of `simulator.log` and `screenshot.png`).
+2. If `--book`/`--page`: `GET <base>/<book>/<page>` (the `render_page` helper `screenshot.lua`
+   uses).
+3. `GET <base>/api/recording/start?fps=<n>&maxFrames=<n>`.
+4. Wait `--seconds` (default **5**) or until `--frames` are reported, bounded by `--timeout`
+   (default duration + 10 s). A `^C`-interrupted run still stops in step 5.
+5. `GET <base>/api/recording/stop` → `{dir, pattern, frames, fps}`.
+6. Assemble with `ffmpeg` (§25.8). Missing `ffmpeg` → exit 3, frames kept, the directory named in
+   the message.
+7. Unless `--keep-frames`: `DELETE <base>/api/recording`.
+8. `--json` prints `{path, frames, fps, requestedFps, seconds, bytes, frames_dir}`.
+
+`kwik record --stop` skips steps 2–7: it reads `status`, `GET`s `stop`, and prints the frame info
+(no assembly), for a hand-run recording.
+
+Exit codes follow §13: **1** usage, **3** the server or `ffmpeg` failed, **4** the server is
+unreachable.
+
+### 25.8 `ffmpeg` assembly
+
+```
+ffmpeg -y -framerate <fps> -i <dir>/<pattern> -c:v libx264 -pix_fmt yuv420p \
+       -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" <out>
+```
+
+- `libx264` + `yuv420p` needs **even** width and height; the stage is 480 × 295, so the `scale`
+  filter is required.
+- `-framerate <fps>` is the *input* rate, kept equal to the recording fps so playback is real-time
+  even if the Simulator dropped frames. `--json` reports both `requestedFps` and the effective
+  `frames/seconds`; dropped frames are not a failure.
+- `.mp4` by default; `--out` ending `.mov` keeps H.264 in mov (`-f mov`).
+- `ffmpeg` runs via `kwik.exec` (capture `{code, stdout, stderr}`); a non-zero code is exit 3 with
+  the last stderr lines.
+
+### 25.9 Resolved questions (from `HANDOFF-recording.md` §10)
+
+1. **Flat frames, no subdirectory.** `display.save` writes `<id>-frame-%05d.png` directly in
+   `system.TemporaryDirectory`; no `mkdir` dependency, no probe.
+2. **Both `--seconds` and `--frames`.** `--seconds` is the friendly default (5 s); `--frames`
+   overrides it. `maxFrames = frames` or `seconds × fps`, capped at 1800.
+3. **Remote Simulator deferred.** No `frame/<n>` route in v1; the local path reads the returned
+   `dir`.
+4. **e2e recordings live in `<project>/.kwik/logs/record/<page>.mp4`.** `.kwik/logs/` is already
+   gitignored.
+5. **`--stop` exists**, backed by `GET /api/recording/status`.
+
+### 25.10 Guardrails
+
+- **Cap frames.** `stop`, `maxFrames`, and the route's absolute cap guard a forgotten recording; a
+  Simulator restart means "no frames", not an error.
+- **`captureScreen` is synchronous and allocates a texture per call.** 15 fps is a safe default;
+  60 will drop frames. Do not treat `frames < fps × seconds` as failure.
+- **One recording at a time.**
+- **No audio.** Out of scope.
+
+### 25.11 Test integration
+
+- `lua/commands/test.lua`: `--record` (and `--record-fps`, `--record-hold`) set
+  `KWIK_E2E_RECORD`; `test/e2e/e2e_support.lua` starts a recording around each page's `kwik run`,
+  holds `--record-hold <seconds>` (default 2) so the animation plays, then stops, assembles, and
+  writes `<project>/.kwik/logs/record/<page>.mp4`. A failed recording is a **warning**, not a page
+  failure.
+- `test/go/recording_test.go` stubs the routes and asserts the request bodies, the `ffmpeg`
+  invocation (PATH stub), the missing-`ffmpeg` exit 3, and the unreachable exit 4.
+
+### 25.12 Acceptance
+
+1. `kwik run test/sample-books`, then
+   `kwik record test/sample-books --book animation --page blink --fps 15 --seconds 3 --out /tmp/blink.mp4`
+   → the file exists, `ffprobe` reports ~3 s, `frames > 1`, and two extracted frames differ.
+2. `kwik test test/e2e --record` → one `.mp4` per page and the normal e2e results unchanged.
+3. `--seconds 600` without a stop does not run forever (the cap is reported).
+4. `ffmpeg` absent → exit 3, frames kept, the directory named.
+5. No Screen Recording permission is required; the frames are stage pixels (480 × 295 for the
+   editor skin), not the desktop.
