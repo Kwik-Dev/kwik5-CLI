@@ -203,6 +203,7 @@ layer/
 ├── add_shape_spec.lua  shape is the default; presets, colours, conflicts, dry-run
 ├── add_image_spec.lua  reuse an existing asset, or a generated dummy at 1x/2x/4x
 ├── action_spec.lua     a class's M.actions checked against the page's commands (SPEC §19.9)
+├── copy_action_spec.lua book new / page add: a copied class's M.actions, at creation severity
 ├── list_spec.lua       the read half, and the refusals
 ├── set_spec.lua        _properties.lua / class files, typing, --unset
 ├── remove_spec.lua     code + scene entry, --class, --images, all-or-nothing
