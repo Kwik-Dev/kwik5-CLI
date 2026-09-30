@@ -846,6 +846,28 @@ function M.page_tests(suite, page, commands, extra, opts)
     end
   end
 
+  -- A recipe that binds `--action onTap=actWitch` must land it in the class's
+  -- M.actions: the plugin's defaults leave `onTap = ""`, so without it a
+  -- generated button dispatches a nameless scene event and the endpoint reports
+  -- `sceneEvents = [""]`.
+  if commands:find("--action", 1, true) then
+    suite.test_generated_classes_carry_their_actions = function()
+      guard()
+      for _, line in ipairs(recipes[page]) do
+        local name = line:match("layer add%s+([%w_]+)")
+        local class = line:match("%-%-class%s+([%w_]+)")
+        local action = line:match("%-%-action%s+([^%s]+)")
+        if name and class and action then
+          local key, value = action:match("^([^=]+)=(.*)$")
+          local src = read(M.book_dir() .. "/components/" .. page .. "/layers/"
+            .. name .. "_" .. class .. ".lua") or ""
+          lunatest.assert_true(src:find(key .. '%s*=%s*"' .. value .. '"') ~= nil,
+            name .. "_" .. class .. " should bind " .. key .. "=" .. value)
+        end
+      end
+    end
+  end
+
   -- the raw `t1` block, printed so it can be copied, and checked to name exactly
   -- the reference scene's commands
   suite.test_reproducing_commands = function()

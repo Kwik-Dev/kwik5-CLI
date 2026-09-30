@@ -28,9 +28,9 @@ M.props = {
 local t1 = [[
 kwik page add interaction button --force --no-layer --project $PROJECT
 kwik layer add kwkcover --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#202020ff'
-kwik layer add kwkwitch --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ffffffff' --class button
+kwik layer add kwkwitch --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ffffffff' --class button --action onTap=actWitch
 kwik layer add kwkmask --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#00c000ff'
-kwik layer add readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff' --class button
+kwik layer add readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff' --class button --action onTap=actEn
 kwik layer add Candice --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#3050a080'
 kwik layer add langTxt --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ffff00ff'
 kwik layer add over --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff00ffff'
