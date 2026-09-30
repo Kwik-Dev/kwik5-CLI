@@ -671,7 +671,7 @@ local function add_page(root, book, page, name, opts)
 
     -- one file per class, rendered from the plugin's defaults
     for _, c in ipairs(opts.classes or {}) do
-      local class_opts = nil
+      local class_opts = { actions = opts.actions }
       local found = classes.locate(root, c)
       if found and found.template and found.template:match("layer_path%.lua$") then
         -- the path class reads `path.filename` at create time and fails when the
@@ -682,7 +682,7 @@ local function add_page(root, book, page, name, opts)
         if not kwik.fs.is_file(asset) then
           files[#files + 1] = { path = asset, content = layer.path_json(x, y) }
         end
-        class_opts = { path_filename = filename }
+        class_opts.path_filename = filename
       end
       local rendered, err = classes.render(root, c, name, class_opts)
       if not rendered then
@@ -740,6 +740,28 @@ local function number_flag(ctx, name)
   return n
 end
 
+-- parse_actions(ctx) -> { onTap = "actWitch", … } | nil
+--
+-- `--action onTap=actWitch` (repeatable) binds the class's M.actions table at
+-- generation time. A leading `actions.` is accepted too, so the same spelling as
+-- `layer set` works.
+local function parse_actions(ctx)
+  local list = args.list(ctx, "action")
+  if #list == 0 then
+    return nil
+  end
+  local out = {}
+  for _, item in ipairs(list) do
+    local key, value = item:match("^([^=]+)=(.*)$")
+    if not key then
+      log.failure(1, "--action needs name=value, got " .. tostring(item),
+        "for example: --action onTap=actWitch")
+    end
+    out[key:gsub("^actions%.%s*", "")] = value
+  end
+  return out
+end
+
 local function add_layers(ctx, root)
   local name = ctx.positional[2]
   if name == nil or name == "" then
@@ -766,6 +788,7 @@ local function add_layers(ctx, root)
     x = number_flag(ctx, "x"),
     y = number_flag(ctx, "y"),
     rotation = number_flag(ctx, "rotation"),
+    actions = parse_actions(ctx),
   }
 
   -- `--layer <file>` copies an existing layer file and its class siblings, the

@@ -297,6 +297,17 @@ function M.render(root, class, layer_name, opts)
     context.actionName = ""
   end
 
+  -- `--action onTap=actWitch` binds the class's M.actions table. The plugin's
+  -- defaults leave `onTap = ""`, so without this a generated button dispatches a
+  -- nameless scene event; the reference's exporter writes the action name from
+  -- the editor.
+  if opts and opts.actions then
+    context.actions = context.actions or {}
+    for key, value in pairs(opts.actions) do
+      context.actions[key] = value
+    end
+  end
+
   -- the class animates or reacts to this layer
   local properties = context.properties or {}
   properties.target = layer_name
