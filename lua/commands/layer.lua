@@ -82,25 +82,91 @@ local function read_scene(root, book, page)
   return src, path
 end
 
--- next_position(canvas, width, height, index) -> x, y
+-- Design -> content scale. `x`/`y` in the layer files are PAGE/DESIGN coords
+-- that `Application.getPosition` multiplies by 0.25, while `width`/`height` are
+-- content coords passed straight to `display.newRect`. Placement must therefore
+-- work in content space, or a layer's grid cell is four times too small.
+local SCALE = 0.25
+
+-- placed_rects(root, book, page, canvas, skip) -> { {x,y,w,h,oversized} }
 --
--- Place a generated layer at the centre of the next cell of the largest grid of
--- `width × height` cells that fits the canvas, so a page built one `layer add`
--- at a time tiles instead of stacking every layer on the canvas centre. When the
--- grid is full the next pass cascades by a small step, so it never sits exactly
--- on an earlier layer. A layer as large as the canvas is centred (one cell).
-local function next_position(canvas, width, height, index)
-  local cols = math.max(1, math.floor(canvas.width / width))
-  local rows = math.max(1, math.floor(canvas.height / height))
-  local cells = cols * rows
-  local cell = index % cells
-  local pass = math.floor(index / cells)
-  local col = cell % cols
-  local row = math.floor(cell / cols)
-  local step = math.floor(math.min(canvas.width, canvas.height) / 40)
-  local x = (col + 0.5) * canvas.width / cols + pass * step
-  local y = (row + 0.5) * canvas.height / rows + pass * step
-  return math.floor(x + 0.5), math.floor(y + 0.5)
+-- The content-space rectangles of the layers already on the page, read from
+-- their generated files. `skip` is the layer being replaced, whose old slot must
+-- not block the new one. A layer bigger than the content canvas is marked
+-- `oversized`: it can never be placed without overlap, so it is ignored as an
+-- obstacle and centred instead of pushing every later layer off the screen.
+local function placed_rects(root, book, page, canvas, skip)
+  local dir = layers_dir(root, book, page)
+  local src = read_scene(root, book, page)
+  local entries = src and scene.parse(src) or {}
+  local cw, ch = canvas.width * SCALE, canvas.height * SCALE
+
+  local out = {}
+  for _, e in ipairs(entries or {}) do
+    if e.name ~= skip then
+      local file = kwik.fs.read(dir .. "/" .. e.name .. ".lua")
+      local x = file and tonumber(file:match("\n%s*x%s*=%s*([%-%d%.]+)"))
+      local y = file and tonumber(file:match("\n%s*y%s*=%s*([%-%d%.]+)"))
+      local w = file and tonumber(file:match("\n%s*width%s*=%s*([%-%d%.]+)"))
+      local h = file and tonumber(file:match("\n%s*height%s*=%s*([%-%d%.]+)"))
+      if x and y and w and h then
+        out[#out + 1] = {
+          x = x * SCALE - w / 2,
+          y = y * SCALE - h / 2,
+          w = w,
+          h = h,
+          oversized = w > cw or h > ch,
+        }
+      end
+    end
+  end
+  return out
+end
+
+-- next_position(canvas, width, height, occupied) -> x, y (design coords)
+--
+-- Place a generated layer in the first free spot of the content canvas, scanned
+-- top-left to bottom-right, so a page built one `layer add` at a time packs
+-- instead of stacking layers on each other. `occupied` is what `placed_rects`
+-- returned; a fitting layer avoids every non-oversized rectangle, and a layer
+-- bigger than the screen (the presets `m`/`l`/`ll` are) is centred, because no
+-- position could avoid the overlap.
+local function next_position(canvas, width, height, occupied)
+  local cw, ch = canvas.width * SCALE, canvas.height * SCALE
+  local gap = 4
+
+  local function collides(x, y)
+    for _, o in ipairs(occupied or {}) do
+      if not o.oversized
+        and x < o.x + o.w + gap and o.x < x + width + gap
+        and y < o.y + o.h + gap and o.y < y + height + gap then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- a layer larger than the screen has no overlap-free position
+  if width > cw or height > ch then
+    return math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
+  end
+
+  local step = math.max(1, math.floor(math.min(cw, ch) / 60))
+  local y = 0
+  while y + height <= ch do
+    local x = 0
+    while x + width <= cw do
+      if not collides(x, y) then
+        return math.floor((x + width / 2) / SCALE + 0.5),
+               math.floor((y + height / 2) / SCALE + 0.5)
+      end
+      x = x + step
+    end
+    y = y + step
+  end
+
+  -- the canvas is over-full: centre it so it is at least visible
+  return math.floor(canvas.width / 2 + 0.5), math.floor(canvas.height / 2 + 0.5)
 end
 
 -- ---------------------------------------------------------------------------
@@ -521,15 +587,18 @@ local function add_page(root, book, page, name, opts)
     if not width then
       log.failure(1, height, USAGE)
     end
-    -- tile the page: the index names the layer in the scene, so replacing one
-    -- with --force keeps its slot and adding keeps advancing the grid
-    local index = #entries
-    for i, e in ipairs(entries) do
-      if e.name == name then
-        index = i - 1
-      end
+    -- place the layer: replacing one with --force keeps its coordinates, and a
+    -- new one packs into the first free spot (next_position)
+    local x, y
+    if existing and opts.force and not opts.x and not opts.y then
+      local prev = kwik.fs.read(layers .. "/" .. name .. ".lua")
+      x = prev and tonumber(prev:match("\n%s*x%s*=%s*([%-%d%.]+)"))
+      y = prev and tonumber(prev:match("\n%s*y%s*=%s*([%-%d%.]+)"))
     end
-    local x, y = next_position(canvas, width, height, index)
+    if not x or not y then
+      local occupied = placed_rects(root, book, page, canvas, existing and name)
+      x, y = next_position(canvas, width, height, occupied)
+    end
     x = opts.x or x
     y = opts.y or y
     local rotation = opts.rotation or 0

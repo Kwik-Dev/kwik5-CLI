@@ -10,6 +10,18 @@ local function layer_file(name)
   return S.layers_dir() .. "/" .. name .. ".lua"
 end
 
+-- geometry(name) -> the layer's content-space rect. The file stores design
+-- `x`/`y` (scaled by 0.25 at runtime) and content `width`/`height`, so the two
+-- are converted the way Application.getPosition does before comparing.
+local function geometry(name)
+  local src = S.read(layer_file(name))
+  local function num(key)
+    return tonumber(src:match("\n%s*" .. key .. "%s*=%s*([%-%d%.]+)"))
+  end
+  local w, h = num("width"), num("height")
+  return { x = num("x") * 0.25 - w / 2, y = num("y") * 0.25 - h / 2, w = w, h = h }
+end
+
 function M.test_creates_a_rectangle_by_default()
   S.reset()
   lunatest.assert_equal(0, S.add("star"))
@@ -24,27 +36,36 @@ function M.test_creates_a_rectangle_by_default()
   lunatest.assert_equal("bg,star", S.scene_names())
 end
 
-function M.test_geometry_is_the_m_preset_tiled_on_the_canvas()
+-- A preset bigger than the content canvas cannot avoid overlap, so it is
+-- centred rather than packed. `m` is 960x640 content, twice the 480x320 screen.
+function M.test_an_oversized_preset_is_centred()
   S.reset()
   lunatest.assert_equal(0, S.add("star"))
   local src = S.read(layer_file("star"))
-  -- landscape canvas is 1920x1280, so m is 960x640 and two fit per row/column;
-  -- the project already has `bg`, so `star` takes the next cell (top-right)
   lunatest.assert_match("width    =  960", src)
   lunatest.assert_match("height    =  640", src)
-  lunatest.assert_match("x        = 1440", src)
-  lunatest.assert_match("y        = 320", src)
+  lunatest.assert_match("x        = 960", src)
+  lunatest.assert_match("y        = 640", src)
 end
 
-function M.test_layers_tile_instead_of_stacking_on_the_centre()
+-- Small layers pack instead of stacking on the centre, and the packing works in
+-- content space: the old code treated a layer's content width as design units,
+-- so 64x64 layers sat 16 content pixels apart and overlapped 48 pixels.
+function M.test_layers_tile_without_overlapping()
   S.reset()
-  lunatest.assert_equal(0, S.add("a"))
-  lunatest.assert_equal(0, S.add("b"))
-  -- bg is top-left, `a` top-right, `b` bottom-left: no two share a position
-  lunatest.assert_match("x        = 1440", S.read(layer_file("a")))
-  lunatest.assert_match("y        = 320", S.read(layer_file("a")))
-  lunatest.assert_match("x        = 480", S.read(layer_file("b")))
-  lunatest.assert_match("y        = 960", S.read(layer_file("b")))
+  lunatest.assert_equal(0, S.add("a", "--size", "ss"))
+  lunatest.assert_equal(0, S.add("b", "--size", "ss"))
+
+  local a, b = geometry("a"), geometry("b")
+  lunatest.assert_true(a.x ~= b.x or a.y ~= b.y, "a and b share a position")
+  lunatest.assert_false(
+    a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h,
+    "a and b overlap")
+  -- and both fit on the 480x320 content canvas
+  lunatest.assert_true(a.x >= 0 and a.x + a.w <= 480 and a.y >= 0 and a.y + a.h <= 320,
+    "a is off the content canvas")
+  lunatest.assert_true(b.x >= 0 and b.x + b.w <= 480 and b.y >= 0 and b.y + b.h <= 320,
+    "b is off the content canvas")
 end
 
 function M.test_an_explicit_position_and_rotation()
