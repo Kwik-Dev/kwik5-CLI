@@ -134,16 +134,21 @@ function M.parse_color(value)
   if value == nil or value == "" then
     return nil, "no colour"
   end
-  local hex = M.COLORS[value:lower()] or (value:match("^#?%x%x%x%x%x%x$") and value) or nil
+  local v = value:lower()
+  -- #rrggbb (opaque) or #rrggbbaa, so a dummy image can be translucent. The
+  -- reference's image layers are transparent PNGs; an opaque stand-in would
+  -- hide whatever its bounding box overlaps.
+  local hex = M.COLORS[v] or (v:match("^#?%x%x%x%x%x%x%x%x$") and v)
+    or (v:match("^#?%x%x%x%x%x%x$") and v) or nil
   if not hex then
-    return nil, "invalid colour " .. tostring(value) .. ": use a name or #rrggbb"
+    return nil, "invalid colour " .. tostring(value) .. ": use a name or #rrggbb[aa]"
   end
   hex = hex:gsub("^#", "")
-  local r, g, b = hex:sub(1, 2), hex:sub(3, 4), hex:sub(5, 6)
+  local r, g, b, a = hex:sub(1, 2), hex:sub(3, 4), hex:sub(5, 6), hex:sub(7, 8)
   local function part(p)
     return tonumber(p, 16) / 255
   end
-  return { r = part(r), g = part(g), b = part(b), a = 1 }
+  return { r = part(r), g = part(g), b = part(b), a = a ~= "" and part(a) or 1 }
 end
 
 function M.rgba_table(color)

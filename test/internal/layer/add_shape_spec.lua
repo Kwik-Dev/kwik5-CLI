@@ -111,6 +111,14 @@ function M.test_colour_is_written_into_the_fill()
   lunatest.assert_match("color    = { 1, 0, 0, 1 }", S.read(layer_file("star")))
 end
 
+-- `#rrggbbaa` makes a dummy translucent, so overlapping image stand-ins blend
+-- instead of one hiding the other (the reference's image layers are transparent).
+function M.test_colour_alpha_is_written_into_the_fill()
+  S.reset()
+  lunatest.assert_equal(0, S.add("star", "--color", "#ff000080"))
+  lunatest.assert_match("color    = { 1, 0, 0, 0.5019607843137255 }", S.read(layer_file("star")))
+end
+
 function M.test_an_existing_layer_is_a_conflict_unless_forced()
   S.reset()
   lunatest.assert_equal(0, S.add("star"))
