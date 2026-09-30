@@ -9,7 +9,7 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 19 open — 0 High, 8 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
+Summary: 25 open — 5 High, 9 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
 issue **#1** is parked as a future consideration; all four are kept in place for reference.
 
 ---
@@ -254,6 +254,107 @@ In `~/GitHub/kwik5-project-template`: 618 mode-only diffs (`100644` → `100755`
 `core.fileMode false`), 6 untracked copy artifacts (`._*` AppleDouble files,
 `Scripts/__pycache__/`), and uncommitted work in `Scripts/create_layered_psd.py` (+75/−17)
 plus untracked `Scripts/create_layered_psd_simple.py`. None of it is the CLI's doing.
+
+---
+
+## Upstream — `kwik5-plugin` class templates
+
+Found while building the `asset` reference book (`test/reference-books`), which has to be valid,
+runnable Lua. All four are in `kwik5-plugin/resources/template/components/pageX/` (and the CLI's
+renderer that fills them), and all four make `kwik layer add --class …` emit **invalid Lua** for
+the affected class.
+
+## #24 — `video_png` template emits a missing comma  [High] [verified]
+
+`replacement/layer_video_png.lua` renders
+
+```lua
+    prefix = "img",
+    suffix = ""
+    numOfImages= 1000
+```
+
+— no comma after `suffix`, so the generated class is a syntax error. Reproduced with
+`kwik layer add rect_0 --class video_png`; the reference book's copy carries the comma by hand.
+
+## #25 — `sprite` template serialises a table as its address  [High] [verified]
+
+`replacement/defaults/sprite.lua` has `sequenceData.test.frames = {1, 2}`. The template renders it
+through Mustache, which stringifies the table, so the class file contains
+
+```lua
+          { name = "test",
+            frames = { table: 0x115eccae1c80 },
+```
+
+— invalid Lua, and non-deterministic. Reproduced with `kwik layer add rect_0 --class sprite`; the
+reference book's copy writes `frames = { 1, 2 }`.
+
+## #26 — `sync` template renders colour tables empty  [High] [verified]
+
+`replacement/defaults/sync.lua` has `fontColor = {0,0,1}` (three positional values). The template
+reads the named form, and `lib/classes.lua:normalize` only rewrites a **four**-element table, so
+the class file contains
+
+```lua
+    fontColor   =  { , , ,  },
+    fontColorHi =  { , , ,  },
+```
+
+— invalid Lua. Reproduced with `kwik layer add rect_0 --class sync`; the reference book's copy
+writes `{ 0, 0, 1 }` / `{ 1, 1, 0 }`.
+
+## #27 — `video_png` class requires the wrong component  [Medium] [verified]
+
+`replacement/layer_video_png.lua` ends with
+
+```lua
+return require("components.kwik.layer_video").set(M)
+```
+
+but the runtime for the class is `components.kwik.layer_video_png` (which reads
+`assetDir .. props.url .. "/" .. props.prefix`). A generated `video_png` class therefore loads the
+plain-video component. The reference book keeps the template's line, because the book records what
+the generator produces today; this issue tracks the upstream fix.
+
+---
+
+## #28 — `layer add --image` renders a layer that errors at runtime  [High] [fixed upstream, not released]
+
+`shape/new_image.lua` calls `M:setPropsFromDisplayObject(layerProps)`. The function reads globals
+`name`/`type`, which the generated file never declares, so the page dies as soon as the layer is
+required:
+
+```
+ERROR: Runtime error ?:0: attempt to concatenate global 'name' (a nil value)
+  in function 'setPropsFromDisplayObject'
+  App/asset/components/image/layers/bg.lua:39: in main chunk
+```
+
+The exporter's own image layers call `M:setProps(layerProps)` and render. Found by the reference
+book's e2e run (`test/e2e`, `asset/image`). **Already fixed in `kwik5-plugin@develop`**
+(`bd95508 fix(new_image): use setProps …`), but the released plugin tarball
+(`20260518-1743`) still carries the old template — so an installed project still generates the
+broken layer. Same shape as #19: the fix exists, the artifact does not. The reference's `bg.lua`
+calls `setProps` as the workaround; once the next release ships it is what `layer add --image`
+will produce anyway.
+
+## #29 — a class name containing `_` breaks `layerMod`  [High] [verified]
+
+A class file opens with `local layerProps = require(M.layerMod).layerProps or {}`. The plugin
+derives `layerMod` by stripping **one** trailing `_<word>`, so for `rect_0_video_png` it resolves
+to `…layers.rect_0_video`:
+
+```
+ERROR: Runtime error …: module 'App.asset.components.video_png.layers.rect_0_video' not found
+  App/asset/components/video_png/layers/rect_0_video_png.lua:2: in main chunk
+```
+
+`video_png` is the only shipped class whose name has an underscore, which is why only it breaks;
+`rect_0_video` (one `_word`) resolves correctly. Fixing it needs the layer name, which the
+derivation cannot know from the file name alone — the plugin should take it from the scene's
+`class={ … }` entry. Found by the reference book's e2e run (`asset/video_png`); the reference's
+class pins `M.layerMod = "App.asset.components.video_png.layers.rect_0"` as the workaround.
 
 ---
 
