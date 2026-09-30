@@ -18,6 +18,8 @@ local COMMANDS = {
   page = "commands.page",
   layer = "commands.layer",
   command = "commands.command",
+  interact = "commands.interact",
+  request = "commands.request",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
@@ -27,6 +29,8 @@ local ALIASES = {
   init = "new",
   sim = "run",
   open = "run",
+  dispatch = "interact",
+  mouse = "interact",
 }
 
 function M.main(argv)
