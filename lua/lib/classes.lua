@@ -44,6 +44,15 @@ function M.exists(root, class)
   return defaults_path(root, class) ~= nil
 end
 
+-- group(root, class) -> the group whose `defaults/` ships the class | nil
+--
+-- `locate` also needs a class template; `kwik help classes` lists every class
+-- the plugin ships, so it asks for the group on its own.
+function M.group(root, class)
+  local _, group = defaults_path(root, class)
+  return group
+end
+
 -- known(root) -> the class names the installed plugin provides
 function M.known(root)
   local out = {}
@@ -205,20 +214,37 @@ end
 -- builds from the PSD. Rebuild it from the plugin's `filters.json` so a class
 -- generated from scratch has a `filterTable` entry instead of an empty one.
 local EFFECT_GROUPS = { "filter", "composite", "generator" }
-local function apply_effect(context, defaults_path)
+
+-- effect_of(context) -> group, effect: the filter/composite/generator table the
+-- defaults enable, if any.
+local function effect_of(context)
   for _, group in ipairs(EFFECT_GROUPS) do
     local effect_table = context[group]
     if type(effect_table) == "table" and effect_table.effect then
-      local effect = effect_table.effect
-      context[effect] = true
-      local params = filter_params(defaults_path, group .. "." .. effect)
-      if params then
-        context.from = flatten(params)
-        context.to = flatten(params)
-      end
-      return
+      return group, effect_table.effect
     end
   end
+end
+
+local function flatten_effect(context, path)
+  local group, effect = effect_of(context)
+  if not group then
+    return
+  end
+  local params = filter_params(path, group .. "." .. effect)
+  if params then
+    context.from = flatten(params)
+    context.to = flatten(params)
+  end
+end
+
+local function apply_effect(context, defaults_path)
+  local _, effect = effect_of(context)
+  if not effect then
+    return
+  end
+  context[effect] = true
+  flatten_effect(context, defaults_path)
 end
 
 -- a safety net for anything the table above missed: `= ,` / `= }` / a bare
@@ -327,6 +353,41 @@ function M.render(root, class, layer_name, opts)
     return nil, "cannot render " .. found.template .. ": " .. tostring(rendered)
   end
   return wrap(repair(rendered), root, class)
+end
+
+-- printable(value[, depth]) -> value
+--
+-- The defaults modules also carry implementation: the filter class's
+-- `filterTable` is a table of `set`/`get` functions. A function has no JSON form
+-- and prints as an address, so drop it — `help class` describes the syntax, and
+-- its `--json` payload has to stay deterministic.
+local function printable(value, depth)
+  if type(value) ~= "table" or depth > 8 then
+    return value
+  end
+  local out = {}
+  for k, v in pairs(value) do
+    if type(v) ~= "function" then
+      out[k] = printable(v, depth + 1)
+    end
+  end
+  return out
+end
+
+-- defaults(root, class) -> table | nil, reason
+--
+-- The starting table of a class, read exactly the way `render` reads it: the
+-- class's `defaults/<class>.lua`, normalized, with the effect group's
+-- `filters.json` parameters flattened into `from`/`to` (SPEC.md §24.4 — what
+-- `help class` prints is what `layer add --class` generates).
+function M.defaults(root, class)
+  local found, reason = M.locate(root, class)
+  if not found then
+    return nil, reason
+  end
+  local out = load_defaults(found.defaults)
+  flatten_effect(out, found.defaults)
+  return printable(out, 0)
 end
 
 return M
