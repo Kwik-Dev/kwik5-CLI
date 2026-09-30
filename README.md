@@ -83,8 +83,8 @@ page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
-           --dummy-size <same>   --color <name|#rrggbb>
-           --dummy-color <name|#rrggbb>   --no-dummy   --force
+           --dummy-size <same>   --color <name|#rrggbb[aa]>
+           --dummy-color <name|#rrggbb[aa]>   --action <key>=<value>   --no-dummy   --force
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
@@ -309,6 +309,10 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   `assets/images/<page>/<layer>_Path_open.json` (a small four-point curve around the layer)
   when the exporter's own curve is not there, and points the class at it — the same idea as a
   dummy image. An existing file is left alone.
+- **`--class c` generates the class from the plugin's defaults**, and `--action <key>=<value>`
+  (repeatable) binds one entry of its `M.actions` table. The plugin's `button` default leaves
+  `onTap = ""`, so a generated button dispatches a *nameless* scene event; `--action
+  onTap=actWitch` writes the action name the runtime relays to `UI.scene`.
 - **`layer set` writes the durable override**, `<layer>_properties.lua`, creating it when the
   page only has the generated layer. With `--class <name>` it writes the class file's
   `M.properties`, and `layerOptions.<key>` addresses `M.layerOptions`. Values are typed —

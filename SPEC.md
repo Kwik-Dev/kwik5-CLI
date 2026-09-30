@@ -924,6 +924,14 @@ effect — the plugin's own `defaults/filters.json` supplies the parameters. The
 specs assert this contract against the reference's own class file, because a class that
 merely compiles can still fail the moment the Simulator loads the page.
 
+**`--action <key>=<value>` binds the class's `M.actions` table** (repeatable; a leading
+`actions.` is accepted). The defaults carry placeholders — `interaction/defaults/button.lua`
+leaves `onTap = ""` — so without it a generated button has no action name to relay and its
+tap reaches `UI.scene` as a nameless event. The exporter writes the real name from the
+editor (`onTap = "actWitch"`); `kwik layer add … --class button --action onTap=actWitch`
+does the same. `layer set --class` can still edit `M.properties` afterwards (`eventType`,
+`mask`, `over`), but the action binding is generation-time.
+
 `kwik layer list` reads only the **scene**, so it cannot show that: it reports which layers
 and classes a page names, not what their files contain. `kwik layer get <layer>` prints each
 own file's path, size and digest (`--class`, `--content`, `--json`), and `kwik layer diff
