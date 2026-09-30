@@ -64,8 +64,9 @@ Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `inter
 implemented yet** — the **Asset library** section below is the planned usage, kept next to the
 commands it completes.
 
-All commands except `new`, `version` and `help` require a project created by `kwik new`
-(a directory containing `.kwik/project.json`), otherwise they exit 9.
+Most commands require a project created by `kwik new` (a directory containing
+`.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
+`request`, `test` and `version`.
 
 ### Flags
 

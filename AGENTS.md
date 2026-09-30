@@ -11,13 +11,17 @@ non-obvious stuff you would otherwise trip over.
 
 ```
 cmd/kwik/main.go   Go host: new gopher-lua state, register kwik.*, run lua/cli.lua with os.Args
+embed.go           //go:embed all:lua — the LuaFS the host loads
+preload.go         PreloadLua: registers every lua/ file as a module
 host/              thin syscall surface exposed to Lua — contains NO CLI logic
-  exec.go  fs.go  http.go  image.go  json.go  platform.go
+  exec.go  fs.go  http.go  image.go  json.go  platform.go  host.go (Register)
 lua/               ALL CLI logic lives here (go:embed all:lua)
   cli.lua          argv dispatch + exit-code contract
-  lib/             args, log, project, sim, shell, template, scene, layer, ...
+  lib/             args, log, project, sim, shell, template, scene, layer,
+                   action, classes, mustache, editor, http, release
   commands/        new, update, run, doctor, book, page, layer, command,
-                   interact, request, screenshot, test, version, help, update
+                   interact, request, screenshot, test, version, help
+test/go/           Go unit / contract tests for the Lua libs (package gotest)
 ```
 
 - **`kwik` (the global table) is the only bridge from Lua to Go.** It is built in
@@ -101,9 +105,9 @@ go build -o kwik ./cmd/kwik   # produces the `kwik` binary (Go 1.26+ required)
 - `flag.Parse` in `cmd/kwik/main.go` stops at the first non-flag argument, so
   subcommand flags (`kwik new MyBook --force`) arrive untouched in `flag.Args()`.
   That is why global flags must precede the subcommand.
-- Most commands except `new`, `version`, `help` require a kwik project (a dir
-  containing `.kwik/project.json`), otherwise they exit 9. The manifest is loaded by
-  `lua/lib/project.lua`.
+- Most commands require a kwik project (a dir containing `.kwik/project.json`) and
+  exit 9 without one; the exceptions are `new`, `doctor`, `help`, `request`, `test`
+  and `version`. The manifest is loaded by `lua/lib/project.lua`.
 
 ## Simulator discovery (macOS is primary)
 
@@ -162,19 +166,22 @@ out to `update_kwik.bat`; Linux is unsupported.
 ## Reference docs in-repo
 
 Read **`docs/HANDOFF.md` first** (current state), then `docs/ISSUES.md` /
-   `docs/ROADMAP.md`; usage is `README.md`, design is `SPEC.md`. The repo's working
-   discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
-   *before* its code, and keep the handoff current.
+`docs/ROADMAP.md`; usage is `README.md`, design is `SPEC.md`. The repo's working
+discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
+*before* its code, and keep the handoff current.
 
 - `docs/` holds the narrative: `HANDOFF.md` (state), `HANDOFF-asset.md`
-   (SPEC §23, asset library), `HANDOFF-recording.md` (`kwik record`, no spec yet),
-   `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
-    dependency × risk).
-- `SPEC.md` — the authoritative design/decision record (sections `§2` locked
-  decisions, `§13` error taxonomy, `§4` architecture, `§19-24` feature specs).
-  `§23` (asset library) and `§24` (syntax help) are planned, **not implemented**.
-- `docs/ISSUES.md` — open issues.
-- `docs/HANDOFF.md`, `docs/HANDOFF-asset.md`, `docs/HANDOFF-recording.md` — context for prior
-  work sessions; `docs/ROADMAP.md` — the cross-feature implementation order.
+  (SPEC §23, asset library), `HANDOFF-recording.md` (`kwik record`, no spec yet),
+  `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
+  dependency × risk).
+- `SPEC.md` — the authoritative design/decision record (`§2` locked decisions,
+  `§13` error taxonomy, `§4` architecture, `§19-24` feature specs). `§23`
+  (asset library) and `§24` (syntax help) are planned, **not implemented**.
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
+
+This repo is `kwiksher/kwik5-CLI` (private, default branch `main`); it sits on a
+GitButler workspace (`gitbutler/workspace`, feature branches stack on it). The
+CLI's `interact`/`screenshot` depend on a **sibling repo `~/GitHub/kwik5-plugin`**,
+and `test/sample-books` symlinks into it — both live outside this tree, so a change
+there can break a CLI test here.
