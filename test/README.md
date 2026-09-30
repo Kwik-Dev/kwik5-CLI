@@ -290,7 +290,7 @@ tables (the interaction recipes).
 `interaction_support.lua` reproduces the pages that use action commands (`button`, `shake`,
 `spin`, `swipe`) **from scratch**: `book new interaction <pages> --no-layer` lays down the book,
 the plugin's `components/pageX` (the `shape/` templates and the `<group>/` class defaults) and
-`commands/pageX` templates and `editor/action/_model.lua` are copied in, and then each page's
+`commands/pageX` templates and `commands/model.lua` are copied in, and then each page's
 `t1` runs: `page add --no-layer`, one `layer add … --class …` per scene layer, and one
 `command add --from <reference module>` per scene command. Nothing is read from the reference's
 layer files — only its scenes (the target), its command modules (the opt-in import), and, for the

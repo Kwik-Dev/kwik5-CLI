@@ -1,8 +1,10 @@
 -- lib.action — command actions (SPEC.md §19.10).
 --
--- The editor's action system (`kwik/editor/action/`) builds an ActionCommand: a
--- named, ordered list of `{ command = "<class>.<verb>", params = { … } }`, whose
--- vocabulary is `editor/action/_model.lua`. The editor renders that model to
+-- The editor's action system builds an ActionCommand: a named, ordered list of
+-- `{ command = "<class>.<verb>", params = { … } }`, whose vocabulary is
+-- `M.commands` in `resources/template/commands/model.lua`. That is the catalog
+-- the editor's action-command builder reads, and its verbs match `actionX.lua`
+-- and the runtime `AC.*` helpers. The editor renders that model to
 -- `commands/<page>/<name>.lua` (from the plugin's `actionX.lua` template) and
 -- writes the paired `models/<page>/commands/<name>.json`.
 --
@@ -23,13 +25,13 @@ function M.template(root)
 end
 
 function M.model_path(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/kwik/editor/action/_model.lua"
+  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/model.lua"
 end
 
 -- catalog(root) -> { <class> = { <verb> = params } } | nil, reason
 --
--- `_model.lua` is a plain Lua chunk (`M = {} … return M`), evaluated in an
--- empty environment so a file that reaches for `require`/`os` simply yields
+-- `commands/model.lua` is a plain Lua chunk (`M = {} … return M`), evaluated in
+-- an empty environment so a file that reaches for `require`/`os` simply yields
 -- nothing rather than running anything. gopher-lua reserves `goto` (Lua 5.2)
 -- while the catalog uses it as a table key (`web.goto`), so it is renamed around
 -- the load and renamed back afterwards.
