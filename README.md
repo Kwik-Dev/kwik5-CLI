@@ -115,6 +115,17 @@ asset link <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page
 asset unlink <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
            --force   --dry-run   --json   --project <path>
 asset sync [<book>]   --prune   --dry-run   --json   --project <path>
+interact  [list]   --book <b>   --page <p>   --json   --project <path>
+interact send <layer>   --book <b>   --page <p>   --class <c>   --table <t>
+           --channel <n>   --num-taps <n>   --phase <p>   --x <n>   --y <n>
+           --delta-x <n>   --delta-y <n>   --direction <d>   --id <n>
+           --no-target   --settle-ms <n>   --url <base>   --path <p>   --timeout <s>
+           --dry-run   --expect-events <e>   --expect-no-events   --json
+interact sequence   --file <events.json> | --events '<json>'   (send flags)   --json
+request   <method> <url>   --json-body <j> | --body <b> | --file <f>
+           --header <h>   --timeout <s>   --fail   --json
+screenshot [path]   --out <file>   --url <base>   --book <b>   --page <p>
+           --timeout <s>   --json   --project <path>
 version --json
 help      (the §24 syntax topics are not implemented yet; bare `kwik help` is the usage page)
 ```
