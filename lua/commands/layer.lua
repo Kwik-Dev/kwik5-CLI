@@ -82,6 +82,116 @@ local function read_scene(root, book, page)
   return src, path
 end
 
+-- ---------------------------------------------------------------------------
+-- class actions ↔ page commands (SPEC.md §19.9)
+-- ---------------------------------------------------------------------------
+
+-- A class's `M.actions` names the page commands it relays (`button.onTap =
+-- "actWitch"`). A name the page's scene does not list, or whose module or model
+-- is missing, is a class the runtime cannot dispatch to — the silent bug that
+-- cost the interaction-endpoint round. `layer add` refuses one (exit 3);
+-- `layer get` only reports it.
+local ACTION_DETAIL = {
+  ["unknown command"] = "no command %s on %s",
+  ["no module"] = "command %s has no module",
+  ["no model"] = "command %s has no model",
+}
+
+-- binding_status(root, book, page, commands, value) -> status
+--
+-- `commands` is the page's command set. Status is `ok`, `unknown command`,
+-- `no module` or `no model`.
+local function binding_status(root, book, page, commands, value)
+  if not commands[value] then
+    return "unknown command"
+  end
+  if not kwik.fs.is_file(scaffold.command_module_path(root, book, page, value)) then
+    return "no module"
+  end
+  if not kwik.fs.is_file(scaffold.command_model_path(root, book, page, value)) then
+    return "no model"
+  end
+  return "ok"
+end
+
+-- command_names(src) -> set, { name, … }
+local function command_names(src)
+  local names = scene.parse_commands(src) or {}
+  local set = {}
+  for _, n in ipairs(names) do
+    set[n] = true
+  end
+  return set, names
+end
+
+-- sorted_keys(t) -> { key, … }
+local function sorted_keys(t)
+  local keys = {}
+  for k in pairs(t or {}) do
+    keys[#keys + 1] = k
+  end
+  table.sort(keys)
+  return keys
+end
+
+-- check_actions(root, book, page, src, opts) -> { warning, … }
+--
+-- Validate each generated class's effective M.actions against the page's
+-- commands. A non-empty binding that does not resolve is exit 3; an empty one is
+-- a warning, and only when the page actually has commands (a class on a
+-- command-less page stays quiet). Runs in `--dry-run` too, because a dry run
+-- reports the same findings. The warnings are returned so the `--json` report
+-- carries them; the text path gets them through log.warn.
+local function check_actions(root, book, page, src, opts)
+  local warnings = {}
+  if opts.src_path or #(opts.classes or {}) == 0 then
+    return warnings
+  end
+  local commands, names = command_names(src)
+  for _, c in ipairs(opts.classes) do
+    local actions = classes.actions(root, c, opts.actions) or {}
+    for _, key in ipairs(sorted_keys(actions)) do
+      local value = actions[key]
+      if type(value) == "string" and value ~= "" then
+        local status = binding_status(root, book, page, commands, value)
+        if status ~= "ok" then
+          log.failure(3,
+            string.format("class %s binds %s = %q on page %s: %s",
+              c, key, value, page, string.format(ACTION_DETAIL[status], value, page)),
+            "run: kwik command add " .. value .. " --book " .. book .. " --pages " .. page)
+        end
+      elseif value == "" and #names > 0 then
+        local message = string.format("%s.%s is unbound; page has: %s",
+          c, key, table.concat(names, ", "))
+        log.warn("%s", message)
+        warnings[#warnings + 1] = message
+      end
+    end
+  end
+  return warnings
+end
+
+-- layer_actions(root, book, page, name, classes, src) -> { {class, key,
+--   value, status}, … }
+--
+-- The read-only half: each generated class file's M.actions and whether the
+-- page's commands resolve it. `layer get` is a report, so it says `unbound` for
+-- an empty binding and never fails the exit code on findings.
+local function layer_actions(root, book, page, name, classes_list, src)
+  local commands = command_names(src)
+  local dir = layers_dir(root, book, page)
+  local out = {}
+  for _, c in ipairs(classes_list or {}) do
+    local actions = classes.parse_actions(kwik.fs.read(dir .. "/" .. name .. "_" .. c .. ".lua"))
+    for _, key in ipairs(sorted_keys(actions)) do
+      local value = actions[key]
+      local status = value == "" and "unbound" or binding_status(root, book, page, commands, value)
+      out[#out + 1] = { class = c, key = key, value = value, status = status }
+    end
+  end
+  return out
+end
+
 -- Design -> content scale. `x`/`y` in the layer files are PAGE/DESIGN coords
 -- that `Application.getPosition` multiplies by 0.25, while `width`/`height` are
 -- content coords passed straight to `display.newRect`. Placement must therefore
@@ -289,11 +399,13 @@ local function get_layer(ctx, root)
     if not entry then
       report.pages[#report.pages + 1] = { page = page, present = false }
     else
+      local wanted = classes_for(root, book, page, name, want)
       report.pages[#report.pages + 1] = {
         page = page,
         present = true,
         classes = entry.classes,
-        files = layer_files(root, book, page, name, classes_for(root, book, page, name, want)),
+        files = layer_files(root, book, page, name, wanted),
+        actions = layer_actions(root, book, page, name, wanted, src),
       }
     end
   end
@@ -319,6 +431,9 @@ local function get_layer(ctx, root)
         else
           log.note("  %-14s %-28s (none)", f.kind, f.file)
         end
+      end
+      for _, a in ipairs(p.actions or {}) do
+        log.note("  %-14s %s.%s = %q  %s", "action", a.class, a.key, a.value, a.status)
       end
       if content then
         for _, f in ipairs(p.files or {}) do
@@ -556,6 +671,8 @@ local function add_page(root, book, page, name, opts)
     log.failure(3, path .. " already has a layer " .. name, "pass --force to replace its files")
   end
 
+  local warnings = check_actions(root, book, page, src, opts)
+
   local layers = layers_dir(root, book, page)
   local files = {}
   local kind, shape
@@ -724,6 +841,7 @@ local function add_page(root, book, page, name, opts)
     classes = opts.classes or {},
     files = paths,
     replaced = existing ~= nil,
+    warnings = warnings,
   }
 end
 

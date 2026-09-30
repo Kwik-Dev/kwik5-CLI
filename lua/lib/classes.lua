@@ -390,4 +390,62 @@ function M.defaults(root, class)
   return printable(out, 0)
 end
 
+-- actions(root, class[, overrides]) -> { key = value, … } | nil, reason
+--
+-- The class's effective `M.actions`, exactly what `render` writes into the
+-- generated file: the class's `defaults/<class>.lua` table with the
+-- `--action key=value` overrides merged. The plugin's button defaults carry
+-- `onTap = ""`, so the effective value is what the class will relay at runtime.
+function M.actions(root, class, overrides)
+  local found, reason = M.locate(root, class)
+  if not found then
+    return nil, reason
+  end
+  local out = {}
+  for key, value in pairs(load_defaults(found.defaults).actions or {}) do
+    out[key] = value
+  end
+  for key, value in pairs(overrides or {}) do
+    out[key] = value
+  end
+  return out
+end
+
+-- parse_actions(source) -> { key = value, … } | nil
+--
+-- The `actions = { … }` table of a rendered class file. The templates lay it out
+-- either one `key = "value"` per line (interaction) or inline (animation), so both
+-- shapes are read; the brace match keeps a following table out.
+function M.parse_actions(source)
+  if not source then
+    return nil
+  end
+  local _, open = source:find("actions%s*=%s*{")
+  if not open then
+    return nil
+  end
+  local depth, close, i = 0, nil, open
+  while i <= #source do
+    local c = source:sub(i, i)
+    if c == "{" then
+      depth = depth + 1
+    elseif c == "}" then
+      depth = depth - 1
+      if depth == 0 then
+        close = i
+        break
+      end
+    end
+    i = i + 1
+  end
+  if not close then
+    return nil
+  end
+  local out = {}
+  for key, value in source:sub(open + 1, close - 1):gmatch("([%w_]+)%s*=%s*\"([^\"]*)\"") do
+    out[key] = value
+  end
+  return out
+end
+
 return M

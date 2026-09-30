@@ -80,6 +80,16 @@ function M.main_lua(root)
   return M.solar2d(root) .. "/main.lua"
 end
 
+-- A command (an action) is a name in the scene's `commands` list plus these two
+-- files (SPEC.md §19.10); the two shapes live here so the CLI derives them once.
+function M.command_module_path(root, book, page, name)
+  return M.book_dir(root, book) .. "/commands/" .. page .. "/" .. name .. ".lua"
+end
+
+function M.command_model_path(root, book, page, name)
+  return M.book_dir(root, book) .. "/models/" .. page .. "/commands/" .. name .. ".json"
+end
+
 -- The editor's default layer template, shipped inside the plugin (§19.2.1).
 function M.plugin_layer(root)
   return M.solar2d(root)

@@ -35,11 +35,11 @@ local function scene_path(root, book, page)
 end
 
 local function module_path(root, book, page, name)
-  return scaffold.book_dir(root, book) .. "/commands/" .. page .. "/" .. name .. ".lua"
+  return scaffold.command_module_path(root, book, page, name)
 end
 
 local function model_path(root, book, page, name)
-  return scaffold.book_dir(root, book) .. "/models/" .. page .. "/commands/" .. name .. ".json"
+  return scaffold.command_model_path(root, book, page, name)
 end
 
 -- pages for add/remove: --pages (or positionals after the name); never default.
