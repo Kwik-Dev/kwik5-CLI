@@ -25,7 +25,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 |---|---|
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `21f7652` = `origin/main` (unchanged) |
-| Branch | `feat/class-generation-and-e2e`, **pushed** to `origin`; the GitButler workspace holds it. 3 previous-session commits + 13 this session |
+| Branch | `feat/class-generation-and-e2e`, **pushed** to `origin`; the GitButler workspace holds it, stacked on the previous session's three commits |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop`, **pushed**; `test/sample-books/Solar2D/lua_modules/kwiksher` is a **symlink** to it (§5 gotcha 20) |
 | Tests | `go test ./...` → 2 packages ok, `go vet`/`gofmt` clean; `./kwik test` → **274 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; `./kwik test test/e2e` → **19 passed** in the real Simulator (§3) |
