@@ -47,6 +47,8 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command remove` | remove a command action from pages |
+| `kwik asset` / `kwik asset link` | *(planned, SPEC.md §23)* list a book's asset files / bind one to a layer's class and update `assets/model.lua` |
+| `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
@@ -57,6 +59,10 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik help` | usage |
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
+
+`kwik asset` and the `--asset` flag are specified in **[SPEC.md](SPEC.md) §23** and are **not
+implemented yet** — the **Asset library** section below is the planned usage, kept next to the
+commands it completes.
 
 All commands except `new`, `version` and `help` require a project created by `kwik new`
 (a directory containing `.kwik/project.json`), otherwise they exit 9.
@@ -84,10 +90,10 @@ layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
            --dummy-size <same>   --color <name|#rrggbb[aa]>
-           --dummy-color <name|#rrggbb[aa]>   --action <key>=<value>   --no-dummy   --force
-           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+           --dummy-color <name|#rrggbb[aa]>   --action <key>=<value>   --asset <file>
+           --no-dummy   --force   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
-           --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+           --asset <file>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer get  <layer>   --class <name>   --content   --json
            --book <b>   --pages <a,b>   --project <path>
 layer diff <layer>   --against <project>   --class <name>   --json
@@ -100,6 +106,14 @@ command add <name>   --from <module.lua> | --actions <json> | --actions-file <pa
 command set <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 command remove <name>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --json   --project <path>
+asset show [<book>] [<folder>]   --json   --project <path>
+asset check [<book>]   --json   --project <path>
+asset link <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
+           --type <short|long|sync>   --copy   --no-attach   --force   --dry-run   --json
+asset unlink <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
+           --force   --dry-run   --json   --project <path>
+asset sync [<book>]   --prune   --dry-run   --json   --project <path>
 version --json
 ```
 
@@ -380,6 +394,90 @@ $K command remove nextPage --book MyBook --pages page1
 - **`command set`** re-renders the module and model from the new action list and leaves the scene
   entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
   (exit 3) unless `--force` when the command is already there; the list is a set.
+
+## Asset library (`kwik asset`)
+
+> **Not implemented yet.** This is the specified usage, kept here next to `layer`/`command`
+> because it completes them. Until it ships, a class that names an audio/video/particle asset
+> (`M.properties.url`, `M.properties.filename`) and `<book>/assets/model.lua` are edited by hand.
+
+A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,
+`particles`, `sprites`, `www`, `images/<page>`, … — plus `Solar2D/App/<book>/assets/model.lua`,
+the map of which page and layer uses which file. A class that plays or displays an asset names it
+in its own properties (`url`, `filename`); `model.lua` records the link in the other direction.
+The CLI's `kwik asset` is the console version of the editor's asset panel: it scans the folder,
+and sets a chosen file on a layer.
+
+```bash
+$K asset --book MyBook                          # every asset file, grouped by folder
+$K asset videos --book MyBook                   # just one folder
+$K asset --book MyBook --linked                 # …and what each file is used by (page/layer)
+$K asset --book MyBook --orphans                # only the files nothing references
+
+$K asset show --book MyBook                      # what model.lua records: name, path, links
+$K asset check --book MyBook                     # broken / dangling / unlinked / stale / duplicate
+
+# choose a video from the table and set it on a layer — the console asset panel
+$K asset link kwikplanet.mp4 rect_0 --class video --book MyBook --pages video
+$K asset link Thunder.wav --class audio --type short --page page1 --book MyBook
+
+$K asset unlink kwikplanet.mp4 rect_0 --class video --book MyBook --page video
+$K asset sync --book MyBook                      # reconcile model.lua with the code + files
+$K asset sync --book MyBook --prune              # …and drop entries nothing references
+```
+
+- **`asset` (bare) lists the files, not the model.** The scan is the editor's own: it skips
+  `*.lua`, `*.json`, `*@2x*`, `*@4x*` and dotfiles, and splits `audios/` into short/long/sync.
+  `particles/` is the exception — there the `.lua` emitter is the asset. It reads no Lua, so it
+  works even before `model.lua` exists.
+- **`<asset>` may be a bare filename, a path under `assets/` (`videos/kwikplanet.mp4`), or an
+  absolute path.** A bare name that matches more than one file is refused (exit 3) and lists the
+  candidates; add the folder or the full path to disambiguate. `--copy` copies a file from
+  outside `assets/` in, which is the one place this command writes a media file.
+- **`asset link` does what the editor does**: it writes the class file (generated from the
+  plugin's defaults when it is new, edited in place when it exists), attaches the class in the
+  scene, and records the page/layer link in `<book>/assets/model.lua` — removing the layer from
+  any other entry of the same kind, because a layer plays one asset per class.
+- **Where each class records its asset** (verified against the sample books): `video` →
+  `properties.url = "videos/<name>.mp4"`; `particles` → `properties.filename = "particles/<emitter>.json"`
+  (or `.lua`), the emitter, not the texture; `sprite` → `properties.filename = "sprites/<name>.png"`
+  (the texture, with its `sheetInfo` `.lua` beside it); `web` → `properties.url = "pages/app/index.html"`
+  (resolved under `assets/www/`, subpaths allowed); `sync` →
+  `audioProps.filename = "sync/<sub>/<name>.mp3"` and `textProps.sentenceDir = "sync/<sub>/<name>"`;
+  `video_png` → a folder of numbered frames, recorded as
+  `{ name = "my_png_seq", path = "videos/my_png_seq" }` with `properties.url` = the folder.
+  **Audio** is a page component, not a layer: it is `components/<page>/audios/<type>/<name>.lua`
+  plus the name in the scene's `components.audios.<type>` list, so it takes `--page` and
+  `--type short|long|sync` instead of a layer.
+- **The easy path is `--asset` on `layer add`/`layer set`**, which links in the same pass it
+  creates or edits the class:
+
+  ```bash
+  $K layer add rect_0 --class video --asset kwikplanet.mp4  --book MyBook --pages video
+  $K layer set rect_0 --class video --asset logo_393645.mp4 --book MyBook --pages video
+  ```
+
+  `layer add` writes the class with the asset already in it; `layer set` re-points an existing
+  one ("choose a different video for this layer"). Both update `model.lua`.
+- **`asset check` reports without writing.** It flags `broken` (an entry's file is gone),
+  `dangling` (a link to a page/layer that no longer exists), `unlinked` (a class names an asset
+  `model.lua` does not have), `stale` (nothing references the entry/link) and `duplicate`
+  (two entries with one key, or a layer in two entries of a section). Exit 3 when anything is
+  found — the consistency check the editor never had.
+- **`asset sync` repairs `model.lua`** after a hand edit, an export or a merge: it reads the
+  scenes and class files, adds entries/links that are missing, reports entries whose file is gone
+  or that nothing references, and — only with `--prune` — drops those. It merges the file
+  textually, like `index.lua`; a `model.lua` it cannot parse is exit 3 with the line to fix. It
+  also fills the `images`/`fonts`/`thumbnails` sections as plain file lists (`links = {}`).
+- **One writer at a time.** The Kwik editor re-renders `model.lua` whole from a template that
+  carries only `videos` (SPEC.md §23.1.2), so it must be told to leave the file alone while the
+  CLI owns it: `env.props.assetModelWrite = false` in `Solar2D/main.lua`. Until that flag ships,
+  `kwik asset` warns rather than pretending the sections survive.
+- **Nothing is deleted.** `unlink` only removes the reference; a media file may be shared or
+  expensive to regenerate, so `asset` has no delete verb.
+- Every verb takes `--json`; `link`/`unlink`/`sync` also take `--dry-run` and are all-or-nothing
+  across the selected pages and `model.lua`. `check` never writes and is the one that exits 3 on
+  an inconsistency.
 
 ## Interaction dispatch (`kwik interact`)
 

@@ -1064,6 +1064,11 @@ the CLI creates itself with `layer add`.
 replacing the *generated* layer file, which §20.1 marks as the exporter's — so it is
 `layer remove` + `layer add --image`, or a future `--kind`, not `set`.
 
+**Assets that are not pixels** — an audio file, a video, a particle emitter, a spritesheet —
+are outside this section: a class names one in its `M.properties`, and the book records who
+uses it in `assets/model.lua`. That library, and the `--asset` flag that binds one to a class,
+are §23 (`kwik asset`).
+
 ### 19.10 Command actions (`--command`)
 
 Status: **implemented** — `kwik command list|add|remove` (`lua/commands/command.lua`,
@@ -1193,6 +1198,7 @@ writes decides whether the change survives the next export, so this comes first:
 | Class file | `components/<page>/layers/bg_button.lua` | `local parent,root, M = newModule(...)` | hand-authored or copied; `M.class = "button"` | **yes** — a class is behaviour, not exported geometry |
 | Page scene | `<page>.lua` | `local sceneName = ...` | the exporter / editor; the editor's save path passes layer and class (`util.saveIndex(book, page, props.layer, props.class, model)`) | **unknown — assume no** |
 | Book scene list | `index.lua` | `local scenes = {` | `create_book`, the editor | merge only (§19.5) |
+| Asset model | `<book>/assets/model.lua` | `local M = {` | the editor's `renderAssets`, and now §23 | **merge only** — the editor rewrites it from its own model, so `kwik asset sync` repairs it (§23) |
 
 **Layer properties are therefore written to `<layer>_properties.lua`, never to the generated
 layer.** That file is the project's own durable override: the plugin loads the generated layer as
@@ -1616,3 +1622,563 @@ that is seen rather than guessed.
 **Q30.** Should `kwik run --editor` grow a flag that sets `env.props.httpServer = true` in
 `main.lua` before launching, so the endpoint is reachable without a hand edit? `main.lua` is
 user-owned, so a flag (not a silent write) is the only acceptable form.
+
+## 23. The asset library (`kwik asset`)
+
+Status: **not implemented** — specified first, at the owner's request (2026-09-30). Extends
+§19 (which creates a book's `assets/` skeleton but never fills it) and §20 (which owns layer and
+class files): this section gives the CLI the console equivalent of the editor's **asset editor**
+(`lua_modules/kwiksher/kwik/editor/asset/`) and makes the `audio`, `video`, `particles`, `sprite`,
+`web` and `sync` classes point at a real file in `<book>/assets/` **and** record that use in
+`<book>/assets/model.lua`.
+
+The gap this closes: today `kwik layer add --class video` renders a class file whose
+`properties.url` is the plugin default's placeholder, and nothing tells the runtime which video
+file it plays; nor does anything write `assets/model.lua`. A user has to edit the class file and
+`model.lua` by hand after every `layer add`.
+
+### 23.1 What the editor does today (verified)
+
+The asset editor is a table, a property panel, a scan helper and two save paths:
+
+| File | Role |
+| `editor/asset/assetTable.lua`, `assetTableListener.lua` | the scrolling list of asset files, one list per class |
+| `editor/asset/classProps.lua`, `editor/asset/model.lua` | the property panel and the class→tool map |
+| `editor/asset/assetHelper.lua` | the filesystem scan, the App Support cache, the `model.lua` reader |
+| `editor/asset/controller/save.lua` | the audio save path |
+| `editor/controller/index.lua:renderAssets` | writes `<book>/assets/model.lua` |
+| `editor/replacement/controller/index.lua:mergeAsset` | class property ← chosen asset |
+
+(`editor/asset/model.lua` is the editor's class→tool map — a different file from a book's
+`assets/model.lua`, which this section is about. The CLI's `lib/classes.lua` is the analogue of
+the first; §23.5's reader is the analogue of the second.)
+
+**The list is a filesystem scan, not project state.** `assetHelper.scanAssetFolders` walks
+`App/<book>/assets/`, one list per top-level folder, and skips `*.lua`, `*.json`, `*@2x*`,
+`*@4x*` and dotfiles. `audios/` is then split by path into short/long and sync. The result is
+cached in **App Support** (`kwik_assets_<book>.json` plus the folder mtimes), never in the
+project. `particles/` is the exception: there the `.lua` emitter is the asset, so `.lua`/`.json`
+are kept (and, unlike the other folders, `@2x` is not filtered).
+
+**The asset model is `Solar2D/App/<book>/assets/model.lua`.** `assetHelper.loadAssetModel`
+`require`s `App.<book>.assets.model`, or creates the default
+`{ audios = {}, sprites = {}, videos = {}, particles = {}, images = {}, www = {} }` when it is
+missing. Entries are:
+
+```lua
+local M = {
+  audios = {}, sprites = {},
+  videos = {
+    { name = "kwikplanet.mp4",   path = "videos",         links = {} },
+    { name = "logo_393645.mp4",  path = "videos/myvideo", links = {} },
+  },
+}
+return M
+```
+
+`path` is the folder under `assets/` — the file is `assets/<path>/<name>` — and `links` is the
+page/layer map the asset table renders when an entry is selected:
+
+```lua
+links = { { page = "video", layers = { "rect_0" } } }
+```
+
+`kwik/editor/controller/index.lua:renderAssets` writes the file from
+`resources/template/assets/model.lua` after the asset editor's `updateAsset` has updated the
+in-memory model: find-or-create `assets[<section>]` `{ name, path, links }`, find-or-create the
+`{ page, layers }` link, append the layer name once, and **remove that layer from every other
+entry of the same section** — a layer points at one media file per class
+(`removeDuplicatedLayer`).
+
+**A class file names the asset.** The property differs per class, and the sample books settle each
+one (values below are quoted from real class files, §23.1.1):
+
+| class | class file | property ← asset | example value |
+| `video` | `layers/<layer>_video.lua` | `properties.url` | `videos/kwikplanet.mp4` |
+| `video_png` | `layers/<layer>_video_png.lua` | `properties.url` (the **folder** key, no extension), plus `prefix`/`startIndex`/`numOfImages` | `url = "videos/my_png_seq"` (Q4) |
+| `particles` | `layers/<layer>_particles.lua` | `properties.filename` | `particles/air_stars.json` (or the `.lua` emitter) |
+| `sprite` | `layers/<layer>_sprite.lua` | `properties.filename` (the texture) **and** `properties.sheetInfo` | `sprites/uma.png` / `sprites/uma.lua` |
+| `web` | `layers/<layer>_web.lua` | `properties.url` (with `isLocal`) | `pages/app/index.html`, resolved under `assets/www/` (subpaths allowed, Q5) |
+| `audio` | `audios/<type>/<name>.lua` | `properties.filename` **and** `properties.folder` | `Crickets.wav` + `short` |
+| `sync` | `layers/<layer>_sync.lua` | `audioProps.filename` **and** `textProps.sentenceDir` | `sync/alphabet.mp3` / `sync/alphabet` |
+
+`mergeAsset` itself only covers `video`, `sprite` and `particles`; the rest is what the exporter's
+`<group>/defaults/<class>.lua` already writes, and is what a CLI-generated class must fill too
+(`video_png`, `web` and `sync` are not in the `mergeAsset` map; the binding table in the editor
+spec (`kwik5-plugin/kwik/editor/asset/SPEC.md §3`) is authoritative — Q35).
+
+A real video replacement is a layer plus one class file:
+
+```lua
+-- App/replacement/components/video/layers/rect_0_video.lua
+properties = {
+  target   = "rect_0",
+  url      = "videos/kwikplanet.mp4",   -- <path>/<name> under assets/
+  isLocal  = "true", autoPlay = "true", loop = "true", rewind = "true",
+},
+```
+
+**Audio is page-level, not layer-level.** The audio editor writes
+`components/<page>/audios/<subclass>/<name>.lua` from
+`template/components/pageX/audio/audio.lua`, the paired
+`models/<page>/audios/<subclass>/<name>.json`, and appends `<name>` to the scene's
+`components.audios[<subclass>]` list (`editor/audio/controller/save.lua`). It records the file as
+`properties.filename` (bare, e.g. `Crickets.wav`) plus `properties.folder` (the subclass, e.g.
+`short`). There is no layer to link, and the asset editor's `updateAsset` audio branch is dead
+(`entry` is nil there), so `renderAssets` writes `audios = {}` and the section is empty in every
+reference book (Q31).
+
+#### 23.1.1 What the sample books actually contain (checked 2026-09-30)
+
+All **13** `<book>/assets/model.lua` files under `kwik5-sample-books/Solar2D/App/`:
+
+| book | `audios` | `sprites` | `videos` | other |
+| `animation`, `asset`, `book`, `interaction`, `page`, `physics`, `shape` | `{}` | `{}` | `kwikplanet.mp4`, `path = "videos/myvideo"` | — |
+| `replacement` | `{}` | `{}` | `logo_393645.mp4` (`videos/myvideo`), `kwikplanet.mp4` (`videos`) | — |
+| `keyboard`, `lingualSample` | `{}` | `{}` | `{}` | **`syncs = {}`** |
+| `layer`, `mybook`, `snowMan` | `{}` | `{}` | `{}` | — |
+
+- **Nothing but `videos` is ever populated.** No book has an `audios`, `sprites`, `particles`,
+  `www` or `images` entry, and the `particles`/`images`/`www` keys are not even present — even
+  though `assetHelper.loadAssetModel`'s default defines them.
+- **Every `links` list in HEAD is empty.**
+- **`syncs = {}` is a real section key** (the 2024 `WIP assets sync` commit added it to
+  `editor/asset/model.lua` and `assetHelper.splitAudios` emits it), so sync audio is its own
+  model section, not `audios`.
+- **A populated link existed, and history shows its shape.** Before the `fix video` /
+  `fix sprite` commits, `replacement/assets/model.lua` was:
+
+  ```lua
+  videos = {
+    { name = "logo_393645.mp4", path = "myvideo", links = {} },
+    { name = "kwikplanet.mp4",  path = "",        links = {} },
+    { name = "",                path = "videos",  links = { {page= "video", layers = {}} } },
+  }
+  ```
+
+  So the editor wrote `{page = "<page>", layers = { … }}` (its own `page=` spacing), a link can
+  exist with an **empty `layers` list**, and an entry can have **`name = ""`** (no file chosen).
+  The later commits deleted those links, which is itself the argument for `sync` (§23.5): the
+  editor does not maintain `model.lua` reliably.
+
+#### 23.1.2 How `kwik/editor` actually writes `model.lua` (traced 2026-09-30)
+
+`model.lua` is **not read/edited in place**: it is an in-memory table that is re-rendered whole
+from a template on a save. The chain, with the files that do it:
+
+| step | file:line | what happens |
+| init | `kwik/editor/index.lua:141` | `self.assets = {}` |
+| load | `kwik/controller/Application.lua:305-306` | on book load: `UI.editor.assets = require("editor.asset.index").controller:read(bookName)` |
+| reload | `kwik/editor/parts/selectorsListener.lua:163` | the same read again when the asset selector is opened |
+| read | `kwik/editor/asset/index.lua:87-108` + `assetHelper.lua` | scan the filesystem, reuse `model.lua` only for `links`, cache in App Support |
+| edit | `kwik/editor/asset/index.lua:110-180` (`updateAsset`) | add entry + page/layer link to the in-memory table |
+| write | `kwik/editor/controller/index.lua:243-267` (`renderAssets`) | `util.saveLua("resources/template/assets/model.lua", "App/<book>/assets/model.lua", UI.editor.assets)`; then the App Support cache is rewritten too |
+
+**Only one template renders it, and it carries only `videos`.**
+`resources/template/assets/model.lua` is:
+
+```lua
+local M = {
+  audios = {}, sprites = {},          -- literal: never iterated
+  videos = { {{#videos}} … {{/videos}} },  -- the only section rendered
+}
+return M
+```
+
+`git log --all` over that path shows it has been this shape **since the first commit** — no
+`particles`, `syncs`, `images`, `www`, `fonts` or `thumbnails` key has ever existed in the
+writer template. So `updateAsset` may append to `assets["sprites"]`/`assets["particles"]`
+(and `assetHelper.splitAudios` may build `assets.syncs`) — the template **drops all of it**.
+Only `videos` survives to disk. (`audios`/`sprites` are emptied too, even though the keys are
+kept.) This is why every sample book's file has only `videos` populated, and why the
+`syncs = {}` in `keyboard`/`lingualSample` was hand-written, not produced by the editor.
+
+**`renderAssets` runs only for a fixed class set.** In
+`kwik/editor/scripts/commands.lua` (bytecode; strings intact):
+
+```lua
+local classWithAssets = table:mySet {"audio", "video", "sprite", "particles", "www", "thumbnail", "font"}
+...
+if classWithAssets[class] then
+  files[#files + 1] = controller:renderAssets(book, page, layer, classFolder, class, modelBase)
+end
+```
+
+(`publish`, ~line 1008/1065; `publishForSelections`, ~line 1205). **`sync`, `web`, `video_png`
+and every non-asset class are not in the set** — saving them does not touch `model.lua`.
+
+**`updateAsset` reads the asset name from the wrong level.** It does
+`name = model.filename` and, for video, `name = model.url` — but the class model built by
+`getModelFrom` carries them under `model.properties.*` (and the saved file under
+`M.properties.*`). In the one populated historical file that mismatch is visible: the editor
+wrote a second, duplicate entry with `name = ""` next to the scan's real
+`{ name = "kwikplanet.mp4", path = … }`. The link's `layers` list can also come out empty
+(`layer` is nil for a page-level asset). So the file the editor produces is not a clean key of
+`<path>/<name> → links`.
+
+**The scan, not the file, decides what exists.** `assetHelper.scanAssetFolders` adds an entry
+for **every file** it finds, taking `links` from `model.lua` when that file is in the map; a file
+that no longer exists drops out (and its links with it). `path` is recomputed from the folder
+with the book's `videoDir` prefix stripped — `kwik/controller/index.lua:35` sets
+`videoDir = "App/<book>/assets/videos/"`, which `resolveVideoDir` reduces to `"videos"`, so a
+file directly in `assets/videos/` ends up with `path = ""` and one in `assets/videos/myvideo/`
+with `path = "myvideo"`. That is why the historical file had both shapes.
+
+**A missing or unparseable `model.lua` is overwritten with a default.**
+`assetHelper.loadAssetModel` does `pcall(require, "App.<book>.assets.model")`; on failure it
+writes `local M = { audios={}, sprites={}, videos={}, particles={}, images={}, www={} }` over
+the file and returns that. Note it is a *different* shape from the writer template, and that
+`require` caches — an external edit to the file is not seen by a later `read` in the same app
+session.
+
+**Older writers, and stray files.** The template project's book-creation shell scripts also write
+the small `{audios, sprites, videos}` model — `Scripts/create_book.command:86` and
+`Scripts/create_book_class.command:117` (and the `.bat` twins) — and
+`kwik/editor/scripts/create_book_bg.command.tmplt:68` writes it to the right place
+(`$dst/App/$book/assets/model.lua`). Some write it to the wrong path, which is why books carry
+stray `model.lua` files (`App/mybook/models/model.lua`, `App/lingualSample/model.lua`).
+
+#### 23.1.3 The editor's own (disabled) asset-model tests
+
+`kwik5-sample-books/Solar2D/Test/asset/suite_assets.lua` is the closest thing to a spec for this
+behaviour — **but every case is named `xtest_*`, and lunatest only runs functions whose name
+starts with `test`** (`test/lunatest.lua:565`), so none of it is executed. Only
+`test_create_sprite` (a click, no assertion) runs. The disabled cases still document the author's
+intent, and are worth reading for the CLI:
+
+- **Audio entry shape (answers Q31):**
+  `{ name = "click.mp3", path = "audios/short", links = { { page = "page1" } } }` — a page link
+  with **no `layers`**.
+- **Video entry shape:** `{ name = "videoA.mp4", path = "videos", links = { { page = "page1", layers = { "imageOne" } } } }`
+  — and `renderAssets(book, page, layer, "replacement", "video", model)` is expected to update it
+  when `model.url` names the video. Note the test passes `url` **at the top level**, which is the
+  shape `updateAsset` reads — while the real `publish` path passes it under `model.properties`
+  (§23.1.2). The test and the production caller disagree, which is why the file's links are empty.
+- **`read` merges scan + file:** the header comment says *"this is from assets/model.lua if exists
+  in lfs_assets, this is used. new assets is append if not exists in model.lua"*, matching
+  `scanAssetFolders`.
+- **Sprites were meant to carry `sheetInfo`:** `xtest_save_spritesheet_*` says *"assets/model.lua
+  is updated with sheetInfo"*, which `updateAsset` does not do.
+- **The reconcile direction is an acknowledged TODO:** `xtest_edit_index_manually` wants *"verify:
+  assets/model.lua is updated out of the modification of index.lua"* — which is exactly `sync`
+  (§23.5), and was never built.
+
+The suite also hardcodes a dead path (`_TMP = "/Users/ymmtny/Documents/GitHub/kwik-visual-code/…"`),
+so it would not run even if enabled. Treat it as design notes, not tests.
+
+### 23.2 Command surface
+
+The noun is **asset** — the library under one book. Verbs: `list` (bare), `show`, `link`,
+`unlink`, `check`, `sync`. The layer classes also get `--asset` on `layer add`/`layer set` as the
+one-step shortcut (§23.6).
+
+```
+kwik asset [list] [<book>] [<folder>]           list the files under <book>/assets
+        [--page <p>]                            only images/<page>/ (or the page's audio)
+        [--linked] [--orphans]                  annotate with / filter by model.lua links
+        [--json] [--project <path>]
+
+kwik asset show [<book>] [<folder>]             print model.lua: entries, paths, links
+        [--json] [--project <path>]
+
+kwik asset check [<book>]                       report broken links and inconsistencies, write nothing
+        [--json] [--project <path>]             exit 3 when anything is found
+
+kwik asset link <asset> [<layer>] --class <c>   set an asset on a layer (or a page, for audio)
+        --book <b> [--pages <pages>] [--page <p>]
+        [--type short|long|sync]                audio subclass
+        [key=value …]                           extra class properties, as `layer set`
+        [--copy]                                copy a file from outside assets/ in
+        [--no-attach]                           write the class file, leave the scene alone
+        [--force] [--dry-run] [--json] [--project <path>]
+
+kwik asset unlink <asset> [<layer>] --class <c>  drop a link (and, with --layer, the class reference)
+        [--pages <pages>] [--page <p>] [--book <b>]
+        [--force] [--dry-run] [--json] [--project <path>]
+
+kwik asset sync [<book>]                        reconcile model.lua with the code and the files
+        [--prune] [--dry-run] [--json] [--project <path>]
+```
+
+Aliases: `ls` → `list`, `use` → `link`, `doctor` → `check`. `--folder <name>` is the long form of
+the `<folder>` positional.
+
+**Book resolution** is §19.3's (`--book` → `env.book` → the only directory under `App/`), and
+**page resolution** is §19.3's `--pages`. `<folder>` is one of the editor's own
+(`audios`, `videos`, `particles`, `sprites`, `sync`, `www`, `images`, `fonts`, `thumbnails`), or
+any directory the book has.
+
+**Asset resolution.** `<asset>` is tried, in order: an absolute path under the project; a path
+relative to the book's `assets/` (`videos/kwikplanet.mp4`, `short/Thunder.wav`); a bare filename,
+searched across every folder. A bare name that matches more than one file is **exit 3 listing the
+candidates**; `<folder>` or the full path disambiguates. A name that matches nothing is exit 3
+naming the folders searched — unless `--copy` is given and the argument is a readable source path,
+in which case the file is copied into `<book>/assets/<folder>/`, creating the folder.
+
+### 23.3 `list` and `show`
+
+`list` is the console assetTable: it scans `<book>/assets/` exactly the way
+`assetHelper.scanAssetFolders` does (§23.1, `particles/` included), and prints one section per
+folder — `audios` split into short/long/sync, `images` grouped by page, and a `videos/<dir>/`
+that holds no file of its own listed as a **folder asset** (a `video_png` sequence, §23.1.1).
+`--linked` also prints each file's links as `<page>/<layer>`; `--orphans` prints only the files
+with none. It reads no Lua, so it works on a book with no `model.lua`. There is no cache (Q6):
+every run re-scans, which is also how the asset list is refreshed after a new file is dropped in.
+
+`show` is the other half: it reads `<book>/assets/model.lua` as Lua (the way `lib/classes.lua`
+loads the plugin's defaults — a table literal evaluated in an empty environment) and prints each
+section's entries with `name`, `path`, whether the file/folder is there, and its links. It never
+writes. Both take `--json`, which returns the same structure machine-readably.
+
+**`check` is the read-only health report** (Q3). It writes nothing and exits 3 when anything is
+found:
+
+| finding | test |
+| `broken` | an entry's file/folder is not under `assets/` |
+| `dangling` | a link names a page (or a layer) the project does not have |
+| `unlinked` | a class file names a key with no `model.lua` entry |
+| `stale` | an entry/link nothing in the code references |
+| `duplicate` | two entries with the same key, or a layer in two entries of one section |
+| `bad-entry` | empty `name`, empty page, `@2x`/`@4x` as the only file, a `video_png` entry that is not a folder, a `web` entry whose file is not under `assets/www/` |
+
+`check` reads the same three sources as `sync` (the scene files, the class files, the filesystem)
+and reports the same categories, but never repairs. It is the answer to "is `model.lua` consistent
+right now?" for a hook, a CI step or an editor session; `sync` is the repair.
+
+### 23.4 `link` — "choose a video from the table, set it on a layer"
+
+`kwik asset link <asset> <layer> --class video --book <book> --pages <pages>` is the console
+version of the editor's flow — select a layer object, open the asset table, choose a file, save:
+
+1. resolve the asset and the pages (§23.2);
+2. require the layer in each page's scene (exit 3 otherwise);
+3. write `components/<page>/layers/<layer>_<class>.lua`:
+   - **generated** from the plugin's `<group>/defaults/<class>.lua` plus the class template via
+     `lib/classes.lua`, exactly like `layer add --class`, with the asset property filled in and
+     any `key=value` positionals applied; or
+   - **edited in place** when the file exists — `layer set`'s textual rule, so comments, ordering
+     and every other key survive a re-link;
+4. add `<class>` to the layer's `class={ … }` in the scene, unless `--no-attach` (the same
+   `lib.scene.set_classes` call `layer add --class` makes);
+5. update `<book>/assets/model.lua`: find-or-create the entry in the class's section, set its
+   `path`, and add `<page>/<layer>` to its `links` — removing `<layer>` from any **other** entry
+   of that section on that page first, so the one-asset-per-layer rule holds.
+
+The property written per class is the editor's binding table (SPEC §3 in
+`kwik5-plugin/kwik/editor/asset/SPEC.md`): `video.url` = `path/name`, `particles.filename` =
+`path/name`, `sprite.filename` = `path/name` plus `sheetInfo`, **`video_png` → `properties.url`
+= the folder key** (no extension, `{ name = "my_png_seq", path = "videos/my_png_seq" }`, Q4),
+**`web` → `properties.url` = the key without the leading `www/`**, subpaths kept
+(`pages/app/index.html`, Q5), `sync` as above.
+An unknown `--class` is exit 3 (as with `layer add --class`), and a `key=value` the class file
+cannot accept is the refusal `layer set` gives.
+
+**`--class audio` has no layer.** `kwik asset link Thunder.wav --class audio --type short
+--page page1` writes `components/<page>/audios/short/Thunder.lua` from
+`template/components/pageX/audio/audio.lua`, the paired
+`models/<page>/audios/short/Thunder.json`, and appends `Thunder` to the scene's
+`components.audios.short`; `model.lua`'s `audios` gets the entry with a `{ page = "page1" }` link
+(no `layers`). The class value is `properties.filename = "Thunder.wav"` plus
+`properties.folder = "short"` (a real audio file's shape, §23.1.1). `--type` defaults to `short`;
+`long` and `sync` are the other subclasses (the `assets/audios/sync/` language folders
+`en/`/`jp/` are preserved in `folder`). `--page` is required (there is no layer to infer it from),
+and passing `<layer>` is exit 1. *(Q31 is settled — see §23.8.)*
+
+`synchronized-sentence` audio also has a **layer** form, the `sync` class
+(`layers/<layer>_sync.lua`, `audioProps.filename` + `textProps.sentenceDir`, §23.1.1), whose model
+section is `syncs`, not `audios`. That is a layer link like any other and takes `<layer>`, not
+`--class audio --type sync`.
+
+`--copy` is the one place the CLI writes pixels or audio, and only when asked; it never
+overwrites an existing file without `--force`.
+
+### 23.5 `unlink` and `sync`
+
+`unlink <asset>` removes the page/layer link from the entry, and with an explicit `<layer>` and
+`--class` also clears the class file's asset property — leaving the class attached and its other
+properties alone. It is the inverse of `link`, not `layer remove`. The entry stays in `model.lua`
+while any link remains; a link to a page or layer that no longer exists is reported and skipped.
+**The media file itself is never deleted** (Q3): it may be shared by several pages and books, and
+`layer remove --images` / `page remove` are the only verbs that touch files.
+
+`sync` makes `model.lua` trustworthy after a hand edit, an export or a merge. It reads every
+page's scene and each layer's class files, extracts the asset each class names — `video.url`,
+`video_png` → `properties.url` (the folder), `particles.filename`, `sprite.filename`, `web.url`,
+`sync.audioProps.filename`/`sentenceDir` — plus each page's `components.audios[<type>]` list, and
+compares that against `model.lua` (section by class: `videos`, `particles`, `sprites`, `www`,
+`syncs`, `audios`). It also (re)populates the **`images`**, **`fonts`** and **`thumbnails`**
+sections as plain file lists (`links = {}`), which the editor preserves and gains behaviour for
+later (Q1); they are never link-checked.
+
+| report | meaning | action |
+| `linked` | named in both | none |
+| `missing` | a class names an asset that `model.lua` does not have | add the entry and link |
+| `broken` | an entry names a file that is not under `assets/` | report; exit 3, or `--prune` drops it |
+| `stale` | an entry or link nothing in the code references | report; `--prune` drops it |
+
+Without `--prune`, `sync` adds only and prints what it would drop. It never reorders entries or
+invents a section: the file is merged textually (the `scene.lua` philosophy), and a `model.lua`
+that cannot be parsed is exit 3 with the line to fix, exactly like `index.lua` (§19.5).
+
+**The editor is not a co-writer while the CLI owns the file (Q2).** §23.1.2 shows the editor
+re-rendering `model.lua` whole from a template that carries only `videos`, so a non-video entry the
+CLI writes is lost on the editor's next asset-class save. The agreed fix is editor-side: a setting
+(`env.props.assetModelWrite = false`, SPEC §5.7 in the editor document) makes the editor stop
+writing `model.lua` altogether, and `link`/`sync` are then stable. Until that flag ships,
+`kwik asset` should **warn when a Simulator for the book is reachable with the write enabled**
+(or unconditionally say so in `--json`), and `check` should flag a `model.lua` written in the
+editor's old shape (`name = ""`, `path` stripped of its kind folder) as `bad-entry` rather than
+silently repairing it.
+
+### 23.6 The shortcut on `layer add` / `layer set`
+
+The common case is not a separate ritual:
+
+```
+kwik layer add rect_0 --class video --asset kwikplanet.mp4  --book MyBook --pages video
+kwik layer set rect_0 --class video --asset logo_393645.mp4 --book MyBook --pages video
+```
+
+- `layer add … --class video --asset <file>` renders the class file **with** the asset property
+  and writes the `model.lua` link in one pass, all-or-nothing across pages — `link`'s steps 3–5
+  without a second command. It needs `--class` and is exit 1 without one.
+- `layer set … --class video --asset <file>` is the re-point: it edits the existing class file's
+  property and moves the link, which is "choose a different video for this layer" in the editor.
+  Other `key=value` pairs may accompany it.
+- `--asset` is not accepted with `--image` (whose pixels are resolved by
+  `assets/images/<page>/`, §19.9) or for a shape; a `--class` that names no asset warns and
+  ignores it.
+
+Everything `layer add --class` already does (scene entry, `--action`, `--replace`, `--force`,
+rendering from the plugin's defaults) is unchanged; `--asset` only fills the class's file
+reference and the link.
+
+### 23.7 Rules
+
+- **Files the CLI does not own.** The editor's `renderAssets` re-renders `assets/model.lua`
+  whole from `resources/template/assets/model.lua`, which carries **only `videos`** (§23.1.2),
+  and only when a `video`/`sprite`/`particles`/`audio` class is published. So unless the editor is
+  told to leave the file alone (`env.props.assetModelWrite = false`, Q2, §23.10), a CLI edit — or
+  a hand edit — can be lost the same way, and non-`videos` sections are not preserved. `sync` is
+  the repair, `check` the report, and both say so. The class file is hand-authored/CLI-owned and
+  is never rewritten by the exporter (§20.1).
+- **The editor's old shapes are reported, not silently rewritten.** A `model.lua` the editor
+  wrote before this work (`name = ""`, a `path` stripped of its kind folder, a link with an empty
+  `layers` list) is read by `show`/`sync` but flagged by `check` as `bad-entry`, so the caller sees
+  what is stale instead of a silent repair.
+- **One asset per layer per class**, per page (the editor's rule). `link` enforces it; `sync`
+  reports a violation rather than picking a winner.
+- **Assets are never deleted.** `kwik asset` has no `remove` verb in v1: a file under `assets/`
+  may be shared or expensive to regenerate, and `unlink` already stops referencing it (Q34).
+- `--dry-run` prints every file it would write and every entry it would add or drop, and writes
+  nothing; `--json` reports the same. `link`/`unlink`/`sync` are **all-or-nothing** across the
+  selected pages and `model.lua` — if `model.lua` cannot be updated, no class file is written.
+- Exit codes: 9 not a project; 3 conflicts (unknown class, missing layer, missing or ambiguous
+  asset, unparseable `model.lua`, a `broken` entry under `sync`); 1 usage (`--class` missing,
+  `<layer>` given to an audio link).
+
+### 23.8 Resolved questions
+
+*(Checked against `kwik5-sample-books` on 2026-09-30; §23.1.1 is the evidence. Q31–Q36 were then
+answered by the owner — the editor side is folded into `kwik5-plugin/kwik/editor/asset/SPEC.md`,
+and the answers' CLI consequences are in the sections named below.)*
+
+| # | Question | Answer | Here |
+| Q31 | does `audios` belong in `model.lua`? | yes — `{ name, path = "audios/<sub>", links = { { page } } }`, the shape the editor's disabled test documents. The CLI writes it; the editor preserves it (§5.7 of the editor spec) | §23.4 |
+| Q32 | does `layer set --asset` re-point silently? | yes, silently and reported; the editor re-points on save | §23.6 |
+| Q33 | what does `particles` link? | the **emitter** (`.json`/`.lua`), not the texture; `{ name = "air_stars.json", path = "particles" }` | §23.4 |
+| Q34 | `remove`/`import` verbs? | no delete; `--copy` for import. **Check** is a verb (§23.3) | §23.3, §23.5 |
+| Q35 | `web`/`sync`/`video_png` mapping? | `web.url` = key minus `www/`, subpaths kept; `sync` = `audioProps.filename` + `textProps.sentenceDir`, section `syncs`; `video_png` = a **folder** entry in `videos`, `properties.url` = the folder | §23.3, §23.4 |
+| Q36 | `sync --prune` on a shared asset? | per book; `isSharedAsset` is a layer property, not a cross-book asset | §23.5 |
+
+Two follow-ups the answers created:
+
+- **Editor write-disable (Q2).** `env.props.assetModelWrite = false` stops the editor writing
+  `model.lua` while the CLI owns it (editor spec §5.7). Until it ships, `kwik asset` warns, and
+  `check` reports the editor's old shapes rather than silently fixing them (§23.5).
+- **Cache (Q6).** No App Support cache on either side: the CLI re-scans every run, the editor
+  re-scans on load (editor spec §4.3). `list`/`sync` are the refresh.
+
+### 23.9 Test plan
+
+- **`test/reference-books/` is the golden fixture** (§23.11): the `asset` book, its pages, class
+  files and `model.lua`, with the real media. `check` must exit 0 on it, `show --json` must match
+  its `model.lua`, and `link`/`sync` on a temp copy must reproduce it. The build plan is
+  `test/reference-books/PLAN.md`.
+- `test/internal/asset/` (lunatest, like `test/internal/layer/`): `list` on a book with the
+  editor's folder set — including a `particles/*.lua`, an `@2x` and a dotfile, and a
+  `videos/<dir>/` image sequence (a folder asset) — plus `--linked`, `--orphans`; `link` for a
+  video (generated class file: `target`, `url`), a re-link (silent, §23.8 Q32), a second layer on
+  the same asset (two links, no duplicate), a third layer moving off it (removed from the old
+  entry), `--no-attach`, `--dry-run`, `--json`; a `web` file in a subfolder
+  (`pages/app/index.html`); `check` over a deliberately broken book
+  (`broken`/`dangling`/`unlinked`/`stale`/`duplicate`/`bad-entry`) exiting 3 and writing nothing;
+  `sync` adding a missing entry, reporting a broken one and `--prune` dropping a stale one, and
+  populating `images`/`fonts`/`thumbnails`; the `assetModelWrite = false` path (warn, no
+  requirement to close the editor); the audio path's scene-list edit.
+- The `animation`/`interaction` reference suites already copy real `assets/` trees
+  (`test/specs/animation/animation_support.lua`), so `sync` is asserted against a real
+  `model.lua` (`videos = { { name = "kwikplanet.mp4", path = "videos", links = {} } }`) and a real
+  `rect_0_video.lua`.
+- No Simulator: every assertion is a filesystem read or a parse.
+
+### 23.10 The editor-side contract
+
+The editor and the CLI are two writers of one file, so the shape above only holds if
+`kwik/editor/asset/` is revised alongside this command. The editor half is specified next to its
+code, in the plugin repo:
+
+```
+kwik5-plugin/kwik/editor/asset/SPEC.md    (branch develop)
+```
+
+It is the same contract this section assumes, and it answers the questions §23.8 left open. The
+summary, so a reader of this document knows the dependency:
+
+- **The schema is shared and canonical.** `<path>/<name>` is the key; `path` is the folder under
+  `assets/` with nothing stripped; `name` is never empty; links are
+  `{ page, layers = { … } }`, one per page. (Editor spec §2.)
+- **The editor must merge, not regenerate.** Today `renderAssets` re-renders the whole file from
+  `resources/template/assets/model.lua`, which carries only `videos` and has never carried
+  `particles`/`syncs`/`www`/`images` (editor spec §5.2). **While the CLI owns the file the editor
+  must stop writing it**: `env.props.assetModelWrite = false` (editor spec §5.7, Q2).
+- **The binding table is shared.** The per-class property map (`video.url`, `particles.filename`,
+  `sprite.filename` + `sheetInfo`, `web.url` (subpaths kept), `sync.audioProps.filename`/
+  `sentenceDir`, `video_png` → the folder, `audio.filename`/`folder`) is the same table in both
+  tools (editor spec §3) — this is what answers Q33 and Q35.
+- **Both directions must round-trip.** The CLI's `show`/`check`/`sync`/`link` must read a file the
+  editor wrote (legacy `page=` spacing, `name=""` rows, videoDir-stripped paths) and the editor's
+  `read` must read a file the CLI wrote. `sync` is the repair if either side is interrupted;
+  `check` is the report.
+- **`images`/`fonts`/`thumbnails` are live sections** the CLI populates (Q1) and the editor
+  preserves until it grows behaviour for each (editor spec §2.2).
+- **No cache.** The CLI re-scans every run; the editor re-scans on load (editor spec §4.3, Q6).
+- **The disabled test suite is the editor's to enable** (`Solar2D/Test/asset/suite_assets.lua`, all
+  `xtest_*`). Its fixtures and this section's `test/internal/asset/` should be the same books, so a
+  file one side writes is asserted readable by the other.
+
+Who owns what: the CLI owns `kwik asset` (headless list/show/check/link/unlink/sync, and the
+`--asset` shortcut) and never opens the editor; the editor owns the interactive flow and the undo
+history. Neither requires the other to have run — `sync` on either side reconciles.
+
+### 23.11 The reference book (`test/reference-books`)
+
+The schema above has one worked example, checked in and hand-authored (not generated by the CLI,
+which would make it a tautology): the project `test/reference-books` with the book **`asset`**, one
+page per asset kind — `audio`, `video`, `video_png`, `particles`, `sprite`, `sync`, `web`, `image`,
+`thumbnails` — each page carrying the layer and class that names its asset, the real media copied
+from `kwik5-sample-books`, and the desired `App/asset/assets/model.lua`.
+
+The build plan, including the exact copy list, the literal `model.lua`, the page scenes and the
+class files, is `test/reference-books/PLAN.md`; the re-runnable reproduction commands are
+`test/reference-books/BUILD.md`. It is the golden fixture for §23.9:
+
+- `kwik asset check` on it must exit 0 — it is consistent by construction, so a false positive is a
+  CLI bug;
+- `kwik asset show --json` must equal its `model.lua` entry for entry (the eight sections of §2.2,
+  including the folder asset `videos/my_png_seq`, a two-layer link, a page-level audio link, the
+  `sheetInfo` sibling and the `links = {}` registry sections);
+- `link`/`sync` on a temp copy must reproduce it.
+
+The reference is CLI-owned, so its `Solar2D/main.lua` sets `env.props.assetModelWrite = false`
+(§23.10), documenting the Q2 contract in a place that runs.
