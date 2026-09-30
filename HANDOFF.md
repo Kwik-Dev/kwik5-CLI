@@ -1,10 +1,11 @@
 # Handoff — kwik5-CLI
 
 Read this first, then `README.md` (usage) → `SPEC.md` (design) → `ISSUES.md` (defects).
-State as of **2026-09-30 (later session)**. The repo sits on the GitButler workspace
-(`gitbutler/workspace`, per the global guidelines) with this session's work **uncommitted**,
-on top of `feat/book-page-scaffolding` @ `5e6776e` (13 commits ahead of `main` @ `21f7652`,
-not pushed). Everything marked “this session” is in the working tree only.
+State as of **2026-09-30 (interaction-endpoint session)**. The repo sits on the GitButler
+workspace (`gitbutler/workspace`, per the global guidelines); this session's work is
+**committed and pushed** on `feat/class-generation-and-e2e`, stacked on the previous session's
+three commits. The sibling **`~/GitHub/kwik5-plugin`** repo also changed this session (§2, §3) —
+the CLI's `interact`/`screenshot` need it, and `test/sample-books` symlinks to it.
 
 ---
 
@@ -23,19 +24,21 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | | |
 |---|---|
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
-| `main` | `21f7652` = `origin/main` (unchanged this session) |
-| Branch | `feat/book-page-scaffolding` @ `5e6776e`, 13 commits, **not pushed**; this session works on `gitbutler/workspace`, uncommitted |
+| `main` | `21f7652` = `origin/main` (unchanged) |
+| Branch | `feat/class-generation-and-e2e`, **pushed** to `origin`; the GitButler workspace holds it. 3 previous-session commits + 13 this session |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Tests | `go test ./...` → 2 packages ok, `go vet`/`gofmt` clean; `./kwik test` → **252 passed, 0 failed, 0 error(s), 3 skipped** across 27 specs; `./kwik test test/e2e` → **19 passed** in the real Simulator (see §3 “Test status”) |
-| Commits | `9569edc` §19 book/page → `28073bb` multi-layer pages + first e2e → `d5a2ec4` lunatest in `test/` → `df5eba8` byte-identical files + properties → `23ed73a` one spec per page → `64f9597` print the command → `e607ded`/`19d0fad`/`99cec3c` spec §19.9 layer kinds + dummy presets → `7faf0c7` layer CRUD → `d14806d` animation specs via `layer add --layer` → `cd96eac` §19.8.1 two paths → `5e6776e` generate classes from scratch. **No commits this session.** |
+| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop`, **pushed**; `test/sample-books/Solar2D/lua_modules/kwiksher` is a **symlink** to it (§5 gotcha 20) |
+| Tests | `go test ./...` → 2 packages ok, `go vet`/`gofmt` clean; `./kwik test` → **274 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; `./kwik test test/e2e` → **19 passed** in the real Simulator (§3) |
+| Commits (this session) | `feat(host): add kwik.http.request` → `feat(cli): add the request verb and the interact dispatch command` → `test(interact): stub the interaction endpoint` → `docs: document interact/request` → `docs(spec): §22` → `test(interact): button page colours` → `feat(cli): kwik screenshot` → `fix(layer): place layers in content space` → `feat(layer): #rrggbbaa` → `test(interact): reference image geometry` → `docs: image stand-ins` → `feat(layer): --action` → `test(interact): bind onTap` → `docs: --action` |
 
-**This session (uncommitted)** — made from-scratch class generation actually run (Mustache
-parent-context lookup, `name`/`target`, the `layer ==` / `{{minAgnle}}` / missing-wrapper
-repairs, `filter` effect tables, a generated `path` curve), fixed the landscape `orientation`
-read, made the animation/interaction/layer recipes carry the reference's
-`--size`/`--x`/`--y`/`--color`, added `kwik layer get` / `kwik layer diff`, added `test/e2e/`
-(the real Simulator, every page) and the `zz_consistency_spec` end-of-run invariant. See §3,
-§5, §6.
+**This session** — added the endpoint-facing commands (`kwik interact`, `kwik request`,
+`kwik screenshot`) plus the `kwik.http.request` host binding; fixed `next_position` to place
+layers in **content space** (they overlapped 4×); made generated image layers carry the
+**reference's size and position** (`--image $GEOM`) and bind their class actions (`--action`);
+fixed two plugin bugs (`new_image.lua` used `setPropsFromDisplayObject` instead of `setProps`;
+the screenshot route is new). Ran the endpoint's own acceptance harness against both
+`~/GitHub/kwik5-sample-books` (32 pass) and the reproduced `test/sample-books` (26 pass, 5
+nested-layer fails). See §3, §6.
 
 ## 3. What works today (implemented and verified)
 
@@ -47,6 +50,7 @@ read, made the animation/interaction/layer recipes carry the reference's
 | `kwik layer` (§19.9, §20) | done — `list`, `add`, `set`, `remove`, `get`, `diff` (below) |
 | `kwik interact` (this session) | done — `list` reads the project's layer objects; `send` POSTs one interaction event to the endpoint (SPEC_interaction_endpoint.md); `sequence` posts an ordered list. `--dry-run`, `--json`. A stub URL (`--url`) is enough, so it works while the endpoint is under construction |
 | `kwik request` (this session) | done — the generic HTTP verb behind `interact` (`kwik.http.request`); `--json-body`/`--body`/`--file`, repeatable `--header`, `--timeout`, `--fail` |
+| `kwik screenshot` (this session) | done — saves a PNG of the running Simulator's screen to `<project>/.kwik/logs/screenshot.png`. The capture runs **inside** the Simulator (`GET /api/screenshot` → `display.captureScreen`), so it needs no Screen Recording permission or window id; `--book`/`--page` render the page first, `--out`, `--url`, `--json` |
 | `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under the default dirs (`test/specs`, then `test/internal`), or under files/`--dir` you pass, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>`. `test/e2e/` is a **third** layer — the real Simulator — and is deliberately **not** in the default scan: run it with `./kwik test test/e2e` and `KWIK_TEST_PROJECT` (§3) |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
@@ -68,11 +72,16 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
 - `layer add <name> --shape new_rectangle|new_ellipse|new_text` renders the plugin's
   `shape/<kind>.lua` template; `--image` renders `shape/new_image.lua` and either reuses
   `assets/images/<page>/<layer>.{png,jpg,jpeg}` or **generates** a flat dummy
-  (`--dummy-size ss|s|m|l|ll|<WxH>`, default `m`; `--dummy-color <name|#rrggbb>`, default
+  (`--dummy-size ss|s|m|l|ll|<WxH>`, default `m`; `--dummy-color <name|#rrggbb[aa]>`, default
   `magenta`; written 1x/2x/4x with the `@4x` capped at 4096 px; `--no-dummy` refuses, exit 3).
+  `#rrggbbaa` (this session) makes a dummy translucent, so overlapping image stand-ins blend.
 - `--class c1,c2` attaches classes: each `<name>_<c>.lua` is **generated** from the plugin's
   `<group>/defaults/<c>.lua` + class template (`lua/lib/classes.lua`). Unknown class → exit 3
   listing what the plugin provides.
+- `--action <key>=<value>` (repeatable; a leading `actions.` is accepted; this session) binds the
+  class's `M.actions` table at generation time. The plugin defaults carry placeholders —
+  `interaction/defaults/button.lua` leaves `onTap = ""` — so without it a generated button
+  dispatches a **nameless** scene event; the exporter writes the real name from the editor.
 - `--layer <file>[@<class>]` (alias `--src`) is the **opt-in import**: it copies the file and its
   class siblings verbatim, and reports `"source": "exporter"` (plus a `warn`) when the source
   starts with `-- $weight=`. The CLI never reads exporter output unless this flag names it, and
@@ -90,7 +99,10 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
   not render what the runtime needs, looks identical there. `layer get <layer>` prints each owned
   file's path, size and digest (`--class c`, `--content`, `--json`); `layer diff <layer>
   --against <project>` prints a unified line diff for every code / `_properties` / class file
-  that differs (exit 0 either way; the summary says how many differ).
+  that differs (exit 0 either way; the summary says how many differ). **Known gaps** (§7):
+  `layer_files` builds a flat `<name>.lua` path, so it never sees the reference's **nested**
+  `readMe/en.lua`; and it takes the class list from the *current* project's scene for both sides,
+  so a class present only in the reference is invisible.
 - **`--class path` writes a curve asset.** The `path` runtime reads `path.filename` at `create`
   time and returns without `buildAnim` when the file is missing, so `layer add --class path`
   writes `<book>/assets/images/<page>/<layer>_Path_open.json` (a four-point curve around the
@@ -109,7 +121,15 @@ kwik interact send <layer> [--channel tap|touch|swipe|accelerometer|release|sele
 kwik interact sequence --file <events.json> | --events '<json>' [--url <base>]
 kwik request <method> <url> [--json-body <json>] [--body <text>] [--file <path>]
                            [--header name:value] [--timeout s] [--fail] [--json]
+kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json]
 ```
+
+- **`kwik screenshot`** is the UI-inspection companion. The capture happens inside the
+  Simulator (`GET /api/screenshot` → `display.captureScreen`), so it needs no Screen Recording
+  permission, no window id, and returns stage pixels without window chrome. `--book`/`--page`
+  select and render the page first (a cold Simulator shows the previous page). Exit 3 when the
+  server does not return a PNG, exit 4 when unreachable. The route is new in the plugin
+  (`kwik/server/index.lua`).
 
 - `list` reads the **local project** (the same scenes `kwik layer` reads), so it names the layer
   objects a dispatch may target without a running Simulator. `send` uses that list to default
@@ -131,6 +151,15 @@ kwik request <method> <url> [--json-body <json>] [--body <text>] [--file <path>]
   without a server. `test/specs/interaction/dispatch_spec.lua` drives the **reference**
   `interaction/button` page (`kwkwitch`, `readMe/en`) through a Python stub endpoint that records
   the request and answers like the real one (T1–T11). No live Simulator is needed for any of them.
+- **The live Simulator endpoint works.** Running the endpoint spec's own acceptance harness
+  (`~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py`, T1–T20):
+  **32 passed, 0 failed, 2 skipped** on `~/GitHub/kwik5-sample-books`; **26 passed, 5 failed,
+  2 skipped** on the reproduced `test/sample-books`. All 5 fails are the **nested `readMe/en`**
+  cases (T3/T4/T7/T14) — see §7. T1 only reaches `sceneEvents = ["actWitch"]` because the class
+  now binds `onTap` (`--action`); before that it was `[""]`.
+- **`--expect-events` is fooled by a nameless event.** With `onTap = ""` the endpoint returns
+  `sceneEvents = [""]`, which is a non-empty list, so the CLI reports success. An empty event
+  name should not count as evidence (small fix, §7).
 
 ### Verified
 
@@ -156,7 +185,7 @@ kwik request <method> <url> [--json-body <json>] [--body <text>] [--file <path>]
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **273 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
+`./kwik test` — **274 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
 passes **on its own**. `./kwik test test/e2e` — **19 passed** (real Simulator, not in the default
 scan).
 
@@ -177,7 +206,7 @@ checks added this session):
 - [x] `animation/flags_spec.lua` — 3 passed
 - [x] `animation/zz_consistency_spec.lua` — 1 passed (end-of-run: the whole book still matches)
 - [x] `interaction/book_spec.lua` — 2 passed
-- [x] `interaction/button_spec.lua` — 9 passed, 1 skipped (no action-bearing command). This session its `t1` uses `--image $GEOM` + `--dummy-color`: `$GEOM` reads the reference layer file's `width`/`height`/`x`/`y` (`M.image_flags`/`M.reference_geometry`), so the stand-in keeps the reference's size and position; `test_image_layers_reproduce_the_reference_geometry` checks it. The other interaction pages stay `--shape`.
+- [x] `interaction/button_spec.lua` — 11 passed, 1 skipped (no action-bearing command). This session its `t1` uses `--image $GEOM` + `--dummy-color`: `$GEOM` reads the reference layer file's `width`/`height`/`x`/`y` (`M.image_flags`/`M.reference_geometry`), so the stand-in keeps the reference's size and position; `test_image_layers_reproduce_the_reference_geometry` and `test_generated_classes_carry_their_actions` check it. The other interaction pages stay `--shape`.
 - [x] `interaction/shake_spec.lua` — 10 passed
 - [x] `interaction/spin_spec.lua` — 9 passed, 1 skipped
 - [x] `interaction/swipe_spec.lua` — 9 passed, 1 skipped
@@ -197,7 +226,7 @@ checks added this session):
 
 **Internal** — `test/internal/`:
 
-- [x] `layer/add_shape_spec.lua` — 17 passed
+- [x] `layer/add_shape_spec.lua` — 18 passed (this session: content-space placement + `#rrggbbaa`)
 - [x] `layer/add_image_spec.lua` — 7 passed
 - [x] `layer/list_spec.lua` — 4 passed
 - [x] `layer/set_spec.lua` — 15 passed
@@ -207,7 +236,7 @@ checks added this session):
 
 **Go unit tests** (`go test ./...`):
 
-- [x] root package (`action_test.go`, `scaffold_test.go`, `embed_test.go`, `interact_test.go` — the `httptest` stub endpoint) — ok
+- [x] root package (`action_test.go`, `scaffold_test.go`, `embed_test.go`, `interact_test.go` — the `httptest` stub endpoint, `screenshot_test.go` — the PNG fetch) — ok
 - [x] `host` package (`fs`, `json`, `exec`, `platform`, `image`, `http` — the `kwik.http.request` binding) — ok
 
 ## 4. What is only spec'd (no code yet)
@@ -216,6 +245,8 @@ checks added this session):
 |---|---|---|
 | §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy (`layer set`/`remove` are done) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
+| §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
+| nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
 
 **Blocking before implementation:**
 
@@ -304,7 +335,25 @@ These cost real time. All were hit in this or the previous session.
 19. **gopher-lua's `loadstring` can panic** — it raised `invalid memory address or nil pointer
     dereference` instead of returning `nil, err` for a bad chunk in this session's probe. Parse
     the small arithmetic the reference files use (`1920/4`, `613 - 387`) by hand instead
-    (`animation_support.reference_size`).
+    (`animation_support.reference_size`; `interaction_support.reference_number` is now a small
+    recursive-descent evaluator because the button page needs parentheses,
+    `1450 + (1239 -1450)/2`).
+20. **`test/sample-books/Solar2D/lua_modules/kwiksher` is a symlink to `~/GitHub/kwik5-plugin`**
+    (this session), so the spec project runs the plugin **source**. A Simulator restart is needed
+    after editing the plugin; the old directory is in `/tmp/kwiksher-backup`. The reference
+    `~/GitHub/kwik5-sample-books` has **no** `.kwik/project.json`, so `kwik layer get … --project
+    <reference>` is exit 9; only `layer diff --against <reference>` reads its files (it reads
+    paths directly). `kwik screenshot`/`interact` need `env.props.httpServer = true` in the
+    project's `main.lua`, hand-edited — there is no CLI flag yet (SPEC Q30).
+21. **Running the live endpoint against a chosen project**: stop the Simulator
+    (`pkill -9 -f "Corona Simulator"; wait for `pgrep` to empty`), set `env.book`/`env.page` +
+    `httpServer = true` in that project's `Solar2D/main.lua`, launch the Simulator binary
+    directly with the project's `main.lua`, wait for `Pegasus is up on 0.0.0.0:9090`, GET
+    `/<book>/<page>` once (a cold editor has empty tables), then run the harness. The harness
+    retries the first book/page switch (it can raise in `selectLayerFilter.lua:92`).
+22. **This shell harness drops some `VAR=value` assignments** (a `REF=/path` came back empty and
+    the following commands joined wrong). Use literal paths in commands rather than shell
+    variables, and prefer one command per `bash` call when a value must persist.
 
 ## 6. Verified facts worth not re-deriving
 
@@ -363,13 +412,35 @@ These cost real time. All were hit in this or the previous session.
 - **Presets.** `ss` is a **fixed 64 × 64** swatch (the reference's `rect_0`/`ellipse_0` are 62 × 59
   and 67 × 67); `s`/`m`/`l`/`ll` are canvas fractions — 480 × 320 / 960 × 640 / 1440 × 960 /
   1920 × 1280 in landscape. Dummy images are the preset at 1x/2x/4x.
-- **Coordinates are two different spaces.** `x`/`y` are design (PSD) coords — `app.getPosition`
-  multiplies by `0.25`. `width`/`height` are **not** scaled: the templates pass them straight to
-  `display.newRect`, so the reference's `width`/`height` are content coords and its `bg` is
-  `1920/4 × 1280/4` = 480 × 320, exactly preset `s`. A preset's numeric output is a canvas
-  fraction, so `m` (960 × 640) is 2 × the screen. The specs sidestep it by taking each layer's
-  preset from the reference `width`/`height` (`animation_support.reference_size`), which lands
-  `bg` on `s` and `rect_0`/`ellipse_0` on `ss`.
+- **Coordinates are two different spaces, and shape vs image layers disagree on `width`/`height`.**
+  `x`/`y` are design (PSD) coords — the runtime multiplies by `0.25` (`Application.getPosition`,
+  `layer_image.getContentNormalizedPosition`). A **shape** layer passes `width`/`height` straight to
+  `display.newRect` (content), so the reference's `bg` is `1920/4 × 1280/4` = 480 × 320, exactly
+  preset `s`. An **image** layer instead does `layer_image.setProps`: `width*scale` (design → content),
+  so reference `kwkwitch` is `width = 1450-1239 = 211` displayed at 52.75 content, matching its
+  53 × 76 PNG. A preset's numeric output is a canvas fraction, so `m` (960 × 640) is 2 × the
+  screen. The animation specs sidestep it by taking the preset nearest the reference `width`/`height`
+  (`animation_support.reference_size`); the button page's image recipe now takes the **exact**
+  reference geometry (`interaction_support.image_flags` → `$GEOM`).
+- **`next_position` must place in content space (fixed this session).** It used the layer's
+  content `width`/`height` as if they were design units, so a 64-content layer got a 64-design
+  cell (16 content) and overlapped its neighbour by 48; it now packs in content space against the
+  already-placed layers' rects (`placed_rects`), and a preset larger than the screen (`m`/`l`/`ll`)
+  is centred because no position avoids the overlap. `--force` keeps the replaced layer's coords.
+- **An image layer's `width`/`height` come from the template, and the template must call
+  `setProps`.** The plugin's `new_image.lua` called `setPropsFromDisplayObject`, which does not
+  apply `scale`/`getContentNormalizedPosition` (and reads a nil global `name`) — every generated
+  image layer rendered 4× too large at its design coords. Fixed in the plugin (`bd95508`); the
+  exporter's own files always called `setProps`. `setPropsFromDisplayObject` is now unused but
+  still carries the nil-`name` bug.
+- **`--action key=value` binds the class's `M.actions`.** `classes.render` merges `opts.actions`
+  into the defaults' `actions` table. Needed because `interaction/defaults/button.lua` leaves
+  `onTap = ""`; the runtime relays `self.actions.onTap` as the `UI.scene:dispatchEvent` name, so
+  without it the endpoint reports `sceneEvents = [""]`.
+- **Nested layers are not modelled.** `lib/scene.lua` reads top-level `[%w_]+` names only; the
+  reference's `readMe/{en,ja,pt,sp}` (and their `*_button.lua`) cannot be expressed in the CLI's
+  flat scene, so the button-page stand-in is a flat `readMe` whose geometry comes from
+  `readMe/en.lua`. This is what fails the endpoint harness's nested cases (§3, §7).
 - `config.lua` declares `imageSuffix = { ["@2x"] = 2.0, ["@4x"] = 4.0 }`, which is why the dummy
   is written at 1x/2x/4x. The plugin's own `assets/images/pageX/bg.png` is 1000 × 520 and its
   `@2x`/`@4x` are **byte-identical** to the 1x (`9a8a858b…`, 39,955 B) — so it is neither
@@ -406,10 +477,21 @@ These cost real time. All were hit in this or the previous session.
   `main.lua`'s `env.book`/`env.page`, runs `kwik run`, waits for the editor's asset scan, and
   fails on any `ERROR` in `.kwik/logs/simulator.log`. It is the only check that sees a class the
   runtime cannot build — every compile-only check passed on the broken `filter` page.
+- `test/specs/interaction/dispatch_spec.lua` (+ `dispatch_spec_assert.lua`, the same file with
+  `lunatest.assert_*` lines, run directly) drives the reference `button` page through a Python
+  stub endpoint (`dispatch_stub.lua`, T1–T11); `interaction_support.reference_number` /`image_flags`
+  provide `$GEOM`. `test/internal/interact/` covers `list`/`--dry-run` with no server.
 - **`kwik test` needs a fresh `go build -o kwik ./cmd/kwik`** (see gotcha 0).
 
 **Upstream facts**
 
+- **Plugin source `~/GitHub/kwik5-plugin` @ `develop`** (pushed this session): `bd95508`
+  `resources/template/components/pageX/shape/new_image.lua` now calls `M:setProps` (was
+  `setPropsFromDisplayObject`, no scale); `87e0ffd` adds `GET /api/screenshot` to
+  `kwik/server/index.lua`. The interaction endpoint is `kwik/server/controller/interactionManager.lua`
+  (routes wired in `doPost.lua`: `/api/interaction/{dispatch,sequence}`). The endpoint spec is
+  `kwik/server/SPEC_interaction_endpoint.md`; its acceptance harness is
+  `Solar2D/Test/verify_interaction_endpoint.py` in `~/GitHub/kwik5-sample-books` (untracked there).
 - Plugin asset `kwik5-plugin.tgz` @ tag `20260518-1743`: re-uploaded 2026-09-29, 13,626,921 B,
   sha256 `1589466a…`, 1195 entries (was 13,219,575 / `f7903264…` / 1013, +182 under
   `resources/template/`). Invisible to tag-based version checks (ISSUES #23).
@@ -427,6 +509,33 @@ These cost real time. All were hit in this or the previous session.
 `ISSUES.md`: **19 open — 0 High, 8 Medium, 11 Low**; #2, #6, #21 fixed; #1 (release pipeline)
 parked. The ones most worth doing:
 
+**Layer fidelity / inspection (this session's findings — the most valuable next work):**
+
+- **Nested layers.** `lib/scene.lua` reads only top-level `[%w_]+`, so the reference's
+  `readMe/{en,ja,pt,sp}` (and `readMe/en_button.lua`) cannot be reproduced. This is the only
+  thing failing the endpoint harness on the reproduced page (T3/T4/T7/T14). Needs: nesting in the
+  scene model, `layer add --parent`, and the class's `target` staying the full path.
+- **Class ↔ actionCommand check.** Nothing validates that a class's `M.actions.onTap` names a page
+  command, or that `commands/<page>/<name>.lua` + its model exist. Our `onTap = ""` sat next to a
+  valid `actWitch` command undetected until the live harness ran. Add it to `layer add`/`get`
+  (and the interaction spec's per-page assertions).
+- **`layer get`/`diff` miss things** (§3): they build a flat `<name>.lua` path, so nested
+  `readMe/en.lua` is never compared (`diff readMe` says "only here" and stops); and the class
+  list comes from the *current* project's scene, so a reference-only class is invisible. Fix:
+  recurse nested dirs, union the classes from both sides, and (optionally) a `--summary` that
+  parses each class's `M.properties`/`M.actions` semantically.
+- **`kwik command` has no `diff`/`--against`** — command modules and their `ActionCommand.model`
+  can't be compared to the reference through the CLI.
+- **`--expect-events` is fooled by a nameless event.** `sceneEvents = [""]` is a non-empty list, so
+  a button with `onTap = ""` reads as success. Treat an empty event name as no evidence.
+- **Q30** — a `kwik run` flag that writes `env.props.httpServer = true` before launching (the
+  live-endpoint tests hand-edit `main.lua` today).
+- **Endpoint quirks (plugin side):** `sceneEvents` comes back `[""]` (captures `params.name` of the
+  relay, not the action), and `error` is the string `"nil"`. `evidence`/`silent` are the reliable
+  fields.
+
+**Repo / ISSUES:**
+
 - **#3** — exit codes 4 and 5 are documented but never raised (only 1,3,6,7,8,9,10 are).
 - **#22** — `--force` merges additively, so it cannot replace a stale `update_kwik.sh`; repairing
   an old project needs the file removed by hand. Needs a product decision.
@@ -443,24 +552,28 @@ parked. The ones most worth doing:
 
 ## 8. Suggested next steps
 
-1. **`kwik page remove` / `book remove`** (§20) and **`kwik layer rename`** (§21). The textual
-   scene editor they need is done (`lua/lib/scene.lua`), as is the class/kind knowledge
-   (`lib/layer.lua`, `lib/classes.lua`) and the `index.lua` merge (`lib/scaffold.lua`); `layer
-   remove` is a working template for the all-or-nothing rule.
-2. **Answer Q19 and Q26** — they gate the last parts of §20/§21 (Q19 is now only "may the CLI
+1. **Nested layers** (the reference's `readMe/en`) — the one structural gap the endpoint harness
+   still reports on the reproduced page. Scene nesting + `layer add --parent` + `layer get`/`diff`
+   recursion; it also fixes the class's `target = "readMe/en"`.
+2. **A class↔actionCommand check** in `layer add`/`get` (and the interaction spec): `M.actions.onTap`
+   must name a page command whose module and model exist. Cheap, and it catches the class of bug
+   that cost the last debugging round.
+3. **`layer get`/`diff` recursion + other-side class discovery**, and a `--summary` for
+   `M.properties`/`M.actions`; then `kwik command diff --against`.
+4. **Answer Q19 and Q26** — they gate the last parts of §20/§21 (Q19 is now only "may the CLI
    rewrite an exported scene?", Q26 is which other component kinds name a layer).
-3. **Round out `layer add`**: a `--target <layer>` for a class that animates another layer is the
-   remaining gap (`--size`/`--x`/`--y`/`--color` exist). Extend `layer set` beyond
-   `M.properties`/`M.layerOptions` if a spec needs `M.path.filename` and friends.
-4. **Make `page add --layer` report the import** like `layer add` does (see §7), and decide
-   whether a `path`-style class should generate its other assets too.
-5. **Give the test runner a deterministic order.** lunatest iterates suites with `pairs()`, so
+5. **`kwik page remove` / `book remove`** (§20) and **`kwik layer rename`** (§21). The textual
+   scene editor they need is done (`lua/lib/scene.lua`), as is the class/kind knowledge; `layer
+   remove` is a working template for the all-or-nothing rule.
+6. **Round out `layer add`**: a `--target <layer>` for a class that animates another layer
+   (a class property `target`/`over`/`mask`/`eventType` is only settable today via `layer set
+   --class`, not generation). Decide whether `--action` should grow into a general
+   `--property key=value`.
+7. **Give the test runner a deterministic order.** lunatest iterates suites with `pairs()`, so
    "`zz_` runs last" relies on the observed insertion order; sorting would make
    `zz_consistency_spec` a guarantee rather than a convention.
-6. Small: **#3**; the `--json`/`--yes` gaps in the README's "not implemented yet" list.
-7. **Decide the scene shape** — generated `<page>.lua` is the scripts' inline form, while the
-   editor writes `local model = {...}` (§19.8 notes the trade-off; `lib/scene.lua` already reads
-   both).
+8. Small: **#3**; the `--json`/`--yes` gaps in the README's "not implemented yet" list; make
+   `page add --layer` report the import like `layer add` (§7).
 
 ## 9. Quick reference
 
@@ -468,8 +581,8 @@ parked. The ones most worth doing:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 252 passed
-./kwik test test/specs/layer/         # one group (a directory works)
+./kwik test                           # public recipes + internal tests: 274 passed
+./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
 ./kwik version
@@ -477,6 +590,13 @@ go test ./...                         # 2 packages (unit + contract tests)
 
 # the real Simulator, one page at a time (rebuild test/sample-books first, §3):
 KWIK_TEST_PROJECT=$PWD/test/sample-books ./kwik test test/e2e      # 19 pages
+
+# the live interaction endpoint (project main.lua needs httpServer = true):
+./kwik run test/sample-books && ./kwik request GET http://127.0.0.1:9090/interaction/button
+./kwik interact send kwkwitch --book interaction --page button --project test/sample-books --json
+./kwik screenshot test/sample-books --book interaction --page button   # .kwik/logs/screenshot.png
+# the endpoint's own acceptance harness (T1–T20), against the running Simulator:
+python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 
 # from-scratch layer + generated class
 ./kwik layer add star --book MyBook --pages page1 --shape new_rectangle --class linear --project <p>
@@ -498,10 +618,11 @@ KWIK_TEST_PROJECT=$PWD/test/sample-books ./kwik test test/e2e      # 19 pages
 
 | Path | What |
 |---|---|
-| `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §2 decisions, §13 exit codes |
+| `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | 19 open issues, 3 fixed, 1 deferred, an "investigated and closed" section |
-| `README.md` | usage, flags, the manual walkthrough, layer CRUD, the `--lua-dir` dev loop |
+| `README.md` | usage, flags, the manual walkthrough, layer CRUD, the interact/request/screenshot section, the `--lua-dir` dev loop |
 | `test/README.md` | the three test layers, the spec layout, the env vars (`KWIK_SAMPLE_BOOKS`, `KWIK_TEST_PROJECT`, `KWIK_E2E_KEEP`) |
-| `lua/lib/` | `args log shell project sim release editor template scaffold layer classes scene mustache` |
-| `lua/commands/` | `new update run doctor book page layer test version help` |
+| `lua/lib/` | `args log shell project sim release editor template scaffold layer classes scene mustache http` |
+| `lua/commands/` | `new update run doctor book page layer command interact request screenshot test version help` |
 | `host/` | the `kwik.*` syscall surface exposed to Lua: `exec/spawn/fs/http/image/json/platform/simulator/env` (SPEC §4.1) |
+| `~/GitHub/kwik5-plugin` | the plugin source `test/sample-books` symlinks to; `kwik/server/` (the HTTP server + `interactionManager`, `GET /api/screenshot`) and `resources/template/` (the class/layer templates the CLI renders) |
