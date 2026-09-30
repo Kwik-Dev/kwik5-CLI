@@ -14,7 +14,7 @@
 --     local t1 = [[
 --     kwik page add interaction button --force --no-layer --project $PROJECT
 --     kwik layer add kwkwitch --book interaction --pages button --project $PROJECT \
---       --shape new_rectangle --class button
+--       --image $GEOM --dummy-color '#ffffffff' --class button
 --     kwik command add actEn --book interaction --pages button --project $PROJECT \
 --       --from $KWIK_SAMPLE_BOOKS/Solar2D/App/interaction/commands/button/actEn.lua
 --     ]]
@@ -24,10 +24,14 @@
 --     S.page_tests(M, "button", t1, t2)
 --
 -- `t1` creates the page **from scratch** — the layers come from the plugin's
--- `shape/<kind>.lua` templates, each class from the plugin's `<group>/defaults`,
+-- `shape/<kind>.lua` templates (the `button` page's reference layers are PSD
+-- images, so it uses `--image`), each class from the plugin's `<group>/defaults`,
 -- and each command from the opt-in `--from` import — and is run once by the
--- shared build. `t2` edits a command with `kwik command set`; the suite runs it,
--- checks it, and restores the reference module so the page ends as `t1` built it.
+-- shared build. `$GEOM` expands to `--dummy-size WxH --x=… --y=…` read from the
+-- reference layer file, so an image stand-in keeps the reference's own size and
+-- position (`M.image_flags`). `t2` edits a command with `kwik command set`; the
+-- suite runs it, checks it, and restores the reference module so the page ends as
+-- `t1` built it.
 -- The reference is used for the target (the scene's layers, classes and commands)
 -- and its command modules, never its layer files.
 --
@@ -237,6 +241,22 @@ local function expand_props(commands, props)
   return out
 end
 
+-- expand_geometry(commands, page) replaces `$GEOM` with the reference geometry
+-- for that line's layer (`--image --dummy-size WxH --x=… --y=…`), so a recipe
+-- can reproduce an image layer's own size and position without carrying the
+-- numbers by hand. M.image_flags reads the reference files, which exist once
+-- the `M.INT` guard in page_tests has passed.
+local function expand_geometry(commands, page)
+  local out = {}
+  for _, command in ipairs(commands) do
+    local name = command:match("layer add%s+([%w_]+)")
+    out[#out + 1] = command:gsub("%$GEOM", function()
+      return name and M.image_flags(page, name) or ""
+    end)
+  end
+  return out
+end
+
 -- run_command(text, root) runs one raw command through the real CLI dispatch
 local function run_command(text, root)
   local tokens = tokenize(text)
@@ -373,6 +393,119 @@ function M.reference_layer_specs(page)
     out[#out + 1] = { name = e.name, classes = e.classes }
   end
   return out
+end
+
+-- reference_number(text) -> number | nil
+--
+-- The exporter writes width/height/x/y as small arithmetic (`741 - 437`,
+-- `1450 + (1239 -1450)/2`, `1920/4`, `-1411`). gopher-lua's loadstring can
+-- panic on a bad chunk, so evaluate it with a tiny expression parser instead.
+function M.reference_number(text)
+  local e = (text or ""):gsub("%-%-.*$", "")
+  local i, n = 1, #e
+
+  local parse_expr
+  local function skip()
+    while i <= n and e:sub(i, i):match("%s") do
+      i = i + 1
+    end
+  end
+  local function primary()
+    skip()
+    local c = e:sub(i, i)
+    if c == "(" then
+      i = i + 1
+      local v = parse_expr()
+      skip()
+      if e:sub(i, i) == ")" then i = i + 1 end
+      return v
+    end
+    if c == "-" or c == "+" then
+      i = i + 1
+      local v = primary()
+      return v and (c == "-" and -v or v) or nil
+    end
+    local digits, next_i = e:match("^(%d+%.?%d*)()", i)
+    if not digits then
+      return nil
+    end
+    i = next_i
+    return tonumber(digits)
+  end
+  local function term()
+    local v = primary()
+    if not v then return nil end
+    while true do
+      skip()
+      local op = e:sub(i, i)
+      if op ~= "*" and op ~= "/" then return v end
+      i = i + 1
+      local r = primary()
+      if not r then return v end
+      v = op == "*" and v * r or v / r
+    end
+  end
+  parse_expr = function()
+    local v = term()
+    if not v then return nil end
+    while true do
+      skip()
+      local op = e:sub(i, i)
+      if op ~= "+" and op ~= "-" then return v end
+      i = i + 1
+      local r = term()
+      if not r then return v end
+      v = op == "+" and v + r or v - r
+    end
+  end
+  return parse_expr()
+end
+
+-- reference_layer_file(page, name) -> path
+--
+-- A nested reference layer (`readMe`) has no `<name>.lua`; its rows live under
+-- `<name>/`. The first child supplies the geometry for the flat CLI stand-in,
+-- because the CLI's scene cannot express nesting.
+function M.reference_layer_file(page, name)
+  local dir = M.INT .. "/components/" .. page .. "/layers/"
+  local direct = dir .. name .. ".lua"
+  if kwik.fs.is_file(direct) then
+    return direct
+  end
+  for _, child in ipairs(kwik.fs.list(dir .. name) or {}) do
+    if child:match("%.lua$") and not child:match("_button%.lua$") and child ~= "index.lua" then
+      return dir .. name .. "/" .. child
+    end
+  end
+  return direct
+end
+
+-- reference_geometry(page, name) -> width, height, x, y (design units)
+function M.reference_geometry(page, name)
+  local src = read(M.reference_layer_file(page, name))
+  if not src then
+    return nil
+  end
+  local function field(key)
+    return M.reference_number(src:match("\n%s*" .. key .. "%s*=%s*([^\n]+)"))
+  end
+  return field("width"), field("height"), field("x"), field("y")
+end
+
+-- image_flags(page, name) -> "--dummy-size WxH --x=<x> --y=<y>"
+--
+-- The reference-derived size and position for an image layer; the recipe keeps
+-- the explicit `--image`. `--x=`/`--y=` use the `=` form because a negative y
+-- (`kwkcover` is y=-65.5) would otherwise be read as a flag by args.parse. The
+-- dummy PNG is generated at the design size; the runtime scales it to content.
+function M.image_flags(page, name)
+  local w, h, x, y = M.reference_geometry(page, name)
+  if not w or not h or not x or not y then
+    return ""
+  end
+  return string.format("--dummy-size %dx%d --x=%s --y=%s",
+    math.floor(w + 0.5), math.floor(h + 0.5),
+    string.format("%g", x), string.format("%g", y))
 end
 
 -- first_model(page) -> name, model | nil: the first reference command whose
@@ -672,7 +805,8 @@ function M.page_tests(suite, page, commands, extra, opts)
     return
   end
   local props = suite.props
-  recipes[page] = expand_props(split_commands(commands), props)
+  local geometry = expand_geometry(expand_props(split_commands(commands), props), page)
+  recipes[page] = geometry
   extras[page] = expand_props(split_commands(extra), props)
   suite.suite_setup = M.prepare
 
@@ -684,6 +818,31 @@ function M.page_tests(suite, page, commands, extra, opts)
     M.need()
     if #M.reference_commands(page) == 0 then
       lunatest.skip("page " .. page .. " has no reference commands")
+    end
+  end
+
+  -- A recipe that uses `$GEOM` reproduces the reference's image layers; check
+  -- that each generated file carries the reference's own width/height/x/y.
+  if commands:find("$GEOM", 1, true) then
+    suite.test_image_layers_reproduce_the_reference_geometry = function()
+      guard()
+      for _, spec in ipairs(M.reference_layer_specs(page)) do
+        local w, h, x, y = M.reference_geometry(page, spec.name)
+        if w then
+          local src = read(M.book_dir() .. "/components/" .. page .. "/layers/"
+            .. spec.name .. ".lua") or ""
+          lunatest.assert_true(src:match("kind%s*=%s*\"pixel\"") ~= nil,
+            spec.name .. " should be an image layer")
+          lunatest.assert_equal(w, tonumber(src:match("\n%s*width%s*=%s*([%-%d%.]+)")),
+            spec.name .. " width")
+          lunatest.assert_equal(h, tonumber(src:match("\n%s*height%s*=%s*([%-%d%.]+)")),
+            spec.name .. " height")
+          lunatest.assert_equal(x, tonumber(src:match("\n%s*x%s*=%s*([%-%d%.]+)")),
+            spec.name .. " x")
+          lunatest.assert_equal(y, tonumber(src:match("\n%s*y%s*=%s*([%-%d%.]+)")),
+            spec.name .. " y")
+        end
+      end
     end
   end
 
