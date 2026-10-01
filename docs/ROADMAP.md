@@ -90,13 +90,11 @@ Batch 3.1 with 2.U in one plugin session.
 
 | # | Task | Files | Effort |
 |---|---|---|---|
-| 4.1 | **Nested layers** — scene model, `layer add --parent`, `layer get`/`diff` recursion, `target = "readMe/en"` | `lua/lib/scene.lua`, `lua/commands/layer.lua` | L (3–4d) |
+| 4.1 | **done** — **Nested layers** — the scene model (`children` in `lib.scene`), `layer add --parent`, path addressing (`parent/child`) for set/get/diff/remove, `target = "readMe/en"`, and the reproduction of the reference `interaction/button` nesting in its spec | `lua/lib/scene.lua`, `lua/commands/layer.lua`, `test/specs/interaction/` | L (3–4d) |
 | 4.2 | `layer get`/`diff` other-side class discovery + `--summary`; `command diff --against` | `lua/commands/{layer,command}.lua` | M (1.5d) |
 
-Why late: it rewrites the scene reader that Phases 1–2 depend on. If the priority is
-**endpoint-harness fidelity** rather than breadth, move 4.1 up to right after Phase 0 — it is the
-only structural gap the harness still reports. Default: after 2.2, before 2.3, so asset `link`
-builds on the final scene model.
+Why late: it rewrites the scene reader that Phases 1–2 depend on. Done after 2.x, and the endpoint
+harness's nested `readMe/{en,ja,pt,sp}` cases now build from scratch (SPEC.md §26).
 
 ## Phase 5 — polish (fillers, any time)
 
@@ -152,7 +150,7 @@ couple the nouns, so a branch per command would just stack at the lib layer and 
 | `feat/crud-completion` | 1.1 + 1.2 | one stack; remove then rename share the scene editor |
 | `feat/asset` | 2.1–2.5 | own stack; fixture-gated |
 | `feat/record` | 3.0–3.3 | own stack; the plugin routes (3.1) are already at `a1b1485` |
-| `feat/nested-layers` | 4.1 + 4.2 | own stack; before `asset link` if harness fidelity leads |
+| `feat/nested-layers` | 4.1 + 4.2 | own stack; **4.1 done** (the nesting is additive, so no scene-model rework is left for 4.2) |
 | `chore/polish` | 5 | fillers, any time |
 | `feat/editor` | 6.A.2–A.4 | own stack; the plugin `editorController` routes (6.A.1) are a separate plugin branch, like 2.U/3.1 |
 
@@ -222,8 +220,8 @@ not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tas
 
 ## Decisions needed
 
-1. **Nested layers before or after asset `link`?** Before = no scene-model rework later; after =
-   asset ships sooner. Default: after 2.2, before 2.3.
+1. **Nested layers before or after asset `link`?** Resolved: after 2.x. **4.1 is done** (SPEC.md
+   §26); the nesting is additive, so the asset/library commands kept working.
 2. **Release the plugin fixes (#24–#26/#29) first, or keep the fixture's hand-workarounds and gate
    `link`?** The fixture is valid either way; gating is safer during a release freeze.
 3. **Q19** (SPEC §20.5 — may the CLI rewrite an exported `<page>.lua`?) gates **1.1**
@@ -254,6 +252,8 @@ output path, and `--stop` + a `status` route).
 `feat/asset`, with the golden fixture green. **Phase 3 is done and verified on the real Simulator**
 (`kwik record`: the plugin routes at `a1b1485` + the capture-timer fix at `4716602`, the CLI
 `lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
-`test/e2e/e2e_support.lua`). Next: **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`),
-or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting
+`test/e2e/e2e_support.lua`). **Phase 4.1 is done** (nested layers — SPEC.md §26: the scene model,
+`layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting
+reproduced). Next: **4.2** (`layer get`/`diff` other-side class discovery + `--summary`, `command diff
+--against`), or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting
 on the plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset` + `feat/record`.

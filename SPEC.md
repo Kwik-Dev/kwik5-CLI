@@ -2480,3 +2480,124 @@ ffmpeg -y -framerate <fps> -i <dir>/<pattern> -c:v libx264 -pix_fmt yuv420p \
 4. `ffmpeg` absent → exit 3, frames kept, the directory named.
 5. No Screen Recording permission is required; the frames are stage pixels (480 × 295 for the
    editor skin), not the desktop.
+
+## 26. Nested layers
+
+Status: **implemented** (ROADMAP 4.1). The design was written from the reference book's
+`interaction/button` page (`~/GitHub/kwik5-sample-books`); see §26.8.
+
+### 26.1 Goal
+
+Some books group layers. The exporter/editor can put a layer *inside* another one — the reference's
+`interaction/button` page has `readMe` holding `en`, `ja`, `pt`, `sp` — and the runtime addresses the
+child by its **full path** (`readMe/en`). The CLI must read, create and edit those layers, and the
+flat behaviour every other command relies on (§19, §20, §23) must not change.
+
+### 26.2 The scene shape
+
+Both shapes stay a list of `{ name = { … } }` entries. A **flat** entry's value is its class clause:
+
+```lua
+{ rect_0 = { class= { "blink" } } }
+```
+
+A **parent** entry's value is instead a **child list** — each child is itself written in the flat
+syntax, one level down:
+
+```lua
+{ readMe = {
+    { en = { class= { "button" } } },
+    { ja = { class= { "button" } } },
+  }
+}
+```
+
+The CLI writes that inline; the editor/exporter writes the same thing multi-line (the reference has
+each child on its own lines). `lib.scene` parses both, and a parent's own `classes` are empty — its
+`class=` clause belongs to the parent only when it has none (a parent with children has no class).
+
+### 26.3 Addressing
+
+A nested layer is addressed by its **path** `parent/child`:
+
+```
+kwik layer set readMe/en duration=250 --book interaction --pages button
+kwik layer get readMe/en --book interaction --pages button
+kwik layer diff readMe/en --against <reference> --book interaction --pages button
+kwik layer remove readMe/en --book interaction --pages button
+```
+
+A bare child name (`en`) is **not** accepted — the path is the identity, exactly as the class's
+`target` is. `layer` (list) prints `parent/child` for each child, after the parent.
+
+### 26.4 The file layout
+
+A child's files live under its parent's directory, named after the **basename**:
+
+```
+components/<page>/layers/<parent>/<child>.lua
+components/<page>/layers/<parent>/<child>_properties.lua
+components/<page>/layers/<parent>/<child>_<class>.lua
+components/<page>/layers/<parent>/index.lua      the parent directory's module stub
+```
+
+Path composition is literal: every place that builds `<layers dir>/<name><suffix>` receives
+`parent/child`, and the `/` becomes the directory boundary. Image assets follow suit
+(`assets/images/<page>/<parent>/<child>.png`; §19.9's rules unchanged), as does the `path` class's
+curve file.
+
+### 26.5 `layer add --parent`
+
+```
+kwik layer add <child> --parent <parent> [--shape … | --image …] [--class …] [--force] …
+```
+
+- The parent must already be in the scene (it is a top-level entry); a missing parent is exit 3.
+- `<child>` is a plain layer name (`valid_name`: no `/`); the path is the parent's plus the child's.
+- The rendered layer and class files use the **full path** as their layer name, so the reference's
+  shape is reproduced exactly: the class's `properties.target = "readMe/en"` and its
+  `name = "readMe/en_<class>"` (the button template renders `name = "{{layer}}_button"`).
+- A new parent directory gets `index.lua` from the plugin's
+  `resources/template/components/pageX/layer/index.lua`; an existing one is left alone.
+- Adding a second child appends to the parent's existing child list; the parent's entry is untouched
+  otherwise. `--force` replaces an existing child's files the same way a flat `--force` does.
+
+### 26.6 set / get / diff / remove
+
+- `set readMe/en key=value` writes `components/<page>/layers/readMe/en_properties.lua` (creating it,
+  §20.2), or with `--class` the class file's `M.properties`. The path composes; nothing else changes.
+- `get` / `diff readMe/en` cover the child's `code`, `_properties` and class files, and `diff`
+  compares them against `--against <project>` (its `layer_files` uses the same path).
+- `remove readMe/en` deletes the child's files and removes it from the parent's list, leaving the
+  parent (and its other children). The `index.lua` stub stays.
+- `remove readMe` removes the parent entry and **every** file under `layers/readMe/` (the child
+  files, their classes and `index.lua`), because the whole subtree is gone.
+- A parent's `_properties` file is never written; the parent has no properties of its own.
+
+### 26.7 Errors and exit codes
+
+§13's taxonomy, unchanged: **1** usage (`--parent` with no parent, a bad child name), **3** conflict
+(no such parent, the child is already in the scene without `--force`, a scene the CLI cannot read, a
+child that is not there). All edits are **all-or-nothing across the selected pages**, like §20.
+
+### 26.8 The reference
+
+`~/GitHub/kwik5-sample-books/Solar2D/App/interaction/button.lua` (the `readMe` parent and its four
+children) and `interaction/components/button/layers/readMe/` (`en.lua`, `en_button.lua`,
+`index.lua`). The child's layer file carries `name = "readMe/en"`; the class `en_button.lua` carries
+`name = "readMe/en_button"` and `properties.target = "readMe/en"`.
+
+### 26.9 Resolved questions
+
+- **Q37 — does a parent need `index.lua`?** The reference ships one in every nested directory (a
+  no-op module stub the runtime loads), so the CLI writes it from the plugin template when it first
+  creates the directory. It is not required to *read* a nested layer.
+- **Q38 — is the parent itself a layer?** The reference's `readMe` has no code file: it is a
+  grouping node. `layer add <parent>` writes an ordinary `<parent>.lua` as well, so a CLI-made
+  parent is a normal layer that *also* holds a child list; both are read the same way, and
+  `layer remove <parent>` (and `get`) handle either. A file-less container — the reference's
+  exact shape — is accepted when read or edited, but `layer add` has no flag that creates one;
+  a CLI parent keeps its own `.lua`.
+- **Q39 — one level or many?** The reference nests one level. `lib.scene` parses a child list at any
+  depth and `find` accepts `a/b/c`, but `layer add --parent` takes a **top-level** parent only; a
+  deeper tree is read and edited, not created.
