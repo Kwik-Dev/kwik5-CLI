@@ -10,7 +10,9 @@ the `model.lua` writer, `sync`, and `layer … --asset`. **Phase 3 `kwik record`
 (plugin routes @ `a1b1485` + the capture-timer fix @ `4716602`, the CLI `kwik record`/ffmpeg, and
 `kwik test test/e2e --record`): the real-Simulator acceptance passes — 36 frames over 3 s, and one
 multi-frame `.mp4` per e2e page.
-**Test coverage: 364 tests pass** (animation/interaction/layer/asset suites; the `kwik record`
+**Phase 4.1 (nested layers, SPEC.md §26) is implemented**: the scene model, `layer add --parent`,
+`parent/child` addressing, and the reference `interaction/button` nesting reproduced.
+**Test coverage: 381 tests pass** (animation/interaction/layer/asset suites; the `kwik record`
 contract + wiring tests live in `test/go/recording_test.go` and `test/go/record_test.go`).
 **`docs/EDITOR.md`** is the design spec for `kwik editor` — book/page navigation + class/action
 editing over HTTP to the kwik server (ROADMAP Phase 6, not implemented).
@@ -37,7 +39,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Local branch | `feat/asset` (Phase 2.1–2.5: read-only `kwik asset show`/`list`/`check`, `link`/`unlink` incl. the page-level `--class audio`, the `model.lua` writer, `sync` and `layer add/set --asset`) — committed, **not pushed**. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `a1b1485`, **pushed** — the recording routes (`kwik/server/controller/recordingManager.lua`) and the `canvas`/`scroll`/`joint`/`video_png` template fixes; `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 passed, 0 failed, 0 error(s), 3 skipped** on `main` (**373** with `feat/crud-completion`, **364** with `feat/asset` incl. 2.5); `./kwik test test/e2e` runs the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **311 passed, 0 failed, 0 error(s), 3 skipped** on `main` (**373** with `feat/crud-completion`, **381** with `feat/asset`+`feat/record`+`feat/nested-layers`); `./kwik test test/e2e` runs the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order; `docs/ISSUES.md` = 26 open (6 High, 9 Medium, 11 Low); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` = per-feature detail |
 
 **This session** — merged Phase 0; opened Phase 1 (`page`/`book remove` + `book`/`page`/`layer
@@ -110,10 +112,10 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
   not render what the runtime needs, looks identical there. `layer get <layer>` prints each owned
   file's path, size and digest (`--class c`, `--content`, `--json`); `layer diff <layer>
   --against <project>` prints a unified line diff for every code / `_properties` / class file
-  that differs (exit 0 either way; the summary says how many differ). **Known gaps** (§7):
-  `layer_files` builds a flat `<name>.lua` path, so it never sees the reference's **nested**
-  `readMe/en.lua`; and it takes the class list from the *current* project's scene for both sides,
-  so a class present only in the reference is invisible.
+  that differs (exit 0 either way; the summary says how many differ). A nested layer is addressed
+  `parent/child`, and its files live under the parent's directory (SPEC.md §26), so `get`/`diff
+  readMe/en` finds them. **Known gap** (§7): it takes the class list from the *current* project's
+  scene for both sides, so a class present only in the reference is invisible.
 - **`--class path` writes a curve asset.** The `path` runtime reads `path.filename` at `create`
   time and returns without `buildAnim` when the file is missing, so `layer add --class path`
   writes `<book>/assets/images/<page>/<layer>_Path_open.json` (a four-point curve around the
@@ -196,8 +198,8 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **364 passed, 0 failed, 0 error(s), 3 skipped** with `feat/asset` applied (incl.
-Phase 2 complete); `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` —
+`./kwik test` — **381 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–4.1 branches
+applied; `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` —
 **19 passed** (real Simulator, not in the default scan).
 
 **Public recipes** — `test/specs/` (one spec per reference page; each animation page is 14: the
@@ -217,7 +219,7 @@ checks added previously):
 - [x] `animation/flags_spec.lua` — 3 passed
 - [x] `animation/zz_consistency_spec.lua` — 1 passed (end-of-run: the whole book still matches)
 - [x] `interaction/book_spec.lua` — 2 passed
-- [x] `interaction/button_spec.lua` — 11 passed, 1 skipped (no action-bearing command). This session its `t1` uses `--image $GEOM` + `--dummy-color`: `$GEOM` reads the reference layer file's `width`/`height`/`x`/`y` (`M.image_flags`/`M.reference_geometry`), so the stand-in keeps the reference's size and position; `test_image_layers_reproduce_the_reference_geometry` and `test_generated_classes_carry_their_actions` check it. The other interaction pages stay `--shape`.
+- [x] `interaction/button_spec.lua` — 13 passed, 1 skipped (no action-bearing command). Its `t1` builds the reference's **nested** `readMe/{en,ja,pt,sp}` with `layer add --parent` (SPEC.md §26), each child keeping its own `$GEOM`; `$GEOM` reads the reference layer file's `width`/`height`/`x`/`y` (`M.image_flags`/`M.reference_geometry`), so the stand-ins keep the reference's size and position; `test_image_layers_reproduce_the_reference_geometry` and `test_generated_classes_carry_their_actions` check it. The other interaction pages stay `--shape`.
 - [x] `interaction/shake_spec.lua` — 10 passed
 - [x] `interaction/spin_spec.lua` — 9 passed, 1 skipped
 - [x] `interaction/swipe_spec.lua` — 9 passed, 1 skipped
@@ -243,6 +245,7 @@ checks added previously):
 - [x] `layer/set_spec.lua` — 15 passed
 - [x] `layer/remove_spec.lua` — 7 passed
 - [x] `layer/scene_spec.lua` — 10 passed
+- [x] `layer/nested_spec.lua` — 17 passed (SPEC.md §26: the scene model's `children`/`find`, `insert_child`/`remove` on the reference shape, and the CLI `layer add --parent`/list/set/get/diff/remove round trip)
 - [x] `interact/dispatch_spec.lua` — 10 passed (this session: `list`, `--dry-run`, page resolution, exit codes; no server)
 - [x] `asset/{show,list,check}_spec.lua` — 18 passed (ROADMAP 2.1–2.2: the read-only report on the reference fixture, plus one of each finding kind)
 - [x] `asset/link_spec.lua` — 10 passed (ROADMAP 2.3: link restores a deleted class + link, link is idempotent, one-asset-per-layer moves the layer to a new entry, `--dry-run` writes nothing, the refusals, and the unlink round trip dropping the entry at the last link)
@@ -264,7 +267,7 @@ checks added previously):
 | §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
-| nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
+| nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
 | `kwik editor` | `docs/EDITOR.md` — HTTP `/api/editor/*` on the kwik server plus a headless JSON command stream; 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
 
 **Blocking before implementation:**
@@ -455,10 +458,11 @@ These cost real time. All were hit in this or the previous session.
   into the defaults' `actions` table. Needed because `interaction/defaults/button.lua` leaves
   `onTap = ""`; the runtime relays `self.actions.onTap` as the `UI.scene:dispatchEvent` name, so
   without it the endpoint reports `sceneEvents = [""]`.
-- **Nested layers are not modelled.** `lib/scene.lua` reads top-level `[%w_]+` names only; the
-  reference's `readMe/{en,ja,pt,sp}` (and their `*_button.lua`) cannot be expressed in the CLI's
-  flat scene, so the button-page stand-in is a flat `readMe` whose geometry comes from
-  `readMe/en.lua`. This is what fails the endpoint harness's nested cases (§3, §7).
+- **Nested layers are modelled** (SPEC.md §26, ROADMAP 4.1). `lib.scene.parse` returns a parent's
+  `children`, `find` addresses `readMe/en`, and `layer add --parent` writes the child under the
+  parent's directory with the class `target = "readMe/en"`. The `interaction/button` spec now
+  builds the reference's `readMe/{en,ja,pt,sp}` nesting instead of a flat stand-in, so the endpoint
+  harness's nested cases (T3/T4/T7/T14) have the structure they need.
 - `config.lua` declares `imageSuffix = { ["@2x"] = 2.0, ["@4x"] = 4.0 }`, which is why the dummy
   is written at 1x/2x/4x. The plugin's own `assets/images/pageX/bg.png` is 1000 × 520 and its
   `@2x`/`@4x` are **byte-identical** to the 1x (`9a8a858b…`, 39,955 B) — so it is neither
@@ -529,19 +533,17 @@ parked. The ones most worth doing:
 
 **Layer fidelity / inspection (this session's findings — the most valuable next work):**
 
-- **Nested layers.** `lib/scene.lua` reads only top-level `[%w_]+`, so the reference's
-  `readMe/{en,ja,pt,sp}` (and `readMe/en_button.lua`) cannot be reproduced. This is the only
-  thing failing the endpoint harness on the reproduced page (T3/T4/T7/T14). Needs: nesting in the
-  scene model, `layer add --parent`, and the class's `target` staying the full path.
+- **Nested layers.** **Done** — SPEC.md §26 / ROADMAP 4.1: the scene model, `layer add --parent`,
+  `parent/child` addressing, and the class `target` are implemented, and the `interaction/button`
+  spec builds the reference's nesting.
 - **Class ↔ actionCommand check.** Nothing validates that a class's `M.actions.onTap` names a page
   command, or that `commands/<page>/<name>.lua` + its model exist. Our `onTap = ""` sat next to a
   valid `actWitch` command undetected until the live harness ran. Add it to `layer add`/`get`
   (and the interaction spec's per-page assertions).
-- **`layer get`/`diff` miss things** (§3): they build a flat `<name>.lua` path, so nested
-  `readMe/en.lua` is never compared (`diff readMe` says "only here" and stops); and the class
-  list comes from the *current* project's scene, so a reference-only class is invisible. Fix:
-  recurse nested dirs, union the classes from both sides, and (optionally) a `--summary` that
-  parses each class's `M.properties`/`M.actions` semantically.
+- **`layer get`/`diff` other-side classes** (§3): they take the class list from the *current*
+  project's scene for both sides, so a class present only in the reference is invisible. Fix
+  (4.2): union the classes from both sides, and (optionally) a `--summary` that parses each
+  class's `M.properties`/`M.actions` semantically. (Nested paths are already handled — §26.)
 - **`kwik command` has no `diff`/`--against`** — command modules and their `ActionCommand.model`
   can't be compared to the reference through the CLI.
 - **`--expect-events` is fooled by a nameless event.** `sceneEvents = [""]` is a non-empty list, so
@@ -572,15 +574,16 @@ parked. The ones most worth doing:
 
 **Phase 2 is complete** on `feat/asset`; **Phase 3 `kwik record` is implemented** on
 `feat/record` — the plugin routes (`a1b1485`), the CLI (`lua/commands/recording.lua`) and the e2e
-integration (`lua/commands/test.lua` + `test/e2e/e2e_support.lua`). Next: **Phase 4** (nested
-layers, which rewrites `lua/lib/scene.lua`) or **Phase 6.A**
+integration (`lua/commands/test.lua` + `test/e2e/e2e_support.lua`). **Phase 4.1 is done** on
+`feat/nested-layers` (SPEC.md §26). Next: **4.2** (`layer get`/`diff` other-side class discovery
++ `--summary`, `command diff --against`) or **Phase 6.A**
 (`kwik editor` headless CLI half). Read **`docs/ROADMAP.md`** before choosing.
 
 If you would rather unblock a different lane:
 
-1. **Land the open PRs** (#16, #17) and push `feat/asset` + `feat/record`.
-2. **4.1 nested layers** — the endpoint harness's remaining structural gap; it rewrites
-   `lua/lib/scene.lua`.
+1. **Land the open PRs** (#16, #17) and push `feat/asset` + `feat/record` + `feat/nested-layers`.
+2. **4.2** — `layer get`/`diff` union the classes from both sides, `--summary`, and
+   `command diff --against`.
 3. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that makes
    `asset link --class video_png` reliable at runtime.
 
@@ -594,7 +597,7 @@ If you would rather unblock a different lane:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 364 with feat/asset (311 on main)
+./kwik test                           # public recipes + internal tests: 381 (311 on main)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
