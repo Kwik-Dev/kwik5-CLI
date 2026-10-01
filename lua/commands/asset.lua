@@ -15,8 +15,9 @@
 --               drops what nothing references).
 --
 -- The `--asset` shortcut on `layer add`/`layer set` (SPEC.md §23.6) reuses
--- `lib.asset`'s binding table and writer, so it and `link` cannot drift. The
--- page-level `link --class audio` form is not built. `list`/`show`/`check`
+-- `lib.asset`'s binding table and writer, so it and `link` cannot drift; the
+-- page-level `link --class audio` form writes an audio component, the scene's
+-- `components.audios.<type>` list and a `{ page = … }` link. `list`/`show`/`check`
 -- never write; the writers are all-or-nothing across the selected pages and
 -- `model.lua`.
 --
@@ -603,13 +604,183 @@ local function write_paths(writes)
 end
 
 -- link_asset(ctx, root, book, asset_arg, layer, class) -> exit code
+-- audio_parts(key, type) -> { sub, filename, kind, name } | nil
+--
+-- An audio asset's pieces: the class file records `filename` and `folder`
+-- (`sub`, e.g. `short` or `sync/en`), the scene lists it under `audios.<kind>`
+-- (`short`/`long`/`sync`) and the component is named after the file without its
+-- extension (SPEC.md §23.4).
+local AUDIO_TYPES = { short = true, long = true, sync = true }
+
+local function audio_parts(key, kind)
+  if key:sub(1, 7) ~= "audios/" then
+    return nil
+  end
+  local rel = key:sub(8)
+  local sub, filename = rel:match("^(.*)/([^/]+)$")
+  if not sub then
+    return nil
+  end
+  return {
+    sub = sub,
+    filename = filename,
+    kind = kind or (AUDIO_TYPES[sub:match("^([^/]+)")] and sub:match("^([^/]+)") or "short"),
+    name = filename:gsub("%.[^%.]+$", ""),
+  }
+end
+
+-- link_audio(ctx, root, book, asset_arg, layer, class) -> exit code
+--
+-- The page-level audio component (SPEC.md §23.4): `components/<page>/audios/
+-- <type>/<name>.lua` from the plugin's `audio/audio.lua`, the name in the
+-- scene's `components.audios.<type>`, and a `{ page = … }` link in `model.lua`'s
+-- `audios` — no layer.
+local function link_audio(ctx, root, book, asset_arg, layer, class)
+  if layer and layer ~= "" then
+    log.failure(1, "asset link --class audio takes no <layer>",
+      "audio is a page component: pass --page <page>")
+  end
+
+  local named = scaffold.collect_pages(args.list(ctx, "pages"), {})
+  local page = args.value(ctx, "page") or (#named == 1 and named[1] or nil)
+  if #named > 1 then
+    log.failure(1, "--class audio links one page at a time", "pass a single --page")
+  end
+  if not page then
+    log.failure(1, "--class audio needs --page", "for example: --page page1")
+  end
+  local found = false
+  for _, name in ipairs(asset.pages(root, book)) do
+    if name == page then
+      found = true
+    end
+  end
+  if not found then
+    log.failure(3, "page " .. page .. " is not in book " .. book,
+      "`kwik page` lists the book's pages")
+  end
+
+  local folder = args.value(ctx, "folder")
+  local entry, message, candidates = resolve_asset(root, book, asset_arg, folder)
+  if not entry then
+    if candidates then
+      log.failure(3, message .. ":\n  " .. table.concat(candidates, "\n  "),
+        "add --folder <folder> or pass the full path")
+    end
+    log.failure(3, message, "`kwik asset list` shows what is there")
+  end
+  local kind = args.value(ctx, "type")
+  if kind and not AUDIO_TYPES[kind] then
+    log.failure(1, "--type must be short, long or sync", USAGE)
+  end
+  local parts = audio_parts(entry.key, kind)
+  if not parts then
+    log.failure(3, entry.key .. " is not a page audio asset",
+      "audio files live under assets/audios/short|long|sync/")
+  end
+  if kind and kind ~= parts.sub:match("^([^/]+)") then
+    log.failure(3, "--type " .. kind .. " does not match " .. entry.key,
+      "the asset's folder decides its audio subclass")
+  end
+
+  local component = root .. "/Solar2D/App/" .. book .. "/components/" .. page
+    .. "/audios/" .. parts.kind .. "/" .. parts.name .. ".lua"
+  local scene_path = root .. "/Solar2D/App/" .. book .. "/" .. page .. ".lua"
+
+  local writes, report = {}, {}
+  local existing = kwik.fs.read(component)
+  local content
+  if existing then
+    -- re-link edits the component in place, like `layer set` (SPEC.md §23.4)
+    content = existing
+    for _, w in ipairs({
+      { "properties", "filename", parts.filename },
+      { "properties", "folder", parts.sub },
+    }) do
+      local next_src, werr = asset.set_property_string(content, w[1], w[2], w[3])
+      if not next_src then
+        log.failure(3, component .. ": " .. tostring(werr))
+      end
+      content = next_src
+    end
+  else
+    local rendered, err = classes.render(root, "audio", parts.name, {
+      -- `filename`/`folder` are the class's binding; `type` is the component's
+      -- own "global"/"recorded" field, unrelated to short/long/sync.
+      tables = { properties = { filename = parts.filename, folder = parts.sub } },
+      fields = { type = "" },
+    })
+    if not rendered then
+      log.failure(3, tostring(err), "is the plugin installed? run: kwik update")
+    end
+    content = rendered
+  end
+  writes[#writes + 1] = { path = component, content = content }
+
+  local src = kwik.fs.read(scene_path)
+  if not src then
+    log.failure(3, "page " .. page .. " has no scene at " .. scene_path)
+  end
+  local updated, serr = scene.insert_audio(src, parts.kind, parts.name)
+  if not updated then
+    log.failure(3, scene_path .. ": " .. tostring(serr))
+  end
+  writes[#writes + 1] = { path = scene_path, content = updated }
+
+  local text, missing, model_path = asset.read_text(root, book)
+  local model, mreason = asset.parse_text(text)
+  if not model then
+    log.failure(3, model_path .. " cannot be read: " .. tostring(mreason),
+      "fix the line it names, or delete the file so the scan starts from the code")
+  end
+  local keyed = asset.split_key(entry.key, false)
+  local next_text, aerr = asset.add_link({
+    text = text,
+    section = "audios",
+    key = entry.key,
+    name = keyed.name,
+    path = keyed.path,
+    page = page,
+  })
+  if not next_text then
+    log.failure(3, model_path .. ": " .. tostring(aerr))
+  end
+  writes[#writes + 1] = { path = model_path, content = next_text }
+
+  write_all(writes, args.bool(ctx, "dry-run"))
+  report[#report + 1] = {
+    page = page, class = class, type = parts.kind, name = parts.name,
+    file = component, component = true, generated = existing == nil,
+  }
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode({
+      book = book,
+      asset = entry.key,
+      class = class,
+      section = "audios",
+      value = entry.name,
+      dryRun = args.bool(ctx, "dry-run") or false,
+      model = model_path,
+      modelMissing = missing or false,
+      pages = report,
+      wrote = write_paths(writes),
+    }))
+  else
+    log.step("%s %s → audio/%s", args.bool(ctx, "dry-run") and "would link" or "linking",
+      entry.key, parts.kind)
+    log.note("%s  %s", page, component)
+    log.ok("%s %s", args.bool(ctx, "dry-run") and "planned" or "linked", entry.key)
+  end
+  return 0
+end
+
 local function link_asset(ctx, root, book, asset_arg, layer, class)
   if not class or class == "" then
     log.failure(1, "kwik asset link needs --class", USAGE)
   end
   if class == "audio" then
-    log.failure(1, "kwik asset link --class audio is not implemented yet",
-      "the page-level audio component (SPEC.md §23.4) lands with ROADMAP 2.4")
+    return link_audio(ctx, root, book, asset_arg, layer, class)
   end
 
   local folder = args.value(ctx, "folder")
@@ -776,7 +947,23 @@ local function unlink_asset(ctx, root, book, asset_arg, layer, class)
   local binding = asset.CLASS_BINDING[class]
   if not binding then
     log.failure(3, "unknown asset class " .. class,
-      "known: video, video_png, particles, sprite, web, sync")
+      "known: video, video_png, particles, sprite, web, sync, audio")
+  end
+
+  -- A page-level audio link has no layer: `--page` is required and the
+  -- component's `properties.filename`/`folder` are cleared (SPEC.md §23.5).
+  local audio = class == "audio"
+  local parts
+  if audio then
+    if layer and layer ~= "" then
+      log.failure(1, "asset unlink --class audio takes no <layer>",
+        "audio is a page component: pass --page <page>")
+    end
+    parts = audio_parts(entry.key, args.value(ctx, "type"))
+    if not parts then
+      log.failure(3, entry.key .. " is not a page audio asset",
+        "audio files live under assets/audios/short|long|sync/")
+    end
   end
 
   local pages = resolve_link_pages(ctx, root, book, layer)
@@ -809,7 +996,22 @@ local function unlink_asset(ctx, root, book, asset_arg, layer, class)
     end
     text = next_text
 
-    if layer then
+    if audio then
+      local class_path = root .. "/Solar2D/App/" .. book .. "/components/" .. page
+        .. "/audios/" .. parts.kind .. "/" .. parts.name .. ".lua"
+      local existing = kwik.fs.read(class_path)
+      if existing then
+        local content = existing
+        for _, w in ipairs({ { "properties", "filename", "" }, { "properties", "folder", "" } }) do
+          local next_src, werr = asset.set_property_string(content, w[1], w[2], w[3])
+          if not next_src then
+            log.failure(3, class_path .. ": " .. tostring(werr))
+          end
+          content = next_src
+        end
+        writes[#writes + 1] = { path = class_path, content = content }
+      end
+    elseif layer then
       local class_path = root .. "/Solar2D/App/" .. book .. "/components/" .. page
         .. "/layers/" .. layer .. "_" .. class .. ".lua"
       local existing = kwik.fs.read(class_path)

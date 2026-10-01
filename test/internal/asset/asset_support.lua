@@ -19,6 +19,12 @@ if env_ref == "" then
 end
 M.REF = env_ref or ((kwik.env("PWD") or ".") .. "/test/reference-books")
 
+-- One root per process, unique across runs: a fixed name let an interrupted run
+-- leave state that the next run's tests silently compared against.
+local RUN_ROOT = (kwik.env("TMPDIR") or "/tmp") .. "/kwik-lunatest-asset-"
+  .. tostring(os.time and os.time() or 0) .. "-"
+  .. tostring(math.floor((os.clock and os.clock() or 0) * 1000))
+
 M.BOOK = "asset"
 M.reason = nil
 M.ready = false
@@ -106,12 +112,19 @@ end
 -- ---------------------------------------------------------------------------
 
 local function copy_reference()
-  local tmp = kwik.env("TMPDIR") or "/tmp"
-  M.root = tmp .. "/kwik-lunatest-asset"
+  M.root = RUN_ROOT
   kwik.fs.rm_rf(M.root)
   kwik.fs.mkdir(M.root)
   kwik.fs.copy_tree(M.REF, M.root)
   M.plugin_ready = false
+
+  -- A stale root from an interrupted run would make every test compare against
+  -- the wrong book. The copy is verified rather than trusted.
+  local root_model = kwik.fs.read(M.root .. "/Solar2D/App/" .. M.BOOK .. "/assets/model.lua")
+  local ref_model = kwik.fs.read(M.REF .. "/Solar2D/App/" .. M.BOOK .. "/assets/model.lua")
+  if ref_model and root_model ~= ref_model then
+    error("asset_support: the temp copy at " .. M.root .. " does not match the reference")
+  end
 end
 
 -- Some link tests generate a class file from the plugin's templates, which the

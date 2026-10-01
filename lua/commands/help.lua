@@ -42,6 +42,7 @@ local LINES = {
   "  asset show <b>  print assets/model.lua: entries, paths, links",
   "  asset check <b>  report broken links and inconsistencies (exit 3)",
   "  asset link <a> <l>  bind an asset to a layer's class (--class)",
+  "  asset link <a> --class audio --page <p>  link a page-level audio component",
   "  asset unlink <a> <l>  drop the link and clear the class property",
   "  asset sync      reconcile model.lua with the code and the files",
   "  interact list    list the layer objects an interaction can target",

@@ -63,9 +63,9 @@ K=$PWD/kwik    # shorthand used throughout this document
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
-`kwik asset`'s `list`, `show`, `check`, `link`, `unlink` and `sync`, and the `--asset` shortcut on
-`layer add`/`layer set`, are implemented (**SPEC.md §23**); the page-level `link --class audio`
-form is **not implemented yet**.
+`kwik asset`'s `list`, `show`, `check`, `link`, `unlink` and `sync` (including the page-level
+`link --class audio`), and the `--asset` shortcut on `layer add`/`layer set`, are implemented
+(**SPEC.md §23**).
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
@@ -454,8 +454,8 @@ defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
-> **`list`, `show`, `check`, `link`, `unlink` and `sync` are implemented, as is the `--asset`
-> shortcut on `layer add`/`layer set`; the page-level `link --class audio` form is not yet.**
+> **`list`, `show`, `check`, `link`, `unlink`, `sync` and the `--asset` shortcut on
+> `layer add`/`layer set` are implemented, including the page-level `link --class audio` form.**
 > `check` never writes and exits 3 when it finds anything; `sync` repairs.
 
 A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,
@@ -505,8 +505,8 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   `{ name = "my_png_seq", path = "videos/my_png_seq" }` with `properties.url` = the folder.
   **Audio** is a page component, not a layer: it is `components/<page>/audios/<type>/<name>.lua`
   plus the name in the scene's `components.audios.<type>` list, so it takes `--page` and
-  `--type short|long|sync` instead of a layer. *(The page-level audio link is specified but not
-  implemented yet — a layer class link is.)*
+  `--type short|long|sync` instead of a layer, and the model link is `{ page = … }` with no
+  `layers`. A `sync` language folder is preserved in `properties.folder` (`sync/en`).
 - **The easy path is `--asset` on `layer add`/`layer set`**, which links in the same pass it
   creates or edits the class:
 

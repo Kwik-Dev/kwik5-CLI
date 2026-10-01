@@ -457,4 +457,63 @@ function M.remove_command(src, name)
   return src:sub(1, block.open) .. inner .. src:sub(block.close)
 end
 
+-- locate_table(src, name) -> open, close | nil, nil, reason
+--
+-- The braces of a `name = { … }` table, skipping comments and strings so a
+-- commented-out `audios = { … }` cannot be mistaken for the live one. `reason`
+-- is `"missing"` when there is no such table, or the malformed message.
+local function locate_table(src, name)
+  -- `find` returns (start, end); end is the `{` itself. Match on the original
+  -- source (like `M.locate`): `match_brace` skips comments/strings by scanning
+  -- code, and `without_comments` is not length-preserving here.
+  local _, open = src:find(name .. "%s*=%s*{")
+  if not open or src:sub(open, open) ~= "{" then
+    return nil, nil, "missing"
+  end
+  local close = match_brace(src, open)
+  if not close then
+    return nil, nil, "the `" .. name .. "` table is not closed"
+  end
+  return open, close
+end
+
+-- insert_audio(src, kind, name) -> src' | nil, reason
+--
+-- Append an audio component's name to `components.audios.<kind>` in a page
+-- scene, or create the `<kind>` list. The scene's audio list is the only place
+-- a page-level audio component is named (SPEC.md §23.4); it is read by
+-- `lib.asset.referenced`. A name that is already there is left alone.
+function M.insert_audio(src, kind, name)
+  local aopen, aclose, reason = locate_table(src, "audios")
+  if not aopen then
+    return nil, reason == "missing" and "no `audios = {` table in the scene" or reason
+  end
+
+  local quoted = '"' .. name .. '"'
+  local body = src:sub(aopen + 1, aclose - 1)
+
+  local topen, tclose, terr = locate_table(body, kind)
+  if not topen and terr ~= "missing" then
+    return nil, terr
+  end
+  if topen then
+    local inner = body:sub(topen + 1, tclose - 1)
+    if inner:find(quoted, 1, true) then
+      return src
+    end
+    local trimmed = inner:gsub("[ \t\r\n]+$", "")
+    local insert = trimmed == "" and (" " .. quoted .. " ") or (trimmed .. ", " .. quoted)
+    local updated = body:sub(1, topen) .. insert .. inner:sub(#trimmed + 1) .. body:sub(tclose)
+    return src:sub(1, aopen) .. updated .. src:sub(aclose)
+  end
+
+  if body:match("^%s*$") then
+    -- an inline empty list: `audios = { }`
+    return src:sub(1, aopen) .. " " .. kind .. " = { " .. quoted .. " } " .. src:sub(aclose)
+  end
+  local indent = body:match("\n([ \t]*)%S") or "  "
+  return src:sub(1, aopen) .. "\n" .. indent .. kind .. " = { " .. quoted .. " }," .. body
+    .. src:sub(aclose)
+end
+
 return M

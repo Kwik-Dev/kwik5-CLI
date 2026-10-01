@@ -245,3 +245,35 @@ func TestAssetDropEntryAndSetEntries(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// TestSceneInsertAudio pins the page-level audio scene editor (SPEC.md §23.4):
+// it appends to components.audios.<kind>, creates the list from an inline empty
+// one, and is a no-op when the name is already listed.
+func TestSceneInsertAudio(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local scene = require("lib.scene")
+		local empty = 'components = {\n      audios = { },\n    },\n'
+		local ref = 'audios = { short={ "Thunder" }, long={ "Gentle-Rain" } },\n'
+		local a = scene.insert_audio(empty, "short", "Thunder")
+		local b = scene.insert_audio(ref, "short", "Crickets")
+		local c = scene.insert_audio(ref, "short", "Thunder")
+		local d = scene.insert_audio(empty, "sync", "hello")
+		return table.concat({
+			a:find('audios = { short = { "Thunder" } }', 1, true) and "1" or "0",
+			b:find('short={ "Thunder", "Crickets" }', 1, true) and "1" or "0",
+			tostring(c == ref),
+			d:find('audios = { sync = { "hello" } }', 1, true) and "1" or "0",
+			tostring(scene.insert_audio("local x = 1\n", "short", "n") == nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "1|1|true|1|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

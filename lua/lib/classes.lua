@@ -347,6 +347,15 @@ function M.render(root, class, layer_name, opts)
     end
   end
 
+  -- `--type` and similar top-level template fields (the page `audio` component
+  -- renders `type = "{{type}}"`, which is unrelated to the short/long/sync
+  -- subclass — SPEC.md §23.4).
+  if opts and opts.fields then
+    for key, value in pairs(opts.fields) do
+      context[key] = value
+    end
+  end
+
   -- the class animates or reacts to this layer
   local properties = context.properties or {}
   properties.target = layer_name

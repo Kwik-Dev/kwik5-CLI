@@ -4,7 +4,7 @@ A feature handoff for a future session. Read `HANDOFF.md` first for the repo sta
 Paths are relative to the repository root unless they start with `docs/`; this document lives in
 `docs/`.
 
-**State: specified and fixture-verified; not implemented.** The contract, the CLI command surface
+**State: implemented and fixture-verified (ROADMAP Phase 2).** The contract, the CLI command surface
 and the editor-side changes are written down, and a real reference book
 (`test/reference-books`, book `asset`) has been built and rendered end-to-end in the Simulator
 (**9/9 pages, no errors**). What does not exist yet is the `kwik asset` command itself, the
@@ -35,7 +35,7 @@ anything that writes `model.lua`, which today is written only by the editor, des
 | **Reference book** | **built** — `test/reference-books/` (9 pages, real media, `model.lua`, scenes, classes), with `PLAN.md` (why) and `BUILD.md` (how) |
 | **E2E** | **green** — `KWIK_TEST_PROJECT=$PWD/test/reference-books ./kwik test test/e2e` → `9 passed, 0 failed` |
 | **Defects** | `ISSUES.md` #24–#29, all found by this work |
-| **`kwik asset`** | **`show`/`list`/`check`/`link`/`unlink`/`sync` implemented** (`feat/asset`, ROADMAP 2.1–2.4); the page-level `link --class audio` is not |
+| **`kwik asset`** | **`show`/`list`/`check`/`link`/`unlink`/`sync` implemented** (`feat/asset`, ROADMAP 2.1–2.5), incl. the page-level `link --class audio` and the `--asset` shortcut |
 | **`--asset`** | **implemented** on `layer add` / `layer set` (ROADMAP 2.4) |
 | **Editor changes** | **not implemented** (the plugin spec is the plan) |
 
@@ -136,7 +136,7 @@ Build order that keeps each step testable against the reference book:
    **except** `particles/`; a `videos/<dir>/` with no file is a folder asset). No cache.
 3. **`check`** — the read-only report (`broken`, `dangling`, `unlinked`, `stale`, `duplicate`,
    `bad-entry`); exit 3 on any. **First green run is the reference book.**
-4. **`link` / `unlink`** — **done** for the layer classes: the class-file write (generate via `lib/classes.lua`, else edit textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua` merge. The writer is section-granular: it re-renders only the edited section and splices it back, preserving every other section byte-for-byte. The page-level `--class audio` form is not built.
+4. **`link` / `unlink`** — **done**: the class-file write (generate via `lib/classes.lua`, else edit textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua` merge. The writer is section-granular: it re-renders only the edited section and splices it back, preserving every other section byte-for-byte. The page-level `--class audio` form is done too (component + `scene.insert_audio` + `{ page = … }` link).
 5. **`sync`** — **done**: extracts the per-class property from the scenes + class files and reconciles
    (`missing`/`broken`/`stale`, `--prune`), and (re)fills `images`/`fonts`/`thumbnails` as plain
    file lists. The same section-granular writer 2.3 introduced is reused.
@@ -185,8 +185,12 @@ layer name, which the file name alone cannot give.
    that entry `stale`, and `--prune` drops it. **done**
 6. `kwik layer add rect_0 --class video --asset kwikplanet.mp4` produces the same class file +
    link in one pass, and then makes `asset link` a no-op. **done**
-7. `test/internal/asset/` passes under `./kwik test` (44 specs); `test/reference-books` e2e still
+7. `test/internal/asset/` passes under `./kwik test` (53 specs); `test/reference-books` e2e still
    `9 passed`. **done**
+8. Page-level audio: `kwik asset link Thunder.wav --class audio --type short --page <p>` writes
+   the component, the scene's `components.audios.short`, and the `{ page = … }` model link; a
+   re-link is byte-identical, and `unlink … --class audio --page <p>` clears the component and
+   drops the link, `check` green either way. **done**
 
 ## 8. Gotchas
 
