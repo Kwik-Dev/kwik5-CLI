@@ -5,12 +5,11 @@ Paths in this document are relative to the repository root unless they start wit
 handoff lives in `docs/`.
 
 **State as of 2026-10-01.** `main` carries Phase 0 (verb catalog fix, syntax help, class↔command check).
-**Phase 2 (asset library) is complete**: show/list/check/link/unlink, model.lua writer, sync,
-and layer…--asset. **Test coverage: 364 tests pass (animation/interaction/layer/asset suites; ✓ done).**
-See `docs/PHASE2_REVIEW.md` for implementation summary, design decisions, and test results.
-New: `docs/SPECS_ROADMAP.md` maps every kwik feature to reference books and spec suites.
-New: `docs/EDITOR.md` — design spec for `kwik editor`, book/page navigation + class/action editing 
-via HTTP to kwik server (Phase 6, future work).
+**Phase 2 (asset library) is complete**: show/list/check/link/unlink (incl. page-level audio),
+the `model.lua` writer, `sync`, and `layer … --asset`. **Test coverage: 364 tests pass**
+(animation/interaction/layer/asset suites).
+**`docs/EDITOR.md`** is the design spec for `kwik editor` — book/page navigation + class/action
+editing over HTTP to the kwik server (ROADMAP Phase 6, not implemented).
 
 ---
 
