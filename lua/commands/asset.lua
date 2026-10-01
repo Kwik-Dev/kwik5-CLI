@@ -10,12 +10,15 @@
 --               filesystem, exit 3 when anything is found;
 --   * `link`  — bind an asset to a layer's class: write (or edit) the class
 --               file, attach the class in the scene, and merge `model.lua`;
---   * `unlink` — the inverse: drop the link and clear the class property.
+--   * `unlink` — the inverse: drop the link and clear the class property;
+--   * `sync`  — reconcile `model.lua` with the code and the files (`--prune`
+--               drops what nothing references).
 --
--- `sync` and the `--asset` shortcut on `layer add`/`layer set` are later tasks
--- (ROADMAP 2.4), as is the page-level `link --class audio` form. `list`/`show`/
--- `check` never write; the writers are all-or-nothing across the selected pages
--- and `model.lua`.
+-- The `--asset` shortcut on `layer add`/`layer set` (SPEC.md §23.6) reuses
+-- `lib.asset`'s binding table and writer, so it and `link` cannot drift. The
+-- page-level `link --class audio` form is not built. `list`/`show`/`check`
+-- never write; the writers are all-or-nothing across the selected pages and
+-- `model.lua`.
 --
 -- Exit codes follow SPEC.md §23.7/§13: 9 not a project, 3 conflicts (`check`
 -- findings included) and 1 usage.
@@ -34,7 +37,8 @@ local USAGE = "usage: kwik asset [list] [<book>] [<folder>] [--page <p>] [--link
   .. "[--json] | kwik asset show [<book>] [<folder>] [--json] "
   .. "| kwik asset check [<book>] [--json] "
   .. "| kwik asset link <asset> <layer> --class <c> --book <b> [--pages …] [key=value …] "
-  .. "| kwik asset unlink <asset> <layer> --class <c> --book <b> [--pages …]"
+  .. "| kwik asset unlink <asset> <layer> --class <c> --book <b> [--pages …] "
+  .. "| kwik asset sync [<book>] [--prune] [--dry-run] [--json]"
 
 -- The verb's first positional is a verb only when it names one (SPEC.md §23.2);
 -- `ls` → `list`, `doctor` → `check`, `use` → `link`.
@@ -515,114 +519,17 @@ end
 -- link / unlink — the writers (SPEC.md §23.4–§23.5)
 -- ---------------------------------------------------------------------------
 
--- class_asset(class, key) -> { section, value, tables, writes } | nil
---
--- The class's asset binding (SPEC.md §23.1, §23.4): the model section, the
--- class-file tables `classes.render` fills, and the textual writes `unlink`
--- reverses. `audio` is page-level and has its own shape, so it returns nil.
-local function class_asset(class, key)
-  local binding = asset.CLASS_BINDING[class]
-  if not binding or binding.page_level then
-    return nil
-  end
-  local section = binding.section
-  local value = asset.property_value(section, key)
-
-  if class == "video" or class == "video_png" or class == "web" then
-    -- the plugin's video_png template renders the folder as `elURL` while the
-    -- class file stores it as `properties.url` (ISSUES #24/#27)
-    local render_key = class == "video_png" and "elURL" or "url"
-    return {
-      section = section,
-      value = value,
-      tables = { properties = { [render_key] = value } },
-      writes = { { "properties", "url", value } },
-    }
-  end
-  if class == "particles" then
-    return {
-      section = section,
-      value = value,
-      tables = { properties = { filename = value } },
-      writes = { { "properties", "filename", value } },
-    }
-  end
-  if class == "sprite" then
-    local sheet = key:gsub("%.[^%.]+$", "") .. ".lua"
-    return {
-      section = section,
-      value = value,
-      tables = { properties = { filename = value, sheetInfo = sheet } },
-      writes = {
-        { "properties", "filename", value },
-        { "properties", "sheetInfo", sheet },
-      },
-    }
-  end
-  if class == "sync" then
-    local sentence = value:gsub("%.[^%.]+$", "")
-    return {
-      section = section,
-      value = value,
-      tables = {
-        audioProps = { filename = value },
-        textProps = { sentenceDir = sentence },
-      },
-      writes = {
-        { "audioProps", "filename", value },
-        { "textProps", "sentenceDir", sentence },
-      },
-    }
-  end
-  return nil
-end
+-- The class binding and the asset resolution both live in `lib.asset` so
+-- `layer add/set --asset` (SPEC.md §23.6) uses the exact same rules.
+local class_asset = asset.class_tables
 
 -- resolve_asset(root, book, arg, folder) -> entry | nil, message, candidates
---
--- An absolute path under the project, a path relative to the book's `assets/`,
--- or a bare filename across the folders (SPEC.md §23.2). An ambiguous bare name
--- returns the candidate keys.
+-- A thin wrapper that owns the usage error; the search is `asset.resolve`.
 local function resolve_asset(root, book, arg, folder)
   if not arg or arg == "" then
     log.failure(1, "which asset?", USAGE)
   end
-
-  local assets = asset.assets_dir(root, book)
-  local scan = asset.scan(root, book)
-
-  local abs = arg
-  if arg:sub(1, 1) ~= "/" then
-    abs = assets .. "/" .. arg
-  end
-  if kwik.fs.is_file(abs) or kwik.fs.is_dir(abs) then
-    local rel = abs:sub(#assets + 2)
-    for _, entry in ipairs(scan) do
-      if entry.key == rel then
-        return entry
-      end
-    end
-  end
-
-  local matches = {}
-  for _, entry in ipairs(scan) do
-    if folder_matches(entry.path, folder) then
-      if entry.key == arg or entry.name == arg
-        or entry.key:sub(-(#arg + 1)) == "/" .. arg then
-        matches[#matches + 1] = entry
-      end
-    end
-  end
-  if #matches == 1 then
-    return matches[1]
-  end
-  if #matches > 1 then
-    local candidates = {}
-    for _, entry in ipairs(matches) do
-      candidates[#candidates + 1] = entry.key
-    end
-    return nil, "the asset " .. arg .. " is ambiguous", candidates
-  end
-  return nil, "no asset matches " .. arg .. " under " .. assets, nil
+  return asset.resolve(root, book, arg, folder)
 end
 
 -- resolve_link_pages(ctx, root, book, layer) -> { page, … }
@@ -947,6 +854,297 @@ local function unlink_asset(ctx, root, book, asset_arg, layer, class)
 end
 
 -- ---------------------------------------------------------------------------
+-- sync — reconcile model.lua with the code and the files (SPEC.md §23.5)
+-- ---------------------------------------------------------------------------
+
+local REGISTRY_SECTIONS = { "images", "fonts", "thumbnails" }
+
+-- entry_backs_ref(entry, ref) -> bool
+-- A normalized entry (from `asset.index`) already links ref's page/layer.
+local function entry_backs_ref(entry, ref)
+  for _, link in ipairs(entry.links or {}) do
+    if link.page == ref.page then
+      if ref.layer == nil then
+        return true
+      end
+      for _, name in ipairs(link.layers or {}) do
+        if name == ref.layer then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- registry_entries(root, book, name) -> { { name, path, links = {} }, … }
+--
+-- The plain file list `sync` writes for `images`/`fonts`/`thumbnails`; they are
+-- never link-checked (SPEC.md §23.5).
+local function registry_entries(root, book, name)
+  local out = {}
+  for _, entry in ipairs(asset.scan(root, book)) do
+    -- `scan`'s `top` groups `images/<page>` as one heading, so compare the
+    -- entry's first path segment instead
+    local top = entry.path:match("^([^/]+)") or entry.path
+    if top == name then
+      out[#out + 1] = { name = entry.name, path = entry.path, links = {} }
+    end
+  end
+  return out
+end
+
+-- same_registry(current, wanted) -> bool, for the "only rewrite when it moved"
+-- check: name/path in order, `links` ignored (registry entries always have none).
+local function same_registry(current, wanted)
+  if type(current) ~= "table" or #current ~= #wanted then
+    return false
+  end
+  for i, entry in ipairs(wanted) do
+    local have = current[i]
+    if (have.name or "") ~= entry.name or (have.path or "") ~= entry.path then
+      return false
+    end
+  end
+  return true
+end
+
+local function sync_assets(ctx, root, book)
+  local text, missing, model_path = asset.read_text(root, book)
+  local model, reason = asset.parse_text(text)
+  if not model then
+    log.failure(3, model_path .. " cannot be read: " .. tostring(reason),
+      "fix the line it names, or delete the file so the scan starts from the code")
+  end
+
+  local prune = args.bool(ctx, "prune")
+  local dry = args.bool(ctx, "dry-run")
+
+  local refs = asset.referenced(root, book)
+  local _, by_section = asset.index(model)
+
+  local refs_at = {}
+  for _, ref in ipairs(refs) do
+    local id = ref.section .. "\0" .. ref.key
+    refs_at[id] = refs_at[id] or {}
+    refs_at[id][#refs_at[id] + 1] = ref
+  end
+
+  local report = {
+    book = book,
+    model = model_path,
+    modelMissing = missing or false,
+    dryRun = dry or false,
+    prune = prune or false,
+    linked = 0,
+    missing = {},
+    broken = {},
+    stale = {},
+    registry = {},
+    wrote = {},
+  }
+
+  -- 1. what the code names that the model does not have (or does not link)
+  local additions = {}
+  for _, ref in ipairs(refs) do
+    local section = by_section[ref.section] or {}
+    local entry = section[ref.key]
+    if entry and entry_backs_ref(entry, ref) then
+      report.linked = report.linked + 1
+    else
+      additions[#additions + 1] = ref
+      report.missing[#report.missing + 1] = {
+        section = ref.section,
+        key = ref.key,
+        page = ref.page,
+        layer = ref.layer,
+        property = ref.property,
+        source = ref.source,
+      }
+    end
+  end
+
+  -- 2. entries/links the code does not back, and files that are not there
+  local stale_entries, stale_links, broken = {}, {}, {}
+  for _, section in ipairs(asset.sections(model)) do
+    if section.linkable then
+      for _, entry in ipairs(section.entries) do
+        if entry.key then
+          local id = section.name .. "\0" .. entry.key
+          local mine = refs_at[id] or {}
+          if not asset.exists(root, book, entry) then
+            broken[#broken + 1] = { section = section.name, key = entry.key }
+            report.broken[#report.broken + 1] = {
+              section = section.name, key = entry.key,
+              message = entry.key .. " is not under assets/",
+            }
+          elseif #mine == 0 then
+            stale_entries[#stale_entries + 1] = { section = section.name, key = entry.key }
+            report.stale[#report.stale + 1] = {
+              section = section.name, key = entry.key,
+              message = entry.key .. " is not referenced by any class",
+            }
+          else
+            for _, link in ipairs(entry.links) do
+              local unbacked = {}
+              if #link.layers == 0 then
+                local backed = false
+                for _, ref in ipairs(mine) do
+                  if ref.page == link.page and ref.layer == nil then
+                    backed = true
+                  end
+                end
+                if not backed then
+                  unbacked = nil
+                end
+              else
+                for _, name in ipairs(link.layers) do
+                  local backed = false
+                  for _, ref in ipairs(mine) do
+                    if ref.page == link.page and ref.layer == name then
+                      backed = true
+                    end
+                  end
+                  if not backed then
+                    unbacked[#unbacked + 1] = name
+                  end
+                end
+              end
+              if unbacked == nil or #unbacked > 0 then
+                local item = {
+                  section = section.name,
+                  key = entry.key,
+                  page = link.page,
+                  layers = unbacked,
+                }
+                stale_links[#stale_links + 1] = item
+                report.stale[#report.stale + 1] = {
+                  section = section.name, key = entry.key, page = link.page,
+                  layers = unbacked,
+                  message = "the link " .. link.page
+                    .. (#link.layers > 0 and ("/" .. table.concat(link.layers, ", ")) or "")
+                    .. " on " .. entry.key .. " is not backed by a class",
+                }
+              end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- 3. the registry sections: plain file lists, (re)populated from disk
+  local registry_apply = {}
+  for _, name in ipairs(REGISTRY_SECTIONS) do
+    local wanted = registry_entries(root, book, name)
+    local current = model[name]
+    if not prune and type(current) == "table" then
+      local have = {}
+      for _, entry in ipairs(wanted) do
+        have[entry.path == "" and entry.name or (entry.path .. "/" .. entry.name)] = true
+      end
+      for _, entry in ipairs(current) do
+        local key = asset.key(entry)
+        if key and not have[key] then
+          have[key] = true
+          wanted[#wanted + 1] = { name = entry.name, path = entry.path, links = {} }
+        end
+      end
+    end
+    if not same_registry(current, wanted) then
+      registry_apply[name] = wanted
+      report.registry[name] = #wanted
+    end
+  end
+
+  -- 4. apply: prune first, then add what the code names, then the registry
+  if not dry then
+    local function edit(next_text, err)
+      if not next_text then
+        log.failure(3, model_path .. ": " .. tostring(err))
+      end
+      return next_text
+    end
+    if prune then
+      for _, item in ipairs(broken) do
+        text = edit(asset.drop_entry({ text = text, section = item.section, key = item.key }))
+      end
+      for _, item in ipairs(stale_entries) do
+        text = edit(asset.drop_entry({ text = text, section = item.section, key = item.key }))
+      end
+      for _, item in ipairs(stale_links) do
+        text = edit(asset.drop_link({
+          text = text, section = item.section, key = item.key,
+          page = item.page, layers = item.layers,
+        }))
+      end
+    end
+    for _, ref in ipairs(additions) do
+      local folder = kwik.fs.is_dir(asset.assets_dir(root, book) .. "/" .. ref.key)
+      local parts = asset.split_key(ref.key, folder)
+      local binding = asset.class_tables(ref.class, ref.key)
+      local sheetInfo
+      if binding and binding.tables.properties then
+        sheetInfo = binding.tables.properties.sheetInfo
+      end
+      text = edit(asset.add_link({
+        text = text,
+        section = ref.section,
+        key = ref.key,
+        name = parts.name,
+        path = parts.path,
+        sheetInfo = sheetInfo,
+        page = ref.page,
+        layers = ref.layer and { ref.layer } or nil,
+      }))
+    end
+    for name, entries in pairs(registry_apply) do
+      text = edit(asset.set_entries({ text = text, section = name, entries = entries }))
+    end
+    local _, werr = kwik.fs.write(model_path, text)
+    if werr then
+      log.failure(10, "cannot write " .. model_path .. ": " .. tostring(werr))
+    end
+    report.wrote = { model_path }
+  end
+
+  local code = 0
+  if #report.broken > 0 and not prune then
+    code = 3
+  end
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode(report))
+    return code
+  end
+
+  log.step("%s %s", dry and "would sync" or "syncing", model_path)
+  log.note("%d link(s) already recorded", report.linked)
+  for _, item in ipairs(report.missing) do
+    log.note("%s %s/%s%s%s", dry and "would add" or "added", item.section, item.key,
+      item.layer and ("  (" .. item.page .. "/" .. item.layer .. ")") or ("  (" .. item.page .. ")"),
+      "")
+  end
+  for _, item in ipairs(report.broken) do
+    log.fail("broken   %s", item.message)
+  end
+  for _, item in ipairs(report.stale) do
+    log.warn("stale    %s", item.message)
+  end
+  for name, count in pairs(report.registry) do
+    log.note("registry %s: %d file(s)", name, count)
+  end
+  if prune then
+    log.note("pruned %d broken, %d stale entry/ies, %d stale link(s)",
+      #broken, #stale_entries, #stale_links)
+  elseif #report.stale > 0 then
+    log.note("pass --prune to drop what nothing references")
+  end
+  log.ok("%s model.lua", dry and "planned" or "synced")
+  return code
+end
+
+-- ---------------------------------------------------------------------------
 
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
@@ -966,9 +1164,6 @@ function M.run(ctx)
       return link_asset(ctx, root, book, arg1, arg2, args.value(ctx, "class"))
     end
     return unlink_asset(ctx, root, book, arg1, arg2, args.value(ctx, "class"))
-  end
-  if verb == "sync" then
-    log.failure(1, "kwik asset sync is not implemented yet", "ROADMAP 2.4")
   end
 
   -- `--book` displaces the positional book, so the first positional is the
@@ -997,6 +1192,9 @@ function M.run(ctx)
   end
   if verb == "check" then
     return check_assets(ctx, root, book)
+  end
+  if verb == "sync" then
+    return sync_assets(ctx, root, book)
   end
   return list_assets(ctx, root, book, folder)
 end

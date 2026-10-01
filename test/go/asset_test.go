@@ -184,3 +184,64 @@ func TestAssetSetPropertyIsTextual(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// TestAssetClassTablesAndKeySplit pins the one binding table both `asset link`
+// and `layer add/set --asset` use (SPEC.md §23.4, §23.6), plus the key → entry
+// split `sync` needs to create a missing entry.
+func TestAssetClassTablesAndKeySplit(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local asset = require("lib.asset")
+		local ct = asset.class_tables
+		local video = ct("video", "videos/a.mp4")
+		local web = ct("web", "www/pages/app/index.html")
+		local sync = ct("sync", "audios/sync/alphabet.mp3")
+		local png = ct("video_png", "videos/seq")
+		local a = asset.split_key("videos/kwikplanet.mp4", false)
+		local b = asset.split_key("videos/my_png_seq", true)
+		local c = asset.split_key("audios/sync/alphabet.mp3", false)
+		return table.concat({
+			video.section, video.writes[1][2], video.tables.properties.url,
+			web.value, sync.value, sync.tables.textProps.sentenceDir,
+			png.tables.properties.elURL,
+			tostring(ct("audio", "audios/short/x.wav") == nil),
+			tostring(ct("blink", "x") == nil),
+			a.name, a.path, b.name, b.path, c.name, c.path,
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "videos|url|videos/a.mp4|pages/app/index.html|sync/alphabet.mp3|sync/alphabet|" +
+		"videos/seq|true|true|kwikplanet.mp4|videos|my_png_seq|videos/my_png_seq|alphabet.mp3|audios/sync"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// TestAssetDropEntryAndSetEntries pins the two sync-only writer primitives.
+func TestAssetDropEntryAndSetEntries(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local asset = require("lib.asset")
+		local text = 'local M = {\n  videos = {\n    {\n      name = "a.mp4",\n      path = "videos",\n      links = {},\n    },\n    {\n      name = "b.mp4",\n      path = "videos",\n      links = {},\n    },\n  },\n}\nreturn M\n'
+		local dropped = asset.drop_entry({ text = text, section = "videos", key = "videos/a.mp4" })
+		local emptied = asset.set_entries({ text = text, section = "videos", entries = {} })
+		return table.concat({
+			tostring(dropped:find('name = "a.mp4"', 1, true) == nil),
+			tostring(dropped:find('name = "b.mp4"', 1, true) ~= nil),
+			tostring(emptied:find("videos = {}", 1, true) ~= nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "true|true|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

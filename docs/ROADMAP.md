@@ -58,7 +58,7 @@ working template for 1.2's all-or-nothing rule.
 | 2.1 | **done** — `lua/lib/asset.lua` (Lua-literal `model.lua` reader) + **`asset show`** | fixture | M (1–1.5d) |
 | 2.2 | **done** — **`asset list`** (scan rules) + **`asset check`** (read-only report, exit 3) — first green run on `test/reference-books` | 2.1 | M (1.5–2d) |
 | 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach — **done** for the layer classes (video, video_png, particles, sprite, web, sync); the page-level `--class audio` form is not yet | 2.2, upstream #24–#26/#29 | L (2d) |
-| 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` | 2.3 | M (1.5d) |
+| 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` — **done** | 2.3 | M (1.5d) |
 | 2.5 | `test/internal/asset/` + golden `show --json` | 2.2–2.4 | M (1.5d) |
 | 2.U | Upstream: single-line template fixes #24–#26, `layerMod` #29 | — | S (1d, plugin) |
 
@@ -200,5 +200,6 @@ output path, and `--stop` + a `status` route).
 
 ## Next action
 
-**2.4** — `asset sync` (+ `--prune`) and the `--asset` shortcut on `layer add`/`layer set`; then the
-page-level `link --class audio`. 2.1–2.3 are implemented on `feat/asset`.
+**2.5's remaining slice** — the golden `show --json` and the `test/internal/asset/` suite landed with 2.1–2.4;
+what is left is the page-level `link --class audio` form (§23.4), then Phase 3/4. 2.1–2.4 are implemented
+on `feat/asset`.

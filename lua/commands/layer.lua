@@ -10,6 +10,7 @@
 -- a generated dummy.
 
 local args = require("lib.args")
+local asset = require("lib.asset")
 local binding = require("lib.binding")
 local classes = require("lib.classes")
 local layer = require("lib.layer")
@@ -20,7 +21,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> [--class <c> --asset <file>] | kwik layer set <layer> [key=value…] [--props-file <path>] [--asset <file>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -705,6 +706,9 @@ local function add_page(root, book, page, name, opts)
     -- one file per class, rendered from the plugin's defaults
     for _, c in ipairs(opts.classes or {}) do
       local class_opts = { actions = opts.actions }
+      if opts.asset_tables and opts.asset_tables[c] then
+        class_opts.tables = opts.asset_tables[c]
+      end
       local found = classes.locate(root, c)
       if found and found.template and found.template:match("layer_path%.lua$") then
         -- the path class reads `path.filename` at create time and fails when the
@@ -796,6 +800,95 @@ local function parse_actions(ctx)
   return out
 end
 
+-- ---------------------------------------------------------------------------
+-- --asset (SPEC.md §23.6) — the one-pass shortcut on add / set
+-- ---------------------------------------------------------------------------
+
+-- resolve_asset_class(ctx, root, book, classes_list) -> class, entry, binding | nil
+--
+-- `--asset <file>` needs exactly one `--class` that names an asset. Returns nil
+-- when the flag is absent or the class names no asset (the caller warns and
+-- ignores it). The binding and the resolution are `lib.asset`'s, so `layer add
+-- --asset` and `asset link` cannot drift apart.
+local function resolve_asset_class(ctx, root, book, classes_list)
+  local arg = args.value(ctx, "asset")
+  if not arg or arg == "" then
+    return nil
+  end
+  if #classes_list == 0 then
+    log.failure(1, "--asset needs --class", "for example: --class video")
+  end
+
+  local chosen
+  for _, c in ipairs(classes_list) do
+    if asset.class_tables(c, "x") then
+      if chosen then
+        log.failure(1, "--asset needs one asset-bearing --class, got " .. chosen
+          .. " and " .. c, "link the second class with: kwik asset link")
+      end
+      chosen = c
+    end
+  end
+  if not chosen then
+    log.warn("--class %s names no asset; --asset %s ignored",
+      table.concat(classes_list, ","), arg)
+    return nil
+  end
+
+  local entry, message, candidates = asset.resolve(root, book, arg, args.value(ctx, "folder"))
+  if not entry then
+    if candidates then
+      log.failure(3, message .. ":\n  " .. table.concat(candidates, "\n  "),
+        "add --folder <folder> or pass the full path")
+    end
+    log.failure(3, message, "`kwik asset list` shows what is there")
+  end
+  return chosen, entry, asset.class_tables(chosen, entry.key)
+end
+
+-- apply_asset_links(root, book, pages, layer_name, entry, binding, dry)
+--
+-- Merge the page/layer link into `model.lua`. Called once with `dry = true`
+-- before any file is written, so a model the CLI cannot update refuses the
+-- whole `layer add` (SPEC.md §23.6's all-or-nothing).
+local function apply_asset_links(root, book, pages, layer_name, entry, binding, dry)
+  local text, _, model_path = asset.read_text(root, book)
+  local model, reason = asset.parse_text(text)
+  if not model then
+    log.failure(3, model_path .. " cannot be read: " .. tostring(reason),
+      "fix the line it names, or delete the file so the scan starts from the code")
+  end
+
+  local sheetInfo
+  if binding.tables.properties then
+    sheetInfo = binding.tables.properties.sheetInfo
+  end
+  for _, page in ipairs(pages) do
+    local next_text, err = asset.add_link({
+      text = text,
+      section = binding.section,
+      key = entry.key,
+      name = entry.name,
+      path = entry.path,
+      sheetInfo = sheetInfo,
+      page = page,
+      layers = { layer_name },
+    })
+    if not next_text then
+      log.failure(3, model_path .. ": " .. tostring(err))
+    end
+    text = next_text
+  end
+
+  if not dry then
+    local _, err = kwik.fs.write(model_path, text)
+    if err then
+      log.failure(10, "cannot write " .. model_path .. ": " .. tostring(err))
+    end
+  end
+  return model_path
+end
+
 local function add_layers(ctx, root)
   local name = ctx.positional[2]
   if name == nil or name == "" then
@@ -824,6 +917,23 @@ local function add_layers(ctx, root)
     rotation = number_flag(ctx, "rotation"),
     actions = parse_actions(ctx),
   }
+
+  -- `--asset` (SPEC.md §23.6) is refused where it cannot mean anything, before
+  -- any other validation so the usage error is the one reported.
+  if args.value(ctx, "asset") then
+    if opts.image then
+      log.failure(1, "--asset cannot be combined with --image",
+        "an image layer's pixels come from assets/images/<page>/ (SPEC §19.9)")
+    end
+    if args.value(ctx, "shape") then
+      log.failure(1, "--asset cannot be combined with --shape",
+        "a shape has no asset; name an asset-bearing class with --class")
+    end
+    if args.value(ctx, "layer") or args.value(ctx, "src") then
+      log.failure(1, "--asset cannot be combined with --layer",
+        "a copied layer brings its own code; run `kwik asset link` after it is added")
+    end
+  end
 
   -- `--layer <file>` copies an existing layer file and its class siblings, the
   -- same semantics as `page add --layer` (SPEC.md §19.6); without it the layer
@@ -891,9 +1001,22 @@ local function add_layers(ctx, root)
     end
   end
 
+  -- `--asset` (SPEC.md §23.6): the generated class carries the asset property
+  -- and model.lua gains the link, in the same pass. Validated against model.lua
+  -- before any page is written.
+  local asset_class, asset_entry, asset_binding = resolve_asset_class(ctx, root, book, opts.classes)
+  if asset_class then
+    opts.asset_tables = { [asset_class] = asset_binding.tables }
+    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, true)
+  end
+
   local report = { book = book, layer = name, dry_run = opts.dry_run, pages = {} }
   for _, page in ipairs(pages) do
     report.pages[#report.pages + 1] = add_page(root, book, page, name, opts)
+  end
+  if asset_class then
+    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, opts.dry_run)
+    report.asset = { key = asset_entry.key, class = asset_class, section = asset_binding.section }
   end
 
   if ctx.flags.json == true then
@@ -1189,15 +1312,46 @@ local function set_layers(ctx, root)
   end
   pairs_list = deduped
 
-  if #pairs_list == 0 then
-    log.failure(1, "nothing to set",
-      "pass key=value pairs, a --props-file, or --unset <key>")
-  end
-
   local class = args.value(ctx, "class")
   local book = require_book(root, args.value(ctx, "book"))
+
+  -- `--asset` re-points the class at another file (SPEC.md §23.6). It may
+  -- accompany key=value pairs, and is the only reason to call `set` with none.
+  local asset_arg = args.value(ctx, "asset")
+  local asset_entry, asset_binding
+  if asset_arg then
+    if not class then
+      log.failure(1, "--asset needs --class", "for example: --class video")
+    end
+    asset_binding = asset.class_tables(class, "x")
+    if not asset_binding then
+      log.warn("--class %s names no asset; --asset %s ignored", class, asset_arg)
+      asset_arg = nil
+    else
+      local entry, message, candidates = asset.resolve(root, book, asset_arg, args.value(ctx, "folder"))
+      if not entry then
+        if candidates then
+          log.failure(3, message .. ":\n  " .. table.concat(candidates, "\n  "),
+            "add --folder <folder> or pass the full path")
+        end
+        log.failure(3, message, "`kwik asset list` shows what is there")
+      end
+      asset_entry = entry
+      asset_binding = asset.class_tables(class, entry.key)
+    end
+  end
+
+  if #pairs_list == 0 and not asset_entry then
+    log.failure(1, "nothing to set",
+      "pass key=value pairs, a --props-file, --unset <key>, or --asset <file>")
+  end
+
   -- `set` positionals are key=value pairs, so pages come only from --pages
   local pages = resolve_pages(ctx, root, book, 0, false)
+  if asset_entry then
+    -- validate the model merge before the class files are written
+    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, true)
+  end
 
   local report = { book = book, layer = name, class = class, dry_run = args.bool(ctx, "dry-run"), pages = {} }
   for _, page in ipairs(pages) do
@@ -1236,6 +1390,16 @@ local function set_layers(ctx, root)
       src = updated
     end
 
+    if asset_entry then
+      for _, w in ipairs(asset_binding.writes) do
+        local next_src, err = asset.set_property_string(src, w[1], w[2], w[3])
+        if not next_src then
+          log.failure(3, file .. ": " .. tostring(err))
+        end
+        src = next_src
+      end
+    end
+
     if not args.bool(ctx, "dry-run") then
       kwik.fs.write(file, src)
     end
@@ -1245,6 +1409,11 @@ local function set_layers(ctx, root)
       keys = pairs_list,
       created = not existed,
     }
+  end
+
+  if asset_entry then
+    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, args.bool(ctx, "dry-run"))
+    report.asset = { key = asset_entry.key, class = class, section = asset_binding.section }
   end
 
   if ctx.flags.json == true then

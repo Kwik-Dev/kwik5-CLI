@@ -43,6 +43,7 @@ local LINES = {
   "  asset check <b>  report broken links and inconsistencies (exit 3)",
   "  asset link <a> <l>  bind an asset to a layer's class (--class)",
   "  asset unlink <a> <l>  drop the link and clear the class property",
+  "  asset sync      reconcile model.lua with the code and the files",
   "  interact list    list the layer objects an interaction can target",
   "  interact send <l>  dispatch a synthetic event to the interaction endpoint",
   "  interact sequence  dispatch an ordered list of events (--file)",

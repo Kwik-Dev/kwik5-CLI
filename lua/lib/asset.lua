@@ -556,6 +556,146 @@ function M.property_value(section, key)
   return key
 end
 
+-- class_tables(class, key) -> { section, value, tables, writes } | nil
+--
+-- The class's asset binding (SPEC.md §23.1, §23.4): the model section, the
+-- class-file tables `classes.render` fills, and the textual writes `unlink`
+-- reverses. `audio` is page-level and has its own shape, so it returns nil.
+-- One definition, shared by `asset link` and `layer add/set --asset` (SPEC.md
+-- §23.6).
+function M.class_tables(class, key)
+  local binding = M.CLASS_BINDING[class]
+  if not binding or binding.page_level then
+    return nil
+  end
+  local section = binding.section
+  local value = M.property_value(section, key)
+
+  if class == "video" or class == "video_png" or class == "web" then
+    -- the plugin's video_png template renders the folder as `elURL` while the
+    -- class file stores it as `properties.url` (ISSUES #24/#27)
+    local render_key = class == "video_png" and "elURL" or "url"
+    return {
+      section = section,
+      value = value,
+      tables = { properties = { [render_key] = value } },
+      writes = { { "properties", "url", value } },
+    }
+  end
+  if class == "particles" then
+    return {
+      section = section,
+      value = value,
+      tables = { properties = { filename = value } },
+      writes = { { "properties", "filename", value } },
+    }
+  end
+  if class == "sprite" then
+    local sheet = key:gsub("%.[^%.]+$", "") .. ".lua"
+    return {
+      section = section,
+      value = value,
+      tables = { properties = { filename = value, sheetInfo = sheet } },
+      writes = {
+        { "properties", "filename", value },
+        { "properties", "sheetInfo", sheet },
+      },
+    }
+  end
+  if class == "sync" then
+    local sentence = value:gsub("%.[^%.]+$", "")
+    return {
+      section = section,
+      value = value,
+      tables = {
+        audioProps = { filename = value },
+        textProps = { sentenceDir = sentence },
+      },
+      writes = {
+        { "audioProps", "filename", value },
+        { "textProps", "sentenceDir", sentence },
+      },
+    }
+  end
+  return nil
+end
+
+-- folder_matches(path, folder) -> bool
+--
+-- `<folder>` is one of the editor's own or any directory the book has
+-- (SPEC.md §23.2). An exact path, a path prefix and the folder's last segment
+-- all match, so `sync` reaches `audios/sync` and `videos` reaches
+-- `videos/my_png_seq`.
+function M.folder_matches(path, folder)
+  if not folder or folder == "" then
+    return true
+  end
+  if path == folder or path:sub(1, #folder + 1) == folder .. "/" then
+    return true
+  end
+  return path:match("[^/]+$") == folder
+end
+
+-- resolve(root, book, arg, folder) -> entry | nil, message, candidates
+--
+-- An absolute path under the project, a path relative to the book's `assets/`,
+-- or a bare filename across the folders (SPEC.md §23.2). An ambiguous bare name
+-- returns the candidate keys. The caller owns the exit code and the message.
+function M.resolve(root, book, arg, folder)
+  local assets = M.assets_dir(root, book)
+  local scan = M.scan(root, book)
+
+  local abs = arg
+  if arg:sub(1, 1) ~= "/" then
+    abs = assets .. "/" .. arg
+  end
+  if kwik.fs.is_file(abs) or kwik.fs.is_dir(abs) then
+    local rel = abs:sub(#assets + 2)
+    for _, entry in ipairs(scan) do
+      if entry.key == rel then
+        return entry
+      end
+    end
+  end
+
+  local matches = {}
+  for _, entry in ipairs(scan) do
+    if M.folder_matches(entry.path, folder) then
+      if entry.key == arg or entry.name == arg
+        or entry.key:sub(-(#arg + 1)) == "/" .. arg then
+        matches[#matches + 1] = entry
+      end
+    end
+  end
+  if #matches == 1 then
+    return matches[1]
+  end
+  if #matches > 1 then
+    local candidates = {}
+    for _, entry in ipairs(matches) do
+      candidates[#candidates + 1] = entry.key
+    end
+    return nil, "the asset " .. arg .. " is ambiguous", candidates
+  end
+  return nil, "no asset matches " .. arg .. " under " .. assets, nil
+end
+
+-- split_key(key, folder) -> { name, path }
+--
+-- The inverse of `key`: a folder asset's `path` is the key itself, a file's is
+-- the key's directory (`videos/kwikplanet.mp4` → path `videos`, name
+-- `kwikplanet.mp4`). `sync` uses it to create a missing entry.
+function M.split_key(key, folder)
+  if folder then
+    return { name = key:match("[^/]+$") or key, path = key }
+  end
+  local path, name = key:match("^(.*)/([^/]+)$")
+  if not path then
+    return { name = key, path = "" }
+  end
+  return { name = name, path = path }
+end
+
 -- pages(root, book) -> { page, … }, in index.lua order with disk-only pages
 -- appended (the resolution §19.3 uses).
 function M.pages(root, book)
@@ -822,10 +962,26 @@ end
 -- the file alone.
 M.section_span = section_span
 
+-- section_line_start(text, name) -> offset of the section line's indent | nil
+--
+-- Only the one-section-per-line shape matters here; a section written inline
+-- (`audios = {}, videos = {}`) has no line of its own and is handled by the
+-- append path.
+local function section_line_start(text, name)
+  local clean = without_comments(text)
+  local s = clean:find("\n[ \t]*" .. name .. "%s*=%s*{")
+  if not s then
+    return nil
+  end
+  return s + 1
+end
+
 -- splice_section(text, name, entries) -> new text | nil, reason
 --
 -- Replace the section's table with the re-rendered entries, or create the
--- section at the end of the model table when the file does not have it.
+-- section. A created section goes at its canonical position (`M.SECTIONS`
+-- order) when a later section is there, so `sync` restores the reference
+-- book's shape rather than appending at the end.
 local function splice_section(text, name, entries)
   local open, close = section_span(text, name)
   if open then
@@ -841,8 +997,26 @@ local function splice_section(text, name, entries)
   if not mclose then
     return nil, "the model table is not closed"
   end
+
+  local body = render_section(entries)
+  local order = {}
+  for i, section in ipairs(M.SECTIONS) do
+    order[section] = i
+  end
+  local mine = order[name]
+  if mine then
+    for i = mine + 1, #M.SECTIONS do
+      local at = section_line_start(text, M.SECTIONS[i])
+      if at then
+        local indent = clean:match("\n([ \t]*)" .. M.SECTIONS[i] .. "%s*=%s*{") or "  "
+        local line = indent .. name .. " = " .. body .. ",\n"
+        return text:sub(1, at - 1) .. line .. text:sub(at)
+      end
+    end
+  end
+
   local head = text:sub(1, mclose - 1):gsub("[ \t\r\n]+$", "")
-  return head .. "\n  " .. name .. " = " .. render_section(entries) .. ",\n" .. text:sub(mclose)
+  return head .. "\n  " .. name .. " = " .. body .. ",\n" .. text:sub(mclose)
 end
 
 -- find_entry(entries, key) -> entry | nil
@@ -1005,6 +1179,50 @@ function M.drop_link(spec)
   end
 
   return splice_section(spec.text, spec.section, entries)
+end
+
+-- drop_entry(spec) -> new text | nil, reason
+--
+-- spec = { text, section, key }
+--
+-- Remove a whole entry from a section (sync's `--prune` for a broken or stale
+-- entry). The section itself stays, even when it empties.
+function M.drop_entry(spec)
+  local model, reason = M.parse_text(spec.text)
+  if not model then
+    return nil, "assets/model.lua is not a Lua table: " .. tostring(reason)
+  end
+  local entries = model[spec.section]
+  if type(entries) ~= "table" then
+    return nil, "model.lua has no " .. spec.section .. " section"
+  end
+
+  local kept, found = {}, false
+  for _, entry in ipairs(entries) do
+    if M.key(entry) == spec.key then
+      found = true
+    else
+      kept[#kept + 1] = entry
+    end
+  end
+  if not found then
+    return nil, "model.lua has no " .. spec.key .. " entry in " .. spec.section
+  end
+  return splice_section(spec.text, spec.section, kept)
+end
+
+-- set_entries(spec) -> new text | nil, reason
+--
+-- spec = { text, section, entries }
+--
+-- Replace a section's entry list (sync's registry sections: `images`, `fonts`,
+-- `thumbnails` are plain file lists with `links = {}`).
+function M.set_entries(spec)
+  local model, reason = M.parse_text(spec.text)
+  if not model then
+    return nil, "assets/model.lua is not a Lua table: " .. tostring(reason)
+  end
+  return splice_section(spec.text, spec.section, spec.entries)
 end
 
 return M

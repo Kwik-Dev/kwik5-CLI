@@ -40,6 +40,12 @@ function M.model_path(book)
   return M.assets(book) .. "/model.lua"
 end
 
+-- reference_model() -> the fixture's model.lua, for a byte comparison after a
+-- command that must reproduce it (the golden shape, SPEC.md §23.11).
+function M.reference_model(book)
+  return kwik.fs.read(M.REF .. "/Solar2D/App/" .. (book or M.BOOK) .. "/assets/model.lua")
+end
+
 function M.scene_path(page, book)
   return M.app(book) .. "/" .. page .. ".lua"
 end

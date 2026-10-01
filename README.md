@@ -50,7 +50,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik asset` / `kwik asset show` | list a book's asset files, linked and unreferenced / print `assets/model.lua`: entries, paths, links |
 | `kwik asset check` | report broken/dangling/unlinked/stale/duplicate entries across `model.lua`, the code and the files (exit 3, writes nothing) |
 | `kwik asset link` / `kwik asset unlink` | bind a file to a layer's class and update `assets/model.lua` / drop the link (**SPEC.md §23**) |
-| `kwik asset sync` | *(planned, SPEC.md §23)* reconcile `assets/model.lua` with the code and the files |
+| `kwik asset sync` | reconcile `assets/model.lua` with the code and the files (`--prune` drops what nothing references) (**SPEC.md §23**) |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
@@ -63,9 +63,9 @@ K=$PWD/kwik    # shorthand used throughout this document
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
-`kwik asset`'s `list`, `show`, `check`, `link` and `unlink` are implemented (**SPEC.md §23**);
-`sync`, the `--asset` flag and the page-level `link --class audio` are **not implemented yet** —
-those parts of the **Asset library** section below are the planned usage.
+`kwik asset`'s `list`, `show`, `check`, `link`, `unlink` and `sync`, and the `--asset` shortcut on
+`layer add`/`layer set`, are implemented (**SPEC.md §23**); the page-level `link --class audio`
+form is **not implemented yet**.
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
@@ -454,10 +454,9 @@ defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
-> **`list`, `show`, `check`, `link` and `unlink` are implemented; `sync`, the `--asset` flag and
-> the page-level `link --class audio` are not yet.** The read-only verbs never write: `check` is
-> the consistency report and exits 3 when it finds anything. Until `--asset` ships, bind an
-> asset with `kwik asset link`.
+> **`list`, `show`, `check`, `link`, `unlink` and `sync` are implemented, as is the `--asset`
+> shortcut on `layer add`/`layer set`; the page-level `link --class audio` form is not yet.**
+> `check` never writes and exits 3 when it finds anything; `sync` repairs.
 
 A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,
 `particles`, `sprites`, `www`, `images/<page>`, … — plus `Solar2D/App/<book>/assets/model.lua`,
@@ -517,30 +516,34 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   ```
 
   `layer add` writes the class with the asset already in it; `layer set` re-points an existing
-  one ("choose a different video for this layer"). Both update `model.lua`.
+  one ("choose a different video for this layer"). Both update `model.lua`, and produce exactly
+  what `kwik asset link` would. `--asset` needs `--class`, is exit 1 with `--image`/`--shape`/`--layer`
+  (where it cannot mean anything), and when the named class does not reference an asset it warns
+  and is ignored.
 - **`asset check` reports without writing.** It flags `broken` (an entry's file is gone),
   `dangling` (a link to a page/layer that no longer exists), `unlinked` (a class names an asset
   `model.lua` does not have), `stale` (nothing references the entry/link) and `duplicate`
   (two entries with one key, or a layer in two entries of a section). Exit 3 when anything is
   found — the consistency check the editor never had.
-- **The model writer is textual at the section granularity.** `link`/`unlink` re-render only the
-  section they edit and splice it back, so every other section survives byte-for-byte and entry
+- **The model writer is textual at the section granularity.** `link`/`unlink`/`sync` re-render only
+  the section they edit and splice it back, so every other section survives byte-for-byte and entry
   order is kept; a field the writer does not model is carried over. A `model.lua` that does not
   parse is exit 3 with the line to fix, like `index.lua`.
 - **`asset sync` repairs `model.lua`** after a hand edit, an export or a merge: it reads the
-  scenes and class files, adds entries/links that are missing, reports entries whose file is gone
-  or that nothing references, and — only with `--prune` — drops those. It merges the file
-  textually, like `index.lua`; a `model.lua` it cannot parse is exit 3 with the line to fix. It
-  also fills the `images`/`fonts`/`thumbnails` sections as plain file lists (`links = {}`).
+  scenes and class files, adds the entries/links that are missing (`missing`), reports entries
+  whose file is gone (`broken`, exit 3) or that nothing references (`stale`), and — only with
+  `--prune` — drops those. Without `--prune` it adds only and prints what it would drop. It merges
+  the file textually, like `index.lua`, and (re)fills the `images`/`fonts`/`thumbnails` sections as
+  plain file lists (`links = {}`), which are never link-checked.
 - **One writer at a time.** The Kwik editor re-renders `model.lua` whole from a template that
   carries only `videos` (SPEC.md §23.1.2), so it must be told to leave the file alone while the
   CLI owns it: `env.props.assetModelWrite = false` in `Solar2D/main.lua`. Until that flag ships,
-  `kwik asset` warns rather than pretending the sections survive.
+  `kwik asset check` warns rather than pretending the sections survive.
 - **Nothing is deleted.** `unlink` only removes the reference; a media file may be shared or
   expensive to regenerate, so `asset` has no delete verb.
 - Every verb takes `--json`; `link`/`unlink`/`sync` also take `--dry-run` and are all-or-nothing
-  across the selected pages and `model.lua`. `check` never writes and is the one that exits 3 on
-  an inconsistency.
+  across the selected pages and `model.lua`. `check` never writes and is the report that exits 3
+  on any finding; `sync` exits 3 only while a `broken` entry remains (i.e. unless `--prune`).
 
 ## Interaction dispatch (`kwik interact`)
 
