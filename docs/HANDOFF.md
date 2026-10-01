@@ -24,8 +24,11 @@ stacked on top of them.
   guarantee).
 
 **Test coverage: 392 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
-**`docs/EDITOR.md`** is the design spec for `kwik editor` (a Solar2D Lua panel + a headless JSON
-protocol over `/api/editor/*`; ROADMAP Phase 6, not implemented).
+**`docs/EDITOR.md`** is the design spec for `kwik editor`. Its **Appendix A** is the detailed
+control-surface list derived from the plugin's own `Solar2D/Test/` lunatest suite and
+`kwik/editor/` (the in-Simulator panel already exists); it corrects the speculative
+`/api/editor/*` routes toward the real `/<book>/<page>/<layer>[/<class>]` surface. IDE integration
+(the former Phase C) was dropped (ROADMAP Phase 6, not implemented).
 
 ---
 
@@ -288,7 +291,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
-| `kwik editor` | `docs/EDITOR.md` — HTTP `/api/editor/*` on the kwik server plus a headless JSON command stream; 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
+| `kwik editor` | `docs/EDITOR.md` — **Appendix A** is the control-surface list derived from `Solar2D/Test/` + `kwik/editor/` (the panel already exists); the HTTP surface is the existing `/<book>/<page>/<layer>[/<class>]` routes plus a headless JSON command stream. 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here. IDE integration (former Phase C) dropped (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
 
 **Blocking before implementation:**
 
@@ -595,7 +598,9 @@ pipeline) parked. The ones most worth doing:
 **Phases 0, 2, 3, 4 and the Phase 5 polish are done.** Remaining: the rest of **Phase 5**
 (`layer add --target`, `--yes`/`--force`/`--no-skins` product decisions) and **Phase 6 `kwik editor`**
 (`docs/EDITOR.md`; 6.A is the headless CLI half, buildable against a stub server without a plugin
-release). Read **`docs/ROADMAP.md`** before choosing.
+release — **start from Appendix A**, the control-surface list taken from the plugin's own
+`Solar2D/Test/` suite, and extend the existing `/<book>/<page>/<layer>[/<class>]` routes). IDE
+integration (the former Phase C) is out of scope. Read **`docs/ROADMAP.md`** before choosing.
 
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
@@ -658,7 +663,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | `HANDOFF.md` | this file — repo state, gotchas, verified facts, next steps |
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design; SPEC §25 is the contract; all three parts implemented and verified) |
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2) |
-| `docs/EDITOR.md` | the `kwik editor` design (book/page navigation + class/action editing over the kwik server, headless JSON I/O; ROADMAP Phase 6) — not implemented yet |
+| `docs/EDITOR.md` | the `kwik editor` design (book/page navigation + class/action editing over the kwik server, headless JSON I/O; ROADMAP Phase 6) — not implemented; **Appendix A** is the control surface from `Solar2D/Test/` |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | the defect list (open Highs = upstream plugin #24–#29; #33 fixed) |
