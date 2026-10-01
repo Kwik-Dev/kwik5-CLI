@@ -6,8 +6,10 @@ handoff lives in `docs/`.
 
 **State as of 2026-10-01.** `main` carries Phase 0 (verb catalog fix, syntax help, class↔command check).
 **Phase 2 (asset library) is complete**: show/list/check/link/unlink (incl. page-level audio),
-the `model.lua` writer, `sync`, and `layer … --asset`. **Test coverage: 364 tests pass**
-(animation/interaction/layer/asset suites).
+the `model.lua` writer, `sync`, and `layer … --asset`. **Phase 3 `kwik record` is implemented**
+(plugin routes @ `a1b1485` + the CLI `kwik record`/ffmpeg; the e2e `--record` is 3.3).
+**Test coverage: 364 tests pass** (animation/interaction/layer/asset suites; the `kwik record`
+contract tests live in `test/go/recording_test.go`).
 **`docs/EDITOR.md`** is the design spec for `kwik editor` — book/page navigation + class/action
 editing over HTTP to the kwik server (ROADMAP Phase 6, not implemented).
 
@@ -57,6 +59,7 @@ remains open.
 | `kwik interact` (this session) | done — `list` reads the project's layer objects; `send` POSTs one interaction event to the endpoint (SPEC_interaction_endpoint.md); `sequence` posts an ordered list. `--dry-run`, `--json`. A stub URL (`--url`) is enough, so it works while the endpoint is under construction |
 | `kwik request` (this session) | done — the generic HTTP verb behind `interact` (`kwik.http.request`); `--json-body`/`--body`/`--file`, repeatable `--header`, `--timeout`, `--fail` |
 | `kwik screenshot` (this session) | done — saves a PNG of the running Simulator's screen to `<project>/.kwik/logs/screenshot.png`. The capture runs **inside** the Simulator (`GET /api/screenshot` → `display.captureScreen`), so it needs no Screen Recording permission or window id; `--book`/`--page` render the page first, `--out`, `--url`, `--json` |
+| `kwik record` (this session) | done — records the running Simulator to a video (ROADMAP 3.2). The plugin captures the frames (`/api/recording/{start,stop,status}`, `DELETE /api/recording`); the CLI starts the loop, waits (`--seconds`/`--frames`, `--fps`, capped at 1800), stops it, and assembles with `ffmpeg` into `<project>/.kwik/logs/recording.mp4` (`--out`, `.mov` → `-f mov`). `--keep-frames`, `--stop`, `--json`; exit 3 (server/ffmpeg), 4 (unreachable). `kwik test test/e2e --record` is 3.3 |
 | `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under the default dirs (`test/specs`, then `test/internal`), or under files/`--dir` you pass, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>`. `test/e2e/` is a **third** layer — the real Simulator — and is deliberately **not** in the default scan: run it with `./kwik test test/e2e` and `KWIK_TEST_PROJECT` (§3) |
 | `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
@@ -257,6 +260,7 @@ checks added previously):
 | §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy (`layer set`/`remove` are done) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 | §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
+| §25 | **done**: `kwik record` (3.2) + the plugin routes (3.1); open: `kwik test test/e2e --record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
 | `kwik editor` | `docs/EDITOR.md` — HTTP `/api/editor/*` on the kwik server plus a headless JSON command stream; 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
@@ -564,18 +568,17 @@ parked. The ones most worth doing:
 
 ## 8. Suggested next steps
 
-**Phase 2 is complete** on `feat/asset` — the read-only verbs, `link`/`unlink` (layer classes and the
-page-level `--class audio`), the section-granular `model.lua` writer, `sync` (+`--prune`) and
-`layer add/set --asset`, all green on `test/reference-books`. The next lane is **Phase 3**
-(`kwik record`, plugin routes already at `a1b1485`) or **Phase 4** (nested layers, which rewrites
+**Phase 2 is complete** on `feat/asset`; **`kwik record` (Phase 3.2) is implemented** on
+`feat/record` (the plugin routes were already at `a1b1485`). The next task is **3.3** —
+`kwik test test/e2e --record` + `--record-hold`, wiring `test.lua`/`e2e_support.lua` to the CLI
+that now exists (SPEC §25.11). After that: **Phase 4** (nested layers, which rewrites
 `lua/lib/scene.lua`). Read **`docs/ROADMAP.md`** before choosing.
 
 If you would rather unblock a different lane:
 
 1. **Land the open PRs** (#16, #17) and push `feat/asset`, so Phase 2 continues from a clean base.
-2. **3.2 `kwik record`** — the plugin routes are already implemented (`a1b1485`), so this is
-   CLI-only (`lua/commands/recording.lua`, `ffmpeg` assembly, `kwik test test/e2e --record`);
-   SPEC §25 is the contract.
+2. **3.3 `kwik test test/e2e --record`** — the CLI `kwik record` and the plugin routes are done;
+   this wires the e2e harness to them (`lua/commands/test.lua`, `test/e2e/e2e_support.lua`).
 3. **4.1 nested layers** — the endpoint harness's remaining structural gap; it rewrites
    `lua/lib/scene.lua`.
 4. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that makes
@@ -629,7 +632,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | Path | What |
 |---|---|
 | `HANDOFF.md` | this file — repo state, gotchas, verified facts, next steps |
-| `HANDOFF-recording.md` | the `kwik record` feature handoff (design only, not implemented) |
+| `HANDOFF-recording.md` | the `kwik record` feature handoff (design; SPEC §25 is the contract; the CLI + plugin halves are implemented, e2e `--record` is 3.3) |
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (specified + fixture built/e2e-green; not implemented) |
 | `docs/EDITOR.md` | the `kwik editor` design (book/page navigation + class/action editing over the kwik server, headless JSON I/O; ROADMAP Phase 6) — not implemented yet |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
