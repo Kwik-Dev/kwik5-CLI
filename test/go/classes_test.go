@@ -110,6 +110,46 @@ func TestMustacheTableVariablesAreJoinedLists(t *testing.T) {
 	}
 }
 
+// TestMustacheEmptyStringIsFalsy pins the CLI's one deliberate extension to the
+// Mustache section spec: `""` is falsy. The plugin's `joint` defaults leave
+// `bodyA`/`body` as `""`, so `{{#bodyA}}local {{bodyA}} = …{{/bodyA}}` has to
+// skip the guard or the rendered line is `local  = UI.sceneGroup[""]`. A
+// non-empty scalar still renders (with the enclosing context), and `0` and
+// `"0"` stay truthy.
+func TestMustacheEmptyStringIsFalsy(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local mustache = require("lib.mustache")
+		local function r(template, context)
+			return mustache.render(template, context)
+		end
+		return table.concat({
+			r("[{{#bodyA}}bodyA{{/bodyA}}]", { bodyA = "" }),
+			r("[{{#bodyA}}{{bodyA}}{{/bodyA}}]", { bodyA = "rect_0" }),
+			r("[{{^bodyA}}none{{/bodyA}}]", { bodyA = "" }),
+			r("[{{#n}}{{n}}/4{{/n}}]", { n = nil }),
+			r("[{{#n}}{{n}}/4{{/n}}]", { n = 100 }),
+			r("[{{#n}}{{n}}/4{{/n}}]", { n = 0 }),
+		}, "\n")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := strings.Join([]string{
+		"[]",       // an empty string skips the section
+		"[rect_0]", // a real name still renders with the enclosing context
+		"[none]",   // and it is falsy for the inverted section too
+		"[]",       // a missing value is unchanged
+		"[100/4]",  // a number is unchanged
+		"[0/4]",    // zero stays truthy
+	}, "\n")
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
 // TestClassRenderNormalizesPositionalColours drives lib.classes end to end: a
 // 3-element colour becomes `{ r, g, b }` (ISSUES #26), a 4-element one is
 // unchanged, and the rendered class still parses. The 3-element form renders a

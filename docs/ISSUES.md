@@ -11,8 +11,9 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 25 open — 5 High, 9 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
-issue **#1** is parked as a future consideration; all four are kept in place for reference.
+Summary: **22 open — 2 High, 9 Medium, 11 Low** (one of them, **#28**, is fixed upstream but not yet
+in a release); **#1** is parked. Issues **#2**, **#6**, **#21**, **#24**, **#25**, **#26**, **#30**,
+**#31** and **#32** are fixed and kept in place for reference.
 
 ---
 
@@ -389,6 +390,72 @@ ERROR: Runtime error …: module 'App.asset.components.video_png.layers.rect_0_v
 derivation cannot know from the file name alone — the plugin should take it from the scene's
 `class={ … }` entry. Found by the reference book's e2e run (`asset/video_png`); the reference's
 class pins `M.layerMod = "App.asset.components.video_png.layers.rect_0"` as the workaround.
+
+---
+
+## #30 — `canvas` template has a triple-brace typo  [Medium] [FIXED plugin-side]
+
+`interaction/layer_canvas.lua` renders
+
+```lua
+    brushColor = { {{{r}}, {{g}}, {{b}}, {{a}} },
+```
+
+— the extra `{` empties the first field, so the generated class is
+
+```lua
+    brushColor = { , 0, 1, 1 },
+```
+
+which is a syntax error. (`canvasColor` on the next line is correct.) Reproduced with
+`kwik layer add rect_0 --class canvas`.
+
+**Fixed plugin-side** in `kwik5-plugin@a1b1485` (`{{{r}}` → `{{r}}`), so the class is now
+`brushColor = { 0, 0, 1, 1 },`.
+
+## #31 — `scroll` template renders `width = /4` from an unset default  [Medium] [FIXED plugin-side]
+
+`interaction/layer_scroll.lua` renders `width = {{width}}/4,` / `height = {{height}}/4,`, and
+`defaults/scroll.lua` sets both to `NIL`, so the generated class is
+
+```lua
+    width = /4,
+    height   = /4,
+```
+
+— a syntax error. (The editor's own class is `width = (1382 - 533 )/4,`: the exporter computes the
+value from layer geometry, which the CLI's defaults do not have.) Reproduced with
+`kwik layer add rect_0 --class scroll`.
+
+**Fixed plugin-side** in `kwik5-plugin@a1b1485`: the two fields are wrapped in
+`{{#width}}…{{/width}}` / `{{#height}}…{{/height}}`, so they are **omitted** when unset
+(`props.width` stays `nil`, which `layer_scroll`'s `area="manual"` branch and its
+`width or display.actualContentWidth` fallbacks already expect) and still render
+`width = <value>/4` when a project sets one.
+
+## #32 — `joint` template emits an empty `local` and misses section commas  [High] [FIXED]
+
+`physics/joint.lua` renders `local  = UI.sceneGroup[""]` while the defaults' `body` / `bodyA` /
+`bodyB` are `""`, and five type sections (`friction`, `weld`, `pivot`, `wheel`, `rope`) end
+without a trailing comma, so the concatenated `self.properties = { … }` is a syntax error.
+Reproduced with `kwik layer add rect_0 --class joint`.
+
+**Fixed** on both sides:
+
+- **plugin** (`kwik5-plugin@a1b1485`): the five sections gained their trailing comma, and each
+  `local {{bodyA}}/{{bodyB}}/{{body}} = …` is wrapped in a `{{#bodyA}}…{{/bodyA}}` guard.
+- **generator** (`lua/lib/mustache.lua`, part of the `fix/class-render` work): the guard only
+  helps if `""` is falsy, so an empty string is now a falsy section value (the renderer already
+  treated an empty table as one). A real body name still emits
+  `local rect_0 = UI.sceneGroup["rect_0"]` exactly as the exporter does; `""` skips the line.
+  Verified harmless for every shipped template — a before/after dump of all 41 rendered classes
+  changes only `joint.lua`.
+
+All 41 classes now render and `loadstring` cleanly; `TestGeneratedClassesCompile` /
+`TestGeneratedClassRegressions` (new `test/go/classes_plugin_test.go`) pin it. The `joint` class
+still concatenates **every** type section (duplicate keys, last-wins) — legal Lua, and the runtime
+reads `self.properties`, so the effective values are unchanged; the real exporter emits only the
+active type, which is a generator modeling difference, not a syntax defect.
 
 ---
 

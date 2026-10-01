@@ -15,6 +15,10 @@
 --     invalid and non-deterministic;
 --   * `nil` renders as the empty string, but `false` renders as `"false"` —
 --     these templates generate Lua source, where `false` is a value;
+--   * an *empty string* is a falsy section value (`{{#x}}…{{/x}}` skips it, and
+--     `{{^x}}…{{/x}}` renders it). The plugin's defaults leave optional names as
+--     `""` — `joint`'s `bodyA`/`body` — and their guards have to skip those; no
+--     shipped template relies on `""` being truthy;
 --   * no partials, no lambdas, no `{{.}}` (add them when a template needs them).
 
 local M = {}
@@ -59,6 +63,16 @@ end
 
 local function is_empty_list(v)
   return type(v) == "table" and #v == 0 and next(v) == nil
+end
+
+-- A section value is falsy when it is missing, `false`, an empty string, or an
+-- empty table. The empty string is the CLI's own addition to the Mustache spec:
+-- the plugin's optional names (`joint`'s `bodyA`/`body`) default to `""`, and a
+-- `{{#bodyA}}` guard around `local {{bodyA}} = …` must skip them or the rendered
+-- `local  = UI.sceneGroup[""]` is not valid Lua. No shipped template uses a
+-- `{{#x}}` section over a value that is legitimately the empty string.
+local function is_falsy(v)
+  return v == nil or v == false or v == "" or is_empty_list(v)
 end
 
 -- A section iterates only a list of *tables* (that is what `{{#layers}}` needs).
@@ -155,13 +169,13 @@ function M.render(template, context, parents)
             out[#out + 1] = M.render(body, value, chain)
           end
           -- an empty table is a falsy section: nothing
-        elseif value == nil or value == false then
+        elseif is_falsy(value) then
           -- falsy: nothing
         else
           out[#out + 1] = M.render(body, context, parents)
         end
       else
-        if value == nil or value == false or is_empty_list(value) then
+        if is_falsy(value) then
           out[#out + 1] = M.render(body, context, parents)
         end
       end
