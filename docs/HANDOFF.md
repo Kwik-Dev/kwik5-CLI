@@ -6,10 +6,10 @@ handoff lives in `docs/`.
 
 **State as of 2026-10-01.** `main` carries Phase 0 (verb catalog fix, syntax help, class↔command check).
 **Phase 2 (asset library) is complete**: show/list/check/link/unlink (incl. page-level audio),
-the `model.lua` writer, `sync`, and `layer … --asset`. **Phase 3 `kwik record` is implemented**
-(plugin routes @ `a1b1485` + the CLI `kwik record`/ffmpeg + `kwik test test/e2e --record`), except
-for one **plugin defect**: the capture timer is created without the repeat count
-(`timer.performWithDelay` defaults to one iteration), so a recording captures a single frame.
+the `model.lua` writer, `sync`, and `layer … --asset`. **Phase 3 `kwik record` is implemented and verified**
+(plugin routes @ `a1b1485` + the capture-timer fix @ `4716602`, the CLI `kwik record`/ffmpeg, and
+`kwik test test/e2e --record`): the real-Simulator acceptance passes — 36 frames over 3 s, and one
+multi-frame `.mp4` per e2e page.
 **Test coverage: 364 tests pass** (animation/interaction/layer/asset suites; the `kwik record`
 contract + wiring tests live in `test/go/recording_test.go` and `test/go/record_test.go`).
 **`docs/EDITOR.md`** is the design spec for `kwik editor` — book/page navigation + class/action
@@ -262,7 +262,7 @@ checks added previously):
 | §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy (`layer set`/`remove` are done) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 | §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
-| §25 | **done**: `kwik record` (3.2), the plugin routes (3.1) and the e2e `--record` (3.3). One plugin defect: the capture timer lacks the repeat count, so a recording stops at one frame | resolved in §25.9 |
+| §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
 | `kwik editor` | `docs/EDITOR.md` — HTTP `/api/editor/*` on the kwik server plus a headless JSON command stream; 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
@@ -572,20 +572,16 @@ parked. The ones most worth doing:
 
 **Phase 2 is complete** on `feat/asset`; **Phase 3 `kwik record` is implemented** on
 `feat/record` — the plugin routes (`a1b1485`), the CLI (`lua/commands/recording.lua`) and the e2e
-integration (`lua/commands/test.lua` + `test/e2e/e2e_support.lua`). One **plugin** fix is needed
-before a recording is useful: `timer.performWithDelay` must pass `-1` so the capture loop repeats
-(SPEC §25.4). Next: **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`) or **Phase 6.A**
+integration (`lua/commands/test.lua` + `test/e2e/e2e_support.lua`). Next: **Phase 4** (nested
+layers, which rewrites `lua/lib/scene.lua`) or **Phase 6.A**
 (`kwik editor` headless CLI half). Read **`docs/ROADMAP.md`** before choosing.
 
 If you would rather unblock a different lane:
 
 1. **Land the open PRs** (#16, #17) and push `feat/asset` + `feat/record`.
-2. **The plugin capture-timer fix** — one line in
-   `~/GitHub/kwik5-plugin/kwik/server/controller/recordingManager.lua`
-   (`timer.performWithDelay(delay, cb, -1)`); without it every recording is 1 frame.
-3. **4.1 nested layers** — the endpoint harness's remaining structural gap; it rewrites
+2. **4.1 nested layers** — the endpoint harness's remaining structural gap; it rewrites
    `lua/lib/scene.lua`.
-4. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that makes
+3. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that makes
    `asset link --class video_png` reliable at runtime.
 
 `docs/HANDOFF-asset.md` and `docs/HANDOFF-recording.md` carry the per-feature detail; sections
