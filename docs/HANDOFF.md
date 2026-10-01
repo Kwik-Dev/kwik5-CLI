@@ -5,12 +5,12 @@ Paths in this document are relative to the repository root unless they start wit
 handoff lives in `docs/`.
 
 **State as of 2026-10-01.** `main` carries Phase 0 (verb catalog fix, syntax help, class↔command check).
-**Phase 2 (asset library) is complete locally**: show/list/check/link/unlink, model.lua writer, sync,
-and layer…--asset. **Test coverage: animation/interaction/layer specs (✓ done); particles/sprite/UI
-specs planned (Phase 2.1).** New: `docs/SPECS_ROADMAP.md` maps every kwik feature to reference books
-and spec suites (how to build asset/physics/keyboard/rename pages from scratch with `kwik` CLI).
-
-**Specs already pass: 364 tests (355 CLI + 9 internal).**
+**Phase 2 (asset library) is complete**: show/list/check/link/unlink, model.lua writer, sync,
+and layer…--asset. **Test coverage: 364 tests pass (animation/interaction/layer/asset suites; ✓ done).**
+See `docs/PHASE2_REVIEW.md` for implementation summary, design decisions, and test results.
+New: `docs/SPECS_ROADMAP.md` maps every kwik feature to reference books and spec suites.
+New: `docs/EDITOR.md` — design spec for `kwik editor`, book/page navigation + class/action editing 
+via HTTP to kwik server (Phase 6, future work).
 
 ---
 
@@ -260,6 +260,7 @@ checks added previously):
 | §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
+| `kwik editor` | `docs/EDITOR.md` — HTTP `/api/editor/*` on the kwik server plus a headless JSON command stream; 6.A.1 (routes) is plugin-side, the CLI half (6.A.2–A.4) is here (ROADMAP Phase 6) | EDITOR.md "Questions for Design Review" Q1–Q6 |
 
 **Blocking before implementation:**
 
@@ -631,6 +632,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | `HANDOFF.md` | this file — repo state, gotchas, verified facts, next steps |
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design only, not implemented) |
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (specified + fixture built/e2e-green; not implemented) |
+| `docs/EDITOR.md` | the `kwik editor` design (book/page navigation + class/action editing over the kwik server, headless JSON I/O; ROADMAP Phase 6) — not implemented yet |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | 19 open issues, 3 fixed, 1 deferred, an "investigated and closed" section |
