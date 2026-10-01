@@ -22,6 +22,7 @@ local COMMANDS = {
   interact = "commands.interact",
   request = "commands.request",
   screenshot = "commands.screenshot",
+  record = "commands.recording",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
@@ -34,6 +35,7 @@ local ALIASES = {
   dispatch = "interact",
   mouse = "interact",
   shot = "screenshot",
+  rec = "record",
 }
 
 function M.main(argv)

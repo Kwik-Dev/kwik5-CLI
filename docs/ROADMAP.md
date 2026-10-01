@@ -79,8 +79,8 @@ not a serial one.
 | # | Task | Repo | Effort |
 |---|---|---|---|
 | 3.0 | **done** — SPEC §25 (contract + resolved §10), the §5 line and the README section; the `help.lua` line lands with 3.2 | CLI | — |
-| 3.1 | `recordingManager.lua` routes + capture loop | plugin | M (1–1.5d) |
-| 3.2 | `kwik record` + ffmpeg assembly + exit codes | CLI | L (1.5–2d) |
+| 3.1 | **done** — `recordingManager.lua` routes + capture loop (plugin, `~/GitHub/kwik5-plugin` @ `a1b1485`) | plugin | M (1–1.5d) |
+| 3.2 | **done** — `kwik record` + ffmpeg assembly + exit codes (`lua/commands/recording.lua`) | CLI | L (1.5–2d) |
 | 3.3 | `kwik test test/e2e --record` + `--record-hold` | CLI | M (1d) |
 
 Batch 3.1 with 2.U in one plugin session.
@@ -150,7 +150,7 @@ couple the nouns, so a branch per command would just stack at the lib layer and 
 | `feat/help-syntax` | 0.2 + 0.3 | stacks on the fix (shares the catalog reader) |
 | `feat/crud-completion` | 1.1 + 1.2 | one stack; remove then rename share the scene editor |
 | `feat/asset` | 2.1–2.5 | own stack; fixture-gated |
-| `feat/record` | 3.0–3.3 | own stack; also needs the plugin branch below |
+| `feat/record` | 3.0–3.3 | own stack; the plugin routes (3.1) are already at `a1b1485` |
 | `feat/nested-layers` | 4.1 + 4.2 | own stack; before `asset link` if harness fidelity leads |
 | `chore/polish` | 5 | fillers, any time |
 | `feat/editor` | 6.A.2–A.4 | own stack; the plugin `editorController` routes (6.A.1) are a separate plugin branch, like 2.U/3.1 |
@@ -250,7 +250,8 @@ output path, and `--stop` + a `status` route).
 
 **Phase 2 is done** — `list`/`show`/`check`, `link`/`unlink` (layer classes and the page-level
 `--class audio`), `sync` (+`--prune`) and `--asset` on `layer add`/`set` are implemented on
-`feat/asset`, with the golden fixture green. Next: **Phase 3** (`kwik record`, plugin routes already
-at `a1b1485`), **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`), or **Phase 6.A**
-(`kwik editor` — headless CLI half, which can be built against a stub server without waiting on the
-plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset`.
+`feat/asset`, with the golden fixture green. **Phase 3.1–3.2 are done** (`kwik record`: the plugin
+routes at `a1b1485` and the CLI `lua/commands/recording.lua`). Next: **3.3**
+(`kwik test test/e2e --record`), **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`), or
+**Phase 6.A** (`kwik editor` — headless CLI half, which can be built against a stub server without
+waiting on the plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset`.

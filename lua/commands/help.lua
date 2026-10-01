@@ -50,6 +50,7 @@ local LINES = {
   "  interact sequence  dispatch an ordered list of events (--file)",
   "  request <m> <url>  send one HTTP request and print the response",
   "  screenshot [path]  save a PNG of the running Simulator's screen",
+  "  record [path]   record the running Simulator to a video (ffmpeg)",
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
   "  version         print versions",

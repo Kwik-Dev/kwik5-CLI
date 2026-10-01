@@ -2316,7 +2316,9 @@ Aliases: `help actions` → `commands`, `help action` → `command`.
 
 ## 25. Simulator recording (`kwik record`)
 
-Status: **not implemented** — specified (2026-09-30). The design comes from
+Status: **implemented** — the plugin routes (ROADMAP 3.1, `~/GitHub/kwik5-plugin` @ `a1b1485`)
+and the CLI `kwik record` (3.2) are done; `kwik test test/e2e --record` is 3.3. Specified
+(2026-09-30). The design comes from
 `docs/HANDOFF-recording.md` (Option C: an in-Simulator capture loop driven by the HTTP server);
 this section is the CLI/plugin contract and resolves that handoff's open questions (§25.9). It
 reuses the machinery `kwik screenshot` already ships (§22.7).

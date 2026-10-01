@@ -56,7 +56,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
 | `kwik editor` | *(planned, docs/EDITOR.md)* drive the running Simulator's editor — browse books/pages and edit class properties and page actions (headless JSON I/O) |
-| `kwik record [path]` | *(planned, SPEC.md §25)* record the running Simulator to a video file |
+| `kwik record [path]` | record the running Simulator to a video file (SPEC.md §25) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
@@ -639,24 +639,29 @@ exit 4 when it is unreachable. The route lives in the plugin (`kwik/server/index
 
 ### Simulator recording (`kwik record`)
 
-> **Not implemented yet.** Specified in **[SPEC.md](SPEC.md) §25** and designed in
-> [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md).
+> Implemented (ROADMAP 3.2). The contract is **[SPEC.md](SPEC.md) §25**; the design background is
+> [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md). `kwik test test/e2e --record` is 3.3.
 
 Record the Simulator to a video so an animation or interaction can be reviewed (and analyzed by
 an AI) afterwards. Like `screenshot`, the capture happens **inside** the Simulator — its server
-saves a PNG every frame — and the CLI reads the frames and assembles them with `ffmpeg`. No
-Screen Recording permission, no window chrome, exact stage pixels.
-
-Planned usage:
+captures a frame on a timer for `GET /api/recording/{start,stop,status}` — and the CLI reads the
+PNGs and assembles them with `ffmpeg`. No Screen Recording permission, no window chrome, exact
+stage pixels.
 
 ```bash
 $K record test/sample-books --book animation --page blink --fps 15 --seconds 3 --out /tmp/blink.mp4
-$K test test/e2e --record                 # one .kwik/logs/record/<page>.mp4 per page
+$K record --stop                         # stop and report a hand-run recording (no assembly)
+$K record --book animation --page blink --frames 60 --keep-frames --json
 ```
 
-The plugin side adds `GET /api/recording/{start,stop,status}` and `DELETE /api/recording`; the CLI
-waits `--seconds` (or `--frames`), stops the loop, runs `ffmpeg`, and deletes the frames unless
-`--keep-frames`. Exit 3 when the server or `ffmpeg` fails, exit 4 when the server is unreachable.
+- `--seconds <s>` (default 5) or `--frames <n>`; `--frames` wins. `maxFrames` is capped at 1800.
+  `--fps` defaults to 15 (60 will drop frames — `captureScreen` is synchronous).
+- Default `--out` is `<project>/.kwik/logs/recording.mp4`; an `.mov` output keeps H.264 in mov.
+  Missing `ffmpeg` is exit 3 with the frames kept (the directory is named).
+- `--json` prints `{path, frames, fps, requestedFps, seconds, bytes, frames_dir}`; the effective
+  `fps` and `frames` are reported, so dropped frames are visible but not a failure.
+- The frames are deleted after a successful assembly unless `--keep-frames`. Exit 3 when the
+  server or `ffmpeg` fails, exit 4 when the server is unreachable.
 
 ## Run, inspect, update
 
