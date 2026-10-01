@@ -55,6 +55,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
+| `kwik editor` | *(planned, docs/EDITOR.md)* drive the running Simulator's editor — browse books/pages and edit class properties and page actions (headless JSON I/O) |
 | `kwik record [path]` | *(planned, SPEC.md §25)* record the running Simulator to a video file |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
@@ -133,6 +134,7 @@ screenshot [path]   --out <file>   --url <base>   --book <b>   --page <p>
 record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --fps <n>   --seconds <s> | --frames <n>   --keep-frames   --timeout <s>
            --force   --stop   --json   --project <path>
+editor    --url <base>   --headless   --book <b>   --page <p>   --out <file>   --json
 version --json
 help      [topic]   bare `kwik help` is the usage page; the §24 topics are commands,
            command <class.verb>, classes, class <name>

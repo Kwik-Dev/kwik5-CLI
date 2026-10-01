@@ -3,12 +3,12 @@
 A sequencing plan across the features that are specified but not built. Read `HANDOFF.md` first
 for repo state; the per-feature detail lives in `HANDOFF-asset.md` (SPEC §23) and
 `HANDOFF-recording.md` (design note; the contract is SPEC §25), and the newly written SPEC §24
-(syntax help). Paths are relative to the repository root unless they start with `docs/`; this
-document lives in `docs/`.
+(syntax help); **`EDITOR.md` is the design for `kwik editor` (Phase 6)**. Paths are relative to
+the repository root unless they start with `docs/`; this document lives in `docs/`.
 
-**Status: plan (2026-09-30).** Nothing here is started except where noted. Order is by
-**dependency × risk**: read-only/validation work first (cheap, touches no generated files), then
-the fixture-gated feature, then the plugin-dependent add-on, then structural scene work.
+**Status: plan (2026-10-01; Phases 0 and 2 complete).** Order is by **dependency × risk**:
+read-only/validation work first (cheap, touches no generated files), then the fixture-gated
+feature, then the plugin-dependent add-on, then structural scene work.
 
 ---
 
@@ -108,6 +108,34 @@ builds on the final scene model.
 - `layer add --target <layer>` for a class that animates another layer; decide whether `--action`
   grows into a general `--property key=value`.
 
+## Phase 6 — `kwik editor` (CLI + plugin; Phase A is the near-term half)
+
+The design is **`docs/EDITOR.md`** (2026-10-01). `kwik editor` drives the running Simulator's kwik
+server over HTTP — the same `/api/*` surface `kwik interact`/`screenshot` already use (SPEC §22) —
+and offers a **headless** JSON line protocol, so scripts, CI and IDE plugins can navigate
+books/pages and edit class properties and page commands. It reuses `kwik layer get/set` and
+`kwik command get/set` as its one source of truth: no duplicated logic, edits identical to the CLI.
+
+**Phase A is the useful half** (server endpoints + headless CLI); **Phase B is the in-Simulator
+editor panel, written in Solar2D Lua** (deferred), and **Phase C (IDE plugins) is future and lives
+in separate repos**.
+
+| # | Task | Repo | Effort | Depends on |
+|---|---|---|---|---|
+| A.1 | `/api/editor/{state,page,class,action,screenshot}` routes (`kwik/server/controller/editorController.lua`) | `~/GitHub/kwik5-plugin` | M | — (reuses the interaction/screenshot server) |
+| A.2 | `kwik editor` command — flags `--url --headless --book --page --out --json`, editing mode opens the panel in the running Simulator (register in `lua/cli.lua`/`help.lua`) | `kwik5-CLI` (`lua/commands/editor.lua`) | S | A.1 at runtime |
+| A.3 | Headless I/O — JSON command stream on stdin, response stream on stdout; the exit codes in `EDITOR.md` "Error Handling" | `kwik5-CLI` (`lua/lib/editor.lua`) | S | A.2 |
+| A.4 | Tests — endpoint contract (stub server) + round-trip edit (change a property → `layer get` sees it) | `kwik5-CLI` (`test/internal/editor/`, `test/go/editor_test.go`) | M | A.1–A.3 |
+| B.1 | Editor panel — Solar2D Lua UI drawn in the running Simulator (the plugin's `kwik/editor/parts` — book/page/layer tables, class props, toolbar), listing books/pages/layers | `~/GitHub/kwik5-plugin` (Simulator-side Lua UI) | L | A.1 |
+| B.2 | Panel interaction in Lua — selection, property form binding and save, calling the `/api/editor/*` routes (no browser, no HTML/JS) | plugin (Simulator-side Lua) | L | B.1 |
+| B.3 | Live preview — the panel redraws the stage on edit (it is the same Simulator process, so no screenshot polling) | plugin (Simulator-side Lua) | M | B.1 |
+| C.1 | VS Code extension (drives the headless editor) | separate repo | L | A.3 |
+| C.2 | Sublime/Nova plugins | separate repo | L | A.3 |
+
+Key ordering fact: **A.1 gates the CLI half only at runtime** — A.2/A.3 can be built and unit-tested
+against a stub server (the `kwik interact` pattern in `test/go/interact_test.go`), so the CLI half is
+not blocked on a plugin release. B and C wait on the design-review answers below.
+
 ## Branch plan (GitButler)
 
 Virtual branches should follow **coherent, mergeable change slices**, not CLI command names. A
@@ -125,9 +153,11 @@ couple the nouns, so a branch per command would just stack at the lib layer and 
 | `feat/record` | 3.0–3.3 | own stack; also needs the plugin branch below |
 | `feat/nested-layers` | 4.1 + 4.2 | own stack; before `asset link` if harness fidelity leads |
 | `chore/polish` | 5 | fillers, any time |
+| `feat/editor` | 6.A.2–A.4 | own stack; the plugin `editorController` routes (6.A.1) are a separate plugin branch, like 2.U/3.1 |
 
 The plugin repo (`~/GitHub/kwik5-plugin`) mirrors it: one branch for the template fixes
-(#24–#26, #29) and one for the recording server routes.
+(#24–#26, #29), one for the recording server routes, and one for the editor routes
+(`editorController`, 6.A.1).
 
 Rules:
 
@@ -165,6 +195,12 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 
 4.1 nested layers ──► 4.2 get/diff recursion + command diff
         (move before 2.3 if harness fidelity is the priority)
+
+6.A.1 plugin editorController ──► 6.A.2 editor cmd ──► 6.A.3 headless I/O ──► 6.A.4 tests
+        (the CLI half (A.2–A.4) runs against a stub server; the plugin is needed for a live Simulator)
+        └─────────────────────► 6.B.1–B.3 Solar2D Lua editor panel (deferred)
+6.A.3 ──► 6.C.1–C.2 IDE plugins (separate repos, future)
+        (depends on the §22 HTTP infra: kwik interact/screenshot)
 ```
 
 ## Repo boundaries
@@ -178,9 +214,10 @@ Two repos, two branches:
   this repo; at runtime it reads the plugin installed *inside a project*
   (`<project>/Solar2D/lua_modules/kwiksher/…`).
 
-Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the editor-side work in
-`HANDOFF-asset.md` §6.2 — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5,
-3.2–3.3) are here and depend on a plugin being *installed*, not on editing the plugin repo.
+Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), **6.A.1** (`editorController`
+routes), and the Kwik editor's asset-panel work in `HANDOFF-asset.md` §6.2 (the in-Simulator editor,
+not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5, 3.2–3.3,
+6.A.2–A.4) are here and depend on a plugin being *installed*, not on editing the plugin repo.
 
 ## Decisions needed
 
@@ -194,6 +231,17 @@ Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the
 4. **Q26** (SPEC §21.6 — which other component kinds name a layer?) gates **1.2** and **4.1**;
    enumerate the kinds before rename.
 
+`kwik editor` design review (`docs/EDITOR.md` "Questions for Design Review"); these gate **Phase 6.B/C**,
+not Phase 6.A, which is headless-only and needs none of them answered:
+
+5. **Editor panel priority** (EDITOR.md Q1) — is the in-Simulator Solar2D Lua panel (Phase B) wanted
+   soon, or is headless enough for CLI/CI users? Default: Phase A first, B deferred.
+6. **Live preview** (Q2) — should the screenshot auto-refresh while editing, or only on demand?
+7. **Persistence** (Q3) — auto-save every edit to disk, or an explicit "save" action?
+8. **Undo/redo** (Q4) — track history in the editor, or rely on git/manual revert?
+9. **Multi-user** (Q5) — how are concurrent edits to the same project reconciled?
+10. **Read-only mode** (Q6) — should `kwik editor --read-only` (preview only) be supported?
+
 Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recording.md` §10 is
 answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e
 output path, and `--stop` + a `status` route).
@@ -203,5 +251,6 @@ output path, and `--stop` + a `status` route).
 **Phase 2 is done** — `list`/`show`/`check`, `link`/`unlink` (layer classes and the page-level
 `--class audio`), `sync` (+`--prune`) and `--asset` on `layer add`/`set` are implemented on
 `feat/asset`, with the golden fixture green. Next: **Phase 3** (`kwik record`, plugin routes already
-at `a1b1485`) or **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`) — plus landing the
-open PRs #16/#17 and pushing `feat/asset`.
+at `a1b1485`), **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`), or **Phase 6.A**
+(`kwik editor` — headless CLI half, which can be built against a stub server without waiting on the
+plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset`.
