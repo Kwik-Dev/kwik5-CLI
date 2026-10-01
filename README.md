@@ -44,9 +44,10 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
 | `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
-| `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
+| `kwik layer get` / `kwik layer diff` | show a layer's files, or a semantic `--summary` of its class / diff them against another project (line diff or `--summary`) |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command set` / `kwik command remove` | edit a command's action list / remove a command action from pages |
+| `kwik command diff` | diff a command's module and model against another project |
 | `kwik asset` / `kwik asset show` | list a book's asset files, linked and unreferenced / print `assets/model.lua`: entries, paths, links |
 | `kwik asset check` | report broken/dangling/unlinked/stale/duplicate entries across `model.lua`, the code and the files (exit 3, writes nothing) |
 | `kwik asset link` / `kwik asset unlink` | bind a file to a layer's class and update `assets/model.lua` / drop the link (**SPEC.md §23**) |
@@ -101,9 +102,9 @@ layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|
            --no-dummy   --force   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --asset <file>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
-layer get  <layer>   --class <name>   --content   --json
+layer get  <layer>   --class <name>   --summary   --content   --json
            --book <b>   --pages <a,b>   --project <path>
-layer diff <layer>   --against <project>   --class <name>   --json
+layer diff <layer>   --against <project>   --class <name>   --summary   --json
            --book <b>   --pages <a,b>   --project <path>
 layer remove <layer>   --class <name>   --images
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
@@ -113,6 +114,7 @@ command add <name>   --from <module.lua> | --actions <json> | --actions-file <pa
 command set <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 command remove <name>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
+command diff <name>   --against <project>   --pages <a,b>   --json   --project <path>
 asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --folder <name>
            --json   --project <path>
 asset show [<book>] [<folder>]   --folder <name>   --json   --project <path>
@@ -399,6 +401,12 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   `--content`, `--json`), and `layer diff <layer> --against <project>` compares the layer's
   code, `_properties` and class files between two projects and prints a unified line diff for
   each one that differs. `diff` exits 0 either way; the summary says how many differ.
+- **`--summary` compares meaning, not bytes.** `layer get --summary` prints the class's
+  `M.properties` and `M.actions` read textually; `layer diff --summary` compares those maps, so a
+  reformatted file with the same values is `identical` and each difference is `only here`,
+  `only against` or `changed`. Both read **each project's own scene** for its class list and
+  compare the union, so a class only the reference declares (or only this project does) is still
+  reported rather than invisible.
 - Every verb takes `--dry-run` and `--json`. `set` and `remove` need `--pages`; `add`
   defaults to every page in the book.
 - A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than
@@ -423,6 +431,7 @@ $K command add actEn --book MyBook --pages page1 \
 $K command set actEn --book MyBook --pages page1 \
    --actions '[{"command":"animation.play","params":{"target":"star"}}]'  # edit its actions
 $K command remove nextPage --book MyBook --pages page1
+$K command diff actEn --book MyBook --against <reference>   # module + model vs another project
 ```
 
 - **`--actions <json>` / `--actions-file <path>`** renders `commands/<page>/<name>.lua` from the
@@ -437,6 +446,10 @@ $K command remove nextPage --book MyBook --pages page1
 - **`command set`** re-renders the module and model from the new action list and leaves the scene
   entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
   (exit 3) unless `--force` when the command is already there; the list is a set.
+- **`command diff <name> --against <project>`** prints a unified line diff for the command's
+  module and its model between two projects, like `layer diff`. It reads both projects' files
+  directly (so a command only one side has is still reported), takes `--pages` and `--json`, and
+  exits 0 either way; the summary says how many files differ.
 
 ### Syntax help (`kwik help`)
 

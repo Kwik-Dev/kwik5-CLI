@@ -9,6 +9,7 @@
 
 local action = require("lib.action")
 local args = require("lib.args")
+local diff = require("lib.diff")
 local log = require("lib.log")
 local project = require("lib.project")
 local scaffold = require("lib.scaffold")
@@ -16,7 +17,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik command [list] | kwik command add <name> | kwik command set <name> | kwik command remove <name>"
+local USAGE = "usage: kwik command [list] | kwik command add <name> | kwik command set <name> | kwik command remove <name> | kwik command diff <name> --against <project>"
 
 -- ---------------------------------------------------------------------------
 -- paths and resolution
@@ -439,6 +440,143 @@ local function list_commands(ctx, root)
 end
 
 -- ---------------------------------------------------------------------------
+-- diff
+-- ---------------------------------------------------------------------------
+
+-- DJB2, the same digest `layer get`/`diff` print, so a command file has a
+-- revision string without a crypto dependency (and without Lua 5.3 operators).
+local function digest(text)
+  local hash = 5381
+  for i = 1, #text do
+    hash = (hash * 33 + text:byte(i)) % 4294967296
+  end
+  return string.format("%08x", hash)
+end
+
+-- command_files(root, book, page, name) -> { {kind, file, path, exists, bytes,
+--   sha, src} }
+--
+-- The two files a command owns (SPEC.md §19.10): its module and its
+-- `ActionCommand.model`. `file` is the project-relative label the report prints.
+local function command_files(root, book, page, name)
+  local files = {}
+  local function add(kind, path, label)
+    local src = kwik.fs.read(path)
+    files[#files + 1] = {
+      kind = kind,
+      file = label,
+      path = path,
+      exists = src ~= nil,
+      bytes = src and #src or 0,
+      sha = src and digest(src) or nil,
+      src = src,
+    }
+  end
+  add("module", module_path(root, book, page, name),
+    "commands/" .. page .. "/" .. name .. ".lua")
+  add("model", model_path(root, book, page, name),
+    "models/" .. page .. "/commands/" .. name .. ".json")
+  return files
+end
+
+-- diff_commands(ctx, root) — `kwik command diff <name> --against <project>`
+--
+-- The unified line diff `layer diff` prints, for a command's module and model.
+-- It reads both projects' files directly, so a command only one side has is
+-- still reported; the exit code is 0 either way (ROADMAP 4.2).
+local function diff_commands(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik command diff needs a command name", USAGE)
+  end
+  local against = args.value(ctx, "against")
+  if not against then
+    log.failure(1, "kwik command diff needs --against <project>",
+      "for example: kwik command diff onTap --book interaction --against <reference>")
+  end
+
+  local book = require_book(root, args.value(ctx, "book"))
+  local pages = scaffold.collect_pages(args.list(ctx, "pages"), {})
+  if #pages == 0 then
+    pages = scaffold.index_names(root, book) or {}
+  end
+
+  local report = { book = book, command = name, against = against, pages = {} }
+  local differing = 0
+  for _, page in ipairs(pages) do
+    local here = command_files(root, book, page, name)
+    local there = command_files(against, book, page, name)
+    local files = {}
+    for i, a in ipairs(here) do
+      local b = there[i]
+      local status
+      if a.exists and b.exists then
+        status = a.src == b.src and "identical" or "different"
+      elseif a.exists then
+        status = "only here"
+      elseif b.exists then
+        status = "only against"
+      else
+        status = "missing"
+      end
+      local entry = {
+        kind = a.kind,
+        file = a.file,
+        status = status,
+        here = { path = a.path, bytes = a.bytes, sha = a.sha },
+        against = { path = b.path, bytes = b.bytes, sha = b.sha },
+      }
+      if status == "different" or status == "only here" or status == "only against" then
+        differing = differing + 1
+      end
+      if status == "different" then
+        entry.diff, entry.added, entry.removed =
+          diff.unified(a.src, b.src, a.path, b.path, 3)
+      elseif status == "only here" then
+        entry.diff = diff.unified(a.src, "", a.path, b.path, 3)
+      elseif status == "only against" then
+        entry.diff = diff.unified("", b.src, a.path, b.path, 3)
+      end
+      files[#files + 1] = entry
+    end
+    report.pages[#report.pages + 1] = { page = page, files = files }
+  end
+  report.differing = differing
+
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  for _, p in ipairs(report.pages) do
+    log.step("%s", p.page)
+    for _, f in ipairs(p.files) do
+      if f.status == "identical" then
+        log.ok("%-40s identical", f.file)
+      elseif f.status == "missing" then
+        log.note("%-40s neither project has it", f.file)
+      else
+        log.warn("%-40s %s  (here %d bytes %s, against %d bytes %s)",
+          f.file, f.status, f.here.bytes, tostring(f.here.sha),
+          f.against.bytes, tostring(f.against.sha))
+      end
+    end
+    for _, f in ipairs(p.files) do
+      if f.diff then
+        print("")
+        print(f.diff)
+      end
+    end
+  end
+  if differing == 0 then
+    log.ok("command %s matches %s", name, against)
+  else
+    log.note("%d file(s) differ from %s", differing, against)
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
 
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
@@ -457,6 +595,9 @@ function M.run(ctx)
   end
   if sub == "remove" or sub == "delete" then
     return remove_commands(ctx, root)
+  end
+  if sub == "diff" then
+    return diff_commands(ctx, root)
   end
 
   log.failure(1, "unknown command subcommand " .. tostring(sub), USAGE)

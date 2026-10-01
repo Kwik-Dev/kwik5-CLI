@@ -21,7 +21,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> [--parent <parent>] [--class <c> --asset <file>] | kwik layer set <layer> [key=value…] [--props-file <path>] [--asset <file>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> [--parent <parent>] [--class <c> --asset <file>] | kwik layer set <layer> [key=value…] [--props-file <path>] [--asset <file>] | kwik layer get <layer> [--summary] | kwik layer diff <layer> --against <project> [--summary] | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -308,6 +308,98 @@ local function classes_for(root, book, page, name, want)
   return entry and entry.classes or {}
 end
 
+-- union_classes(here, there) -> classes on either side, here's order first
+--
+-- `layer diff` asks **each project's own scene** for its class list, then
+-- compares the union, so a class the reference declares but this project does
+-- not (or the reverse) is still compared rather than invisible (ROADMAP 4.2).
+local function union_classes(here, there)
+  local out, seen = {}, {}
+  for _, list in ipairs({ here or {}, there or {} }) do
+    for _, c in ipairs(list) do
+      if not seen[c] then
+        seen[c] = true
+        out[#out + 1] = c
+      end
+    end
+  end
+  return out
+end
+
+-- summary_of(src) -> { properties = { {key, source}, … }, actions = { … } } | nil
+--
+-- The class's `M.properties` and `M.actions`, read textually (`--summary`).
+-- Ordered, so the text and `--json` output is deterministic.
+local function summary_of(src)
+  if not src then
+    return nil
+  end
+  local properties = {}
+  for _, pair in ipairs(asset.table_pairs(src, "properties")) do
+    properties[#properties + 1] = { key = pair.key, source = pair.source }
+  end
+  local actions = {}
+  local parsed = classes.parse_actions(src)
+  if parsed then
+    local keys = {}
+    for k in pairs(parsed) do
+      keys[#keys + 1] = k
+    end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      actions[#actions + 1] = { key = k, source = parsed[k] }
+    end
+  end
+  return { properties = properties, actions = actions }
+end
+
+local function summary_map(list)
+  local out = {}
+  for _, pair in ipairs(list or {}) do
+    out[pair.key] = pair.source
+  end
+  return out
+end
+
+-- summary_changes(here, there) -> { {group, key, status, here, against}, … }
+--
+-- A semantic comparison: added keys (`only here`), removed ones
+-- (`only against`) and changed ones (`changed`), rather than a line diff.
+local function summary_changes(here, there)
+  local out = {}
+  for _, group in ipairs({ "properties", "actions" }) do
+    local a = summary_map(here and here[group])
+    local b = summary_map(there and there[group])
+    local keys, seen = {}, {}
+    for k in pairs(a) do
+      if not seen[k] then
+        seen[k] = true
+        keys[#keys + 1] = k
+      end
+    end
+    for k in pairs(b) do
+      if not seen[k] then
+        seen[k] = true
+        keys[#keys + 1] = k
+      end
+    end
+    table.sort(keys)
+    for _, k in ipairs(keys) do
+      local ha, hb = a[k], b[k]
+      if ha ~= nil and hb ~= nil then
+        if ha ~= hb then
+          out[#out + 1] = { group = group, key = k, status = "changed", here = ha, against = hb }
+        end
+      elseif ha ~= nil then
+        out[#out + 1] = { group = group, key = k, status = "only here", here = ha }
+      else
+        out[#out + 1] = { group = group, key = k, status = "only against", against = hb }
+      end
+    end
+  end
+  return out
+end
+
 local function get_layer(ctx, root)
   local name = ctx.positional[2]
   if name == nil or name == "" then
@@ -318,6 +410,7 @@ local function get_layer(ctx, root)
   local pages = resolve_pages(ctx, root, book, 3, true)
   local want = args.value(ctx, "class")
   local content = args.bool(ctx, "content") or args.bool(ctx, "src")
+  local summary = args.bool(ctx, "summary")
 
   local report = { book = book, layer = name, pages = {} }
   for _, page in ipairs(pages) do
@@ -330,13 +423,28 @@ local function get_layer(ctx, root)
       report.pages[#report.pages + 1] = { page = page, present = false }
     else
       local wanted = classes_for(root, book, page, name, want)
-      report.pages[#report.pages + 1] = {
+      local files = layer_files(root, book, page, name, wanted)
+      local page_report = {
         page = page,
         present = true,
         classes = entry.classes,
-        files = layer_files(root, book, page, name, wanted),
+        files = files,
         actions = layer_actions(root, book, page, name, wanted, src),
       }
+      if summary then
+        local summaries = {}
+        for _, f in ipairs(files) do
+          if f.exists then
+            summaries[#summaries + 1] = {
+              kind = f.kind,
+              file = f.file,
+              summary = summary_of(f.src),
+            }
+          end
+        end
+        page_report.summaries = summaries
+      end
+      report.pages[#report.pages + 1] = page_report
     end
   end
 
@@ -354,6 +462,18 @@ local function get_layer(ctx, root)
     log.step("%s", p.page)
     if not p.present then
       log.note("  %s is not in the scene", name)
+    elseif summary then
+      for _, s in ipairs(p.summaries or {}) do
+        log.note("  %-14s %s", s.kind, s.file)
+        for _, group in ipairs({ "properties", "actions" }) do
+          for _, pair in ipairs(s.summary[group] or {}) do
+            log.note("      %s.%s = %s", group, pair.key, pair.source)
+          end
+        end
+        if #s.summary.properties == 0 and #s.summary.actions == 0 then
+          log.note("      (no %s)", "properties or actions")
+        end
+      end
     else
       for _, f in ipairs(p.files or {}) do
         if f.exists then
@@ -383,101 +503,9 @@ end
 -- diff
 -- ---------------------------------------------------------------------------
 
-local function split_lines(text)
-  local out = {}
-  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
-    out[#out + 1] = line
-  end
-  return out
-end
-
--- lcs_ops(a, b) -> { {op, text} }, op in "same" | "del" | "add"
---
--- A plain LCS line diff; the files are small enough that O(n·m) is free.
-local function lcs_ops(a, b)
-  local n, m = #a, #b
-  local dp = {}
-  for i = 0, n do
-    dp[i] = {}
-    for j = 0, m do
-      dp[i][j] = 0
-    end
-  end
-  for i = n - 1, 0, -1 do
-    for j = m - 1, 0, -1 do
-      if a[i + 1] == b[j + 1] then
-        dp[i][j] = dp[i + 1][j + 1] + 1
-      else
-        dp[i][j] = math.max(dp[i + 1][j], dp[i][j + 1])
-      end
-    end
-  end
-
-  local ops = {}
-  local i, j = 0, 0
-  while i < n and j < m do
-    if a[i + 1] == b[j + 1] then
-      ops[#ops + 1] = { "same", a[i + 1] }
-      i, j = i + 1, j + 1
-    elseif dp[i + 1][j] >= dp[i][j + 1] then
-      ops[#ops + 1] = { "del", a[i + 1] }
-      i = i + 1
-    else
-      ops[#ops + 1] = { "add", b[j + 1] }
-      j = j + 1
-    end
-  end
-  while i < n do
-    ops[#ops + 1] = { "del", a[i + 1] }
-    i = i + 1
-  end
-  while j < m do
-    ops[#ops + 1] = { "add", b[j + 1] }
-    j = j + 1
-  end
-  return ops
-end
-
--- unified(a, b, label_a, label_b, context) -> text, added, removed
-local function unified(a, b, label_a, label_b, context)
-  context = context or 3
-  local ops = lcs_ops(split_lines(a), split_lines(b))
-  local lines = { "--- " .. label_a, "+++ " .. label_b }
-  local added, removed = 0, 0
-  local i = 1
-  while i <= #ops do
-    if ops[i][1] == "same" then
-      local j = i
-      while j <= #ops and ops[j][1] == "same" do
-        j = j + 1
-      end
-      local run = j - i
-      if run > context * 2 then
-        for k = i, i + context - 1 do
-          lines[#lines + 1] = " " .. ops[k][2]
-        end
-        lines[#lines + 1] = "  … " .. (run - context * 2) .. " unchanged line(s)"
-        for k = j - context, j - 1 do
-          lines[#lines + 1] = " " .. ops[k][2]
-        end
-      else
-        for k = i, j - 1 do
-          lines[#lines + 1] = " " .. ops[k][2]
-        end
-      end
-      i = j
-    elseif ops[i][1] == "del" then
-      lines[#lines + 1] = "-" .. ops[i][2]
-      removed = removed + 1
-      i = i + 1
-    else
-      lines[#lines + 1] = "+" .. ops[i][2]
-      added = added + 1
-      i = i + 1
-    end
-  end
-  return table.concat(lines, "\n"), added, removed
-end
+-- The line diff itself is `lib.diff`, shared with `command diff` (ROADMAP 4.2)
+-- so the two verbs cannot drift.
+local diff = require("lib.diff")
 
 local function diff_layer(ctx, root)
   local name = ctx.positional[2]
@@ -493,11 +521,16 @@ local function diff_layer(ctx, root)
   local book = require_book(root, args.value(ctx, "book"))
   local pages = resolve_pages(ctx, root, book, 3, true)
   local want = args.value(ctx, "class")
+  local summary = args.bool(ctx, "summary")
 
   local report = { book = book, layer = name, against = against, pages = {} }
   local differing = 0
   for _, page in ipairs(pages) do
-    local classes = classes_for(root, book, page, name, want)
+    -- each side's own scene decides its class list, and the union is compared
+    -- (ROADMAP 4.2), so a class only one side declares is still visible
+    local here_classes = classes_for(root, book, page, name, want)
+    local there_classes = classes_for(against, book, page, name, want)
+    local classes = union_classes(here_classes, there_classes)
     local here = layer_files(root, book, page, name, classes)
     local there = layer_files(against, book, page, name, classes)
     local files = {}
@@ -505,7 +538,7 @@ local function diff_layer(ctx, root)
       local b = there[i]
       local status
       if a.exists and b.exists then
-        status = a.src == b.src and "identical" or "different"
+        status = (not summary and a.src == b.src) and "identical" or "different"
       elseif a.exists then
         status = "only here"
       elseif b.exists then
@@ -520,16 +553,23 @@ local function diff_layer(ctx, root)
         here = { path = a.path, bytes = a.bytes, sha = a.sha },
         against = { path = b.path, bytes = b.bytes, sha = b.sha },
       }
+      if summary then
+        entry.changes = summary_changes(summary_of(a.src), summary_of(b.src))
+        -- the same property values are the same layer, however the bytes differ
+        if status == "different" and #entry.changes == 0 then
+          status = "identical"
+          entry.status = "identical"
+        end
+      elseif status == "different" then
+        entry.diff, entry.added, entry.removed =
+          diff.unified(a.src, b.src, a.path, b.path, 3)
+      elseif status == "only here" then
+        entry.diff = diff.unified(a.src, "", a.path, b.path, 3)
+      elseif status == "only against" then
+        entry.diff = diff.unified("", b.src, a.path, b.path, 3)
+      end
       if status == "different" or status == "only here" or status == "only against" then
         differing = differing + 1
-      end
-      if status == "different" then
-        entry.diff, entry.added, entry.removed =
-          unified(a.src, b.src, a.path, b.path, 3)
-      elseif status == "only here" then
-        entry.diff = unified(a.src, "", a.path, b.path, 3)
-      elseif status == "only against" then
-        entry.diff = unified("", b.src, a.path, b.path, 3)
       end
       files[#files + 1] = entry
     end
@@ -546,7 +586,7 @@ local function diff_layer(ctx, root)
     log.step("%s", p.page)
     for _, f in ipairs(p.files) do
       if f.status == "identical" then
-        log.ok("%-28s identical", f.file)
+        log.ok("%-28s identical%s", f.file, summary and " (summary)" or "")
       elseif f.status == "missing" then
         log.note("%-28s neither project has it", f.file)
       else
@@ -555,10 +595,24 @@ local function diff_layer(ctx, root)
           f.against.bytes, tostring(f.against.sha))
       end
     end
-    for _, f in ipairs(p.files) do
-      if f.diff then
-        print("")
-        print(f.diff)
+    if summary then
+      for _, f in ipairs(p.files) do
+        for _, c in ipairs(f.changes or {}) do
+          if c.status == "only here" then
+            log.note("  + %s.%s = %s", c.group, c.key, tostring(c.here))
+          elseif c.status == "only against" then
+            log.note("  - %s.%s = %s", c.group, c.key, tostring(c.against))
+          else
+            log.note("  ~ %s.%s: %s → %s", c.group, c.key, c.here, c.against)
+          end
+        end
+      end
+    else
+      for _, f in ipairs(p.files) do
+        if f.diff then
+          print("")
+          print(f.diff)
+        end
       end
     end
   end

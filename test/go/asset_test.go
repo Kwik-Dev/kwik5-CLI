@@ -277,3 +277,29 @@ func TestSceneInsertAudio(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// TestAssetTablePairsReadsPropertiesTextually pins `lib.asset.table_pairs`
+// (ROADMAP 4.2): the `layer … --summary` reader enumerates a class's
+// `M.properties` without executing it (a nested table, a comment and a quoted
+// string all survive).
+func TestAssetTablePairsReadsPropertiesTextually(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local asset = require("lib.asset")
+		local src = 'local M = {\n  properties = {\n    -- a comment\n    target = "rect_0",\n    duration = 250,\n    color = { 1, 0, 0, 0.2 },\n    on = true,\n  },\n}\nreturn M\n'
+		local out = {}
+		for _, pair in ipairs(asset.table_pairs(src, "properties")) do
+			out[#out + 1] = pair.key .. "=" .. pair.source
+		end
+		return table.concat(out, "|") .. "||" .. tostring(#asset.table_pairs(src, "actions"))
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "target=rect_0|duration=250|color={ 1, 0, 0, 0.2 }|on=true||0"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

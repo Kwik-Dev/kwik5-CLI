@@ -500,6 +500,67 @@ function M.set_property_string(src, table_name, key, value)
   return M.set_property(src, table_name, key, quoted)
 end
 
+-- table_pairs(src, table_name) -> { { key, source }, … }
+--
+-- The top-level `key = value` pairs of `table_name = { … }`, read textually —
+-- nothing is executed, because a class the CLI generated may not parse
+-- (ISSUES #24–#26). `source` is the value's Lua source, trimmed; a quoted string
+-- comes back unquoted, a nested table keeps its braces. Used by
+-- `layer … --summary` (ROADMAP 4.2).
+function M.table_pairs(src, table_name)
+  local open, close = locate_table(src, table_name)
+  if not open then
+    return {}
+  end
+  local body = src:sub(open + 1, close - 1)
+  -- the clean copy is the same length, so offsets stay valid on `body`
+  local clean = without_comments(body)
+  local out = {}
+  local i = 1
+  while i <= #clean do
+    local s, e, key = clean:find("([%a_][%w_%.]*)%s*=", i)
+    if not s then
+      break
+    end
+    local v = e + 1
+    while v <= #clean and clean:sub(v, v):match("%s") do
+      v = v + 1
+    end
+    local first = clean:sub(v, v)
+    local stop
+    if first == "{" then
+      stop = match_brace(clean, v) or #clean
+    elseif first == '"' or first == "'" then
+      local j = v + 1
+      while j <= #clean do
+        local ch = clean:sub(j, j)
+        if ch == "\\" then
+          j = j + 2
+        elseif ch == first then
+          break
+        else
+          j = j + 1
+        end
+      end
+      stop = j
+    else
+      local j = v
+      while j <= #clean and clean:sub(j, j) ~= "," and clean:sub(j, j) ~= "}" do
+        j = j + 1
+      end
+      stop = j - 1
+    end
+    local raw = body:sub(v, stop):gsub("%s+$", "")
+    local quoted = raw:match('^"(.*)"$') or raw:match("^'(.*)'$")
+    out[#out + 1] = { key = key, source = quoted or raw }
+    i = stop + 1
+    if clean:sub(i, i) == "," then
+      i = i + 1
+    end
+  end
+  return out
+end
+
 -- scene_audios(src) -> { { folder, name }, … }
 --
 -- The `components.audios = { short = { "Thunder" }, … }` list a page's audio

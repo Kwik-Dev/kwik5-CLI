@@ -91,7 +91,7 @@ Batch 3.1 with 2.U in one plugin session.
 | # | Task | Files | Effort |
 |---|---|---|---|
 | 4.1 | **done** — **Nested layers** — the scene model (`children` in `lib.scene`), `layer add --parent`, path addressing (`parent/child`) for set/get/diff/remove, `target = "readMe/en"`, and the reproduction of the reference `interaction/button` nesting in its spec | `lua/lib/scene.lua`, `lua/commands/layer.lua`, `test/specs/interaction/` | L (3–4d) |
-| 4.2 | `layer get`/`diff` other-side class discovery + `--summary`; `command diff --against` | `lua/commands/{layer,command}.lua` | M (1.5d) |
+| 4.2 | **done** — **`layer get`/`diff` other-side class discovery + `--summary`** (each side's own scene, the union compared; a semantic property/action comparison) and **`command diff <name> --against <project>`** (module + model line diff) | `lua/commands/{layer,command}.lua`, `lua/lib/diff.lua`, `lua/lib/asset.lua`, `test/internal/{layer,command}/` | M (1.5d) |
 
 Why late: it rewrites the scene reader that Phases 1–2 depend on. Done after 2.x, and the endpoint
 harness's nested `readMe/{en,ja,pt,sp}` cases now build from scratch (SPEC.md §26).
@@ -252,8 +252,9 @@ output path, and `--stop` + a `status` route).
 `feat/asset`, with the golden fixture green. **Phase 3 is done and verified on the real Simulator**
 (`kwik record`: the plugin routes at `a1b1485` + the capture-timer fix at `4716602`, the CLI
 `lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
-`test/e2e/e2e_support.lua`). **Phase 4.1 is done** (nested layers — SPEC.md §26: the scene model,
+`test/e2e/e2e_support.lua`). **Phase 4 is done** (4.1 nested layers — SPEC.md §26: the scene model,
 `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting
-reproduced). Next: **4.2** (`layer get`/`diff` other-side class discovery + `--summary`, `command diff
---against`), or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting
-on the plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset` + `feat/record`.
+reproduced; 4.2 — other-side class discovery, `layer … --summary`, and `command diff --against`).
+Next: **Phase 5** (polish) or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a
+stub server without waiting on the plugin) — plus landing the open PRs #16/#17 and pushing
+`feat/asset` + `feat/record` + `feat/nested-layers`.

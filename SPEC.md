@@ -965,6 +965,14 @@ own file's path, size and digest (`--class`, `--content`, `--json`), and `kwik l
 <layer> --against <project>` prints a unified line diff for every code/`_properties`/class
 file that differs between two projects.
 
+`kwik layer get <layer> --summary` reports the class's `M.properties` and `M.actions` read
+**textually** (a generated class may not parse — ISSUES #24–#26) instead of the file list, and
+`kwik layer diff <layer> --against <project> --summary` compares those key/value maps: a
+reformatted file with the same values is `identical`, and every difference is `only here`,
+`only against` or `changed`. Both read **each project's own scene** for its class list and
+compare the **union**, so a class only the reference declares (or only this project does) is
+still reported rather than invisible (ROADMAP 4.2).
+
 The discriminator is the template the layer file came from, and it is visible in the file
 itself:
 
@@ -1098,7 +1106,7 @@ are §23 (`kwik asset`).
 
 ### 19.10 Command actions (`--command`)
 
-Status: **implemented** — `kwik command list|add|set|remove` (`lua/commands/command.lua`,
+Status: **implemented** — `kwik command list|add|set|remove|diff` (`lua/commands/command.lua`,
 `lua/lib/action.lua`, and the command list in `lua/lib/scene.lua`), with `test/specs/interaction/`
 reproducing the reference `interaction` book and a Go unit test for the library.
 
@@ -1189,6 +1197,14 @@ scene, the module path and the module's own `name` must agree.
   `list`
   reports, per command, whether the module and the model exist. All four take `--book`,
   `--pages`, `--dry-run` and `--json` like the other nouns.
+
+**`kwik command diff <name> --against <project>`** prints a unified line diff for the command's
+module (`commands/<page>/<name>.lua`) and its model (`models/<page>/commands/<name>.json`)
+between two projects, mirroring `layer diff` (§19.9): the statuses are
+`identical`/`different`/`only here`/`only against`/`missing`, the exit code is 0 either way, and a
+summary line says how many files differ. It reads both projects' files directly (so a command only
+one side has is still reported), takes `--pages` (default: every page in the book) and `--json`, and
+needs `--against` (exit 1 without it).
 
 `lua/lib/action.lua` is the CLI's half of the contract: it reads the plugin's verb catalog,
 validates an action list, renders `actionX.lua`, and lifts `ActionCommand.model` out of an
@@ -2567,7 +2583,8 @@ kwik layer add <child> --parent <parent> [--shape … | --image …] [--class �
 - `set readMe/en key=value` writes `components/<page>/layers/readMe/en_properties.lua` (creating it,
   §20.2), or with `--class` the class file's `M.properties`. The path composes; nothing else changes.
 - `get` / `diff readMe/en` cover the child's `code`, `_properties` and class files, and `diff`
-  compares them against `--against <project>` (its `layer_files` uses the same path).
+  compares them against `--against <project>` (its `layer_files` uses the same path). `--summary`
+  reads the child's class `M.properties`/`M.actions` like a flat layer's (§19.9).
 - `remove readMe/en` deletes the child's files and removes it from the parent's list, leaving the
   parent (and its other children). The `index.lua` stub stays.
 - `remove readMe` removes the parent entry and **every** file under `layers/readMe/` (the child
