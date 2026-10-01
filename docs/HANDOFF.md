@@ -6,8 +6,9 @@ handoff lives in `docs/`.
 State as of **2026-10-01 (Phases 0–2 session)**. `main` (`77e76fe`) carries **Phase 0** — the verb
 catalog fix, the §24 `kwik help` syntax surface, and the class↔actionCommand check — via merged PRs
 #12/#13/#15. Two branches are open as PRs: **#16** `feat/crud-completion` (Phase 1) and **#17**
-`fix/class-render` (generator-side valid-Lua rendering). `feat/asset` (Phase 2.1/2.2) is committed
-locally but not pushed. The sibling **`~/GitHub/kwik5-plugin`** @ `develop` is pushed at `a1b1485`
+`fix/class-render` (generator-side valid-Lua rendering). `feat/asset` (Phase 2.1–2.3: the read-only
+verbs **and** `link`/`unlink` + the `model.lua` writer) is committed locally but not pushed. The
+sibling **`~/GitHub/kwik5-plugin`** @ `develop` is pushed at `a1b1485`
 (recording routes + template fixes). **`docs/ROADMAP.md` is the map for new work** — phases,
 dependencies, the GitButler branch plan and the task order all live there.
 
@@ -30,15 +31,15 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `77e76fe` = `origin/main` — **Phase 0 merged** (PRs #12/#13/#15) |
 | Open PRs | **#16** `feat/crud-completion` → main (Phase 1: `page`/`book remove`, `book`/`page`/`layer rename`); **#17** `fix/class-render` → main (generator-side valid Lua for `sprite`/`sync`/`canvas`/`scroll`/`joint`) |
-| Local branch | `feat/asset` (Phase 2.1/2.2: read-only `kwik asset show`/`list`/`check`) — committed, **not pushed**. The workspace currently applies `fix/class-render`. |
+| Local branch | `feat/asset` (Phase 2.1–2.3: read-only `kwik asset show`/`list`/`check` **and** `link`/`unlink` + the `model.lua` writer) — committed, **not pushed**. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `a1b1485`, **pushed** — the recording routes (`kwik/server/controller/recordingManager.lua`) and the `canvas`/`scroll`/`joint`/`video_png` template fixes; `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 passed, 0 failed, 0 error(s), 3 skipped** on `main` (**373** with `feat/crud-completion`, **391** with `feat/asset` too); `./kwik test test/e2e` runs the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **311 passed, 0 failed, 0 error(s), 3 skipped** on `main` (**373** with `feat/crud-completion`, **339** with `feat/asset` incl. 2.3); `./kwik test test/e2e` runs the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order; `docs/ISSUES.md` = 22 open (2 High, 9 Medium, 11 Low); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` = per-feature detail |
 
 **This session** — merged Phase 0; opened Phase 1 (`page`/`book remove` + `book`/`page`/`layer
-rename`) and the generator valid-Lua fix as PRs #16/#17; built Phase 2.1/2.2 (`kwik asset
-show`/`list`/`check`) on `feat/asset`; the plugin gained the recording routes and the
+rename`) and the generator valid-Lua fix as PRs #16/#17; built Phase 2.1–2.3 (`kwik asset
+show`/`list`/`check`/`link`/`unlink` + the `model.lua` writer) on `feat/asset`; the plugin gained the recording routes and the
 `canvas`/`scroll`/`joint`/`video_png` template fixes. **Q19** (the exporter regenerates
 scene/index → `remove` is export-relative) and **Q26** (groups/joints/commands name a layer;
 timers/variables do not) are answered in SPEC. **`#25`/`#26` and `#30`–`#32` are fixed** — the
@@ -53,6 +54,7 @@ remains open.
 | `kwik update [path]` | done — re-runs the installer, `--exporter` refreshes the `.ccx`, rewrites the manifest |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua`, `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (`file@class` per layer) and `--command` fills the scene's commands |
 | `kwik layer` (§19.9, §20) | done — `list`, `add`, `set`, `remove`, `get`, `diff` (below) |
+| `kwik asset` (§23, this session) | `list`/`show`/`check` (read-only) **and** `link`/`unlink` + the `model.lua` writer — bind a file to a layer class (`video`, `video_png`, `particles`, `sprite`, `web`, `sync`), generate or textually edit the class file, attach the class in the scene, and merge `assets/model.lua`. `sync`, `--asset`, and the page-level `link --class audio` are not built (ROADMAP 2.4). On `test/reference-books`, a link/unlink round trip reproduces `model.lua` and `check` stays green |
 | `kwik interact` (this session) | done — `list` reads the project's layer objects; `send` POSTs one interaction event to the endpoint (SPEC_interaction_endpoint.md); `sequence` posts an ordered list. `--dry-run`, `--json`. A stub URL (`--url`) is enough, so it works while the endpoint is under construction |
 | `kwik request` (this session) | done — the generic HTTP verb behind `interact` (`kwik.http.request`); `--json-body`/`--body`/`--file`, repeatable `--header`, `--timeout`, `--fail` |
 | `kwik screenshot` (this session) | done — saves a PNG of the running Simulator's screen to `<project>/.kwik/logs/screenshot.png`. The capture runs **inside** the Simulator (`GET /api/screenshot` → `display.captureScreen`), so it needs no Screen Recording permission or window id; `--book`/`--page` render the page first, `--out`, `--url`, `--json` |
@@ -190,9 +192,9 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **274 passed, 0 failed, 0 error(s), 3 skipped** across 29 specs; every spec also
-passes **on its own**. `./kwik test test/e2e` — **19 passed** (real Simulator, not in the default
-scan).
+`./kwik test` — **339 passed, 0 failed, 0 error(s), 3 skipped** with `feat/asset` applied (incl.
+ROADMAP 2.3); `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` —
+**19 passed** (real Simulator, not in the default scan).
 
 **Public recipes** — `test/specs/` (one spec per reference page; each animation page is 14: the
 page checks plus the reference-derived `--size`, `--x`/`--y`/`--color` and runtime-contract
@@ -238,10 +240,12 @@ checks added previously):
 - [x] `layer/remove_spec.lua` — 7 passed
 - [x] `layer/scene_spec.lua` — 10 passed
 - [x] `interact/dispatch_spec.lua` — 10 passed (this session: `list`, `--dry-run`, page resolution, exit codes; no server)
+- [x] `asset/{show,list,check}_spec.lua` — 18 passed (ROADMAP 2.1–2.2: the read-only report on the reference fixture, plus one of each finding kind)
+- [x] `asset/link_spec.lua` — 10 passed (ROADMAP 2.3: link restores a deleted class + link, link is idempotent, one-asset-per-layer moves the layer to a new entry, `--dry-run` writes nothing, the refusals, and the unlink round trip dropping the entry at the last link)
 
 **Go unit tests** (`go test ./...`):
 
-- [x] `test/go` package (`action_test.go`, `scaffold_test.go`, `embed_test.go`, `interact_test.go` — the `httptest` stub endpoint, `screenshot_test.go` — the PNG fetch) — ok
+- [x] `test/go` package (`action_test.go`, `scaffold_test.go`, `embed_test.go`, `interact_test.go` — the `httptest` stub endpoint, `screenshot_test.go` — the PNG fetch, `asset_test.go` — the golden `show --json`, key rules, the textual property reader **and** the `add_link`/`drop_link` model writer) — ok
 - [x] `host` package (`fs`, `json`, `exec`, `platform`, `image`, `http` — the `kwik.http.request` binding) — ok
 
 ## 4. What is only spec'd (no code yet)
@@ -251,6 +255,7 @@ checks added previously):
 | §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy (`layer set`/`remove` are done) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates | Q25–Q29 |
 | §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
+| §23 | done: `list`/`show`/`check`/`link`/`unlink` (layer classes). Open: `sync`, `--asset`, page-level `link --class audio` | Q31–Q36 settled |
 | nested layers | `readMe/en`-style nesting in the scene, `layer get`/`diff`, and `--parent`/`target` | new (§7) |
 
 **Blocking before implementation:**
@@ -556,10 +561,11 @@ parked. The ones most worth doing:
 
 ## 8. Suggested next steps
 
-**The next task is ROADMAP 2.3** — `kwik asset link`/`unlink` + the `model.lua` writer + scene
-attach (then 2.4 `sync`/`--asset`, 2.5 tests). It needs `feat/asset` (2.1/2.2) and
-`fix/class-render` landed first; `link --class video_png` additionally needs **#29**. Read
-**`docs/ROADMAP.md`** before choosing — it holds the full order, dependencies and the branch plan.
+**The next task is ROADMAP 2.4** — `asset sync` (+ `--prune`) and the `--asset` shortcut on
+`layer add`/`layer set`, then the page-level `link --class audio`. 2.1–2.3 are implemented on
+`feat/asset` (read-only verbs, `link`/`unlink`, the section-granular `model.lua` writer, the scene
+attach). Read **`docs/ROADMAP.md`** before choosing — it holds the full order, dependencies and the
+branch plan.
 
 If you would rather unblock a different lane:
 
@@ -568,9 +574,9 @@ If you would rather unblock a different lane:
    CLI-only (`lua/commands/recording.lua`, `ffmpeg` assembly, `kwik test test/e2e --record`);
    SPEC §25 is the contract.
 3. **4.1 nested layers** — the endpoint harness's remaining structural gap; it rewrites
-   `lua/lib/scene.lua`, so land it before 2.3's `link` if harness fidelity matters most.
-4. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that unblocks
-   `asset link --class video_png`.
+   `lua/lib/scene.lua`.
+4. **#29** — a small plugin fix (`layerMod` must take the layer name from the scene) that makes
+   `asset link --class video_png` reliable at runtime.
 
 `docs/HANDOFF-asset.md` and `docs/HANDOFF-recording.md` carry the per-feature detail; sections
 §3–§7 below are from the previous (interaction-endpoint) session and are kept as background —
@@ -582,7 +588,7 @@ If you would rather unblock a different lane:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 311 passed on main (373 with Phase 1)
+./kwik test                           # public recipes + internal tests: 339 with feat/asset (311 on main)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
