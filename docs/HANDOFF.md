@@ -114,8 +114,10 @@ kwik layer remove <layer> [flags]        code + scene entry (--class, --images)
   --against <project>` prints a unified line diff for every code / `_properties` / class file
   that differs (exit 0 either way; the summary says how many differ). A nested layer is addressed
   `parent/child`, and its files live under the parent's directory (SPEC.md §26), so `get`/`diff
-  readMe/en` finds them. **Known gap** (§7): it takes the class list from the *current* project's
-  scene for both sides, so a class present only in the reference is invisible.
+  readMe/en` finds them. Each side's **own scene** supplies its class list and the **union** is
+  compared, so a class only one side declares is reported. `--summary` prints (get) or compares
+  (diff) each class's `M.properties`/`M.actions` semantically, so a reformatted file with the same
+  values reads `identical` (ROADMAP 4.2).
 - **`--class path` writes a curve asset.** The `path` runtime reads `path.filename` at `create`
   time and returns without `buildAnim` when the file is missing, so `layer add --class path`
   writes `<book>/assets/images/<page>/<layer>_Path_open.json` (a four-point curve around the
@@ -540,12 +542,12 @@ parked. The ones most worth doing:
   command, or that `commands/<page>/<name>.lua` + its model exist. Our `onTap = ""` sat next to a
   valid `actWitch` command undetected until the live harness ran. Add it to `layer add`/`get`
   (and the interaction spec's per-page assertions).
-- **`layer get`/`diff` other-side classes** (§3): they take the class list from the *current*
-  project's scene for both sides, so a class present only in the reference is invisible. Fix
-  (4.2): union the classes from both sides, and (optionally) a `--summary` that parses each
-  class's `M.properties`/`M.actions` semantically. (Nested paths are already handled — §26.)
-- **`kwik command` has no `diff`/`--against`** — command modules and their `ActionCommand.model`
-  can't be compared to the reference through the CLI.
+- **`layer get`/`diff` other-side classes** — **done (4.2)**: each side's own scene supplies its
+  class list and the union is compared, so a reference-only class is reported; `--summary` prints
+  or compares each class's `M.properties`/`M.actions` semantically rather than by bytes. Nested
+  paths are handled too (§26).
+- **`kwik command diff <name> --against <project>`** — **done (4.2)**: the command's module and its
+  `ActionCommand.model` are unified-diffed between two projects, like `layer diff`.
 - **`--expect-events` is fooled by a nameless event.** `sceneEvents = [""]` is a non-empty list, so
   a button with `onTap = ""` reads as success. Treat an empty event name as no evidence.
 - **Q30** — a `kwik run` flag that writes `env.props.httpServer = true` before launching (the
