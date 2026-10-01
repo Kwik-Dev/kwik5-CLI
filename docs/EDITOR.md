@@ -59,6 +59,13 @@ so external tools (scripts, IDE plugins, test harnesses) can drive it programmat
 
 ## Endpoints
 
+> **Reality check (2026-10-01).** The `/api/editor/*` paths below were written before the plugin's
+> existing editor surface was inspected. The plugin **already** exposes the editor over HTTP as
+> `/<book>`, `/<book>/<page>` and `/<book>/<page>/<layer>[/<class>]` (GET/POST/PUT/DELETE), built on
+> the same objects the `Solar2D/Test/` suite drives — see **Appendix A**. Phase 6.A.1 should
+> **extend/wrap those routes** (or add a thin `/api/editor/*` alias) rather than define a second,
+> parallel model. Treat the JSON shapes below as intent, not a fixed contract.
+
 ### 1. GET /api/editor/state
 
 **Response**: Project structure (books, pages, default book/page).
@@ -257,16 +264,10 @@ EOF
 | B.2 | Panel interaction — navigation, property form binding, save (Lua) | L | plugin (Simulator-side Lua) |
 | B.3 | Live preview — the panel redraws the stage on edit | M | plugin (Simulator-side Lua) |
 
-**Status**: Deferred. Phase A (headless + routes) is the near-term half; Phase B is a UX enhancement.
-
-### Phase C — IDE Integration (advanced)
-
-| Task | Effort | Files |
-|------|--------|-------|
-| C.1 | VS Code extension (drives headless editor) | L | separate repo |
-| C.2 | Sublime/Nova plugins | L | separate repo |
-
-**Status**: Future (after Phase A proves useful).
+**Status**: The panel **already exists** in the plugin (`kwik/editor/`, 216 Lua files) and is
+driven today by the `Solar2D/Test/` lunatest suite (see **Appendix A: the editor control surface**).
+Phase 6.B is exposing/extending that panel, not building it greenfield; Phase A (headless + routes)
+is the near-term half.
 
 ---
 
@@ -440,10 +441,6 @@ This means:
 - Property panel updates live
 - Screenshot auto-refreshes
 
-✓ **Phase C ready when**:
-- IDE plugin can drive headless editor
-- External tools (CI/CD, automation) can script edits
-
 ---
 
 ## Questions for Design Review
@@ -461,6 +458,151 @@ This means:
 5. **Multi-User**: If multiple clients edit the same project, how to handle conflicts?
 
 6. **Read-Only Mode**: Should `kwik editor --read-only` be supported (preview only)?
+
+---
+
+## Appendix A — the editor control surface (from `Solar2D/Test/`)
+
+This appendix answers "is there a function list?" — there was none; it is derived from the
+plugin's own test suite and source, not invented. **The panel already exists** (`~/GitHub/kwik5-plugin/kwik/editor/`,
+216 `.lua` files). It is built by `editor/index.lua`, and both of its consumers receive the **same
+five objects**:
+
+```lua
+{ selectors = ..., UI = ..., bookTable = ..., pageTable = ..., layerTable = ... }
+-- Test.index.run also receives actionTable
+```
+
+* `editor/index.lua` `:runTest(UI)` → `require("Test.index").run(props)` — the `Solar2D/Test/`
+  lunatest suite is the **executable specification** of the control surface.
+* `editor/index.lua` `:runServer(UI)` → `kwik/server/index.lua` `M.run(params)` — the HTTP server
+  is a thin adapter over the same objects.
+
+Consequence for Phase 6.A: the endpoints should expose/route **these** operations
+(`selectors`, the tables, the tool controllers), not a new abstraction.
+
+### A.1 Editor command registry — `editor/index.lua` `M.commands`
+
+Dispatched as `editor.selector.<name>` on `UI.scene.app`:
+
+| command | selects | store |
+|---|---|---|
+| `selectApp` | project/app folder | `bookStore` |
+| `selectBook` | book | `bookTable` / `bookStore` |
+| `selectPage` | page | `pageTable` / `pageStore` |
+| `selectLayer` | layer (with `selectLayerFilter`) | `layerTable` / `layerStore` |
+| `selectPageIcons` | `main.lua` page icons | — |
+| `lockPage` | page lock toggle | — |
+| `selectTool` | a class tool (opens its editor) | tool controller |
+| `selectAudio` | audio component | `audioTable` |
+| `selectGroup` | group component | `groupTable` |
+| `selectTimer` | timer component | `timerTable` |
+| `selectVariable` | variable component | `variableTable` |
+| `selectJoint` | physics joint | `jointTable` |
+
+### A.2 Selector widgets — `editor/parts/selectors.lua`
+
+Three `selectorBase.new(...)` instances, each option carrying `{label, command, store, filter}`:
+
+* **`projectPageSelector`** (icon `openProject`): `selectBook`→`bookTable`,
+  `selectPage`→`pageTable`, `selectPageIcons`, `empty`.
+* **`componentSelector`** (icon `toolLayer`; uses `selectLayerFilter` + `propsTable` +
+  `propsButtons`): `selectLayer`→`layerTable` (filter), `selectAudio`→`audioTable`,
+  `selectGroup`→`groupTable`, `selectTimer`→`timerTable`, `selectVariable`→`variableTable`,
+  `selectJoint`→`jointTable`.
+* **`assetsSelector`** (icon `toolAssets`): `selectAudioAsset`→`audios`,
+  `selectPaticlesAsset`→`particles`, `selectSpriteAsset`→`sprites`, `selectSyncTextAsset`→`syncs`,
+  `selectVideoAsset`→`videos`.
+
+### A.3 Tool registry — `editor/model.lua`
+
+`layerTools` (each group → its tool buttons; `classMap` maps the lowercase class name to the tool):
+
+| group | tools |
+|---|---|
+| `layer` | Properties, Lang, addCode |
+| `replacement` | Counter, DynamicText, InputText, Map, Mask, Multiplier, Particles, Sprite, Sync, Text, Vector, Video, Web |
+| `animation` | Linear, Blink, Bounce, Pulse, Rotation, Tremble, Switch, Filter, Path |
+| `interaction` | Button, Canvas, Drag, Pinch, Parallax, Scroll, Spin, Shake, Swipe |
+| `physics` | Physics, Body, Collision, Force, Joint |
+| `shape` | new_rectangle, new_text, new_ellipse, new_image |
+| `trash` | (none; `command = "delete"`) |
+
+`pageTools`: audio, group, timer, variable. `bookTools`: book, properties. `assetTool`: asset.
+
+### A.4 Top-level controllers — `editor/controller/`
+
+`create`, `modify`, `delete`, `rename`, `copy`, `paste`, `save`, `cancel`, `preview`, `toggle`,
+`hide`, `openEditor`; `controller/selector/*` (the A.1 commands); `controller/properties/*`
+(`create`, `delete`, `save`, `cancel`, `copy`, `paste`, `preview`); `controller/shape/*`
+(`new_shape`, `new_rectangle`, `new_ellipse`, `new_text`, `move`, `rotate`, `scale`).
+
+### A.5 Domain controllers — `editor/<domain>/`
+
+Each domain ships an `index` + `model` + `controller/(save|cancel|…)` + its table/buttons:
+
+* **action** — `index`, `controller/{create,delete,save,cancel,copy,paste,selectAction,selectActionCommand}`, `actionTable`, `actionCommandTable`, `commandbox`, `actionCommandPropsTable`, `buttons`, `selector`, `commandView`.
+* **asset** — `index`, `controller/{save,cancel}`, `assetTable`, `assetHelper`, `classProps`, `buttons`.
+* **audio** — `index`, `controller/{save,cancel}`, `audioTable`, `classProps`, `buttons`.
+* **animation** — `index`, `controller`, `model`, `pointA`, `pointB`, `pointABbox`, `popup`, `pathProps`, `filterProps`, `referencePoint`, `breadCrumbProps`.
+* **group** — `index`, `controller/{add,remove,save,cancel,selectGroup,selectLayer}`, `groupTable`, `layersTable`, `layersbox`, `buttons`.
+* **interaction** — `index`, `model`, `canvasbox`, `_actionbox`, `_controlbox`.
+* **physics** — `index`, `controller/{index,save}`, `jointTable`, `selectbox`, `classProps`, `buttons`.
+* **replacement** — `index`, `controller/{add,delete,save,cancel,preview,select}`, `listbox`, `listPropsTable`, `listButtons`, `textProps`, `audioProps`, `videobox`, `particles/*`.
+* **timer** — `index`, `controller/{save,cancel}`, `timerTable`, `buttons`.
+* **variable** — `index`, `controller/{save,cancel}`, `variableTable`, `classProps`, `buttons`.
+* **shape** — `index`, `dragger`, `grid`, `popup`, `rectTool`.
+* **layer** / **page** / **book** / **trash** — `index` + `model`.
+* **picker** — `name`, `easing`, `filters`, `eyedropper`, `jsonSelector`, `referencePoint`, `gotoSceneEffect`, `gotoScenePageName`, `confirmation`, `checkbox_responsive`.
+
+### A.6 Test-helper operations — `Solar2D/Test/helper.lua`
+
+The suite drives the panel through these functions (counts from the current `Test/` tree):
+
+| kind | functions |
+|---|---|
+| **select / navigate** | `selectBook`, `selectPage`, `getPage`, `selectComponent`, `selectComponentIcon`, `selectAsset`, `selectAssetIcon`, `selectAudio`, `selectLayer`, `selectGroup`, `selectTimer`, `selectVariable`, `selectAction`, `selectActionGroup`, `selectActionCommand`, `selectTool`, `selectIcon`, `clickIcon`, `clickIconObj`, `clickAction` (suites also dispatch `editor.selector.selectApp` directly) |
+| **edit** | `clickButton`, `clickButtonInRow`, `clickProp`/`clickObj`, `setProp`, `clickAsset`, `selectEntries`, `getEntries`, `getObjs`, `getObj`, `hasObj`, `singelClick`, `getFillColor`, `dragPointAndSave`, `getLinearPointModules`, `assertLinearPointABxy` |
+| **suite plumbing** | `init`, `initSuite`, `extractProps`, `defaultSuiteSetup`, `defaultSuiteSetupWithComponent`, `base`, `extend` |
+
+Most-used: `selectLayer` (121), `selectIcon` (43), `clickButton` (31), `clickProp` (25), `setProp` (22),
+`selectBook` (15), `clickIcon` (12), `clickAction` (11), `selectAction` (10).
+
+### A.7 The existing HTTP routes (the server's adapter) — `kwik/server/`
+
+Default port **9090** (`server/index.lua`, `pegasus:new{port='9090'}`); the server only starts when
+`env.props.httpServer = true`.
+
+| method | path | handler |
+|---|---|---|
+| GET | `/health` | `{status="ok"}` |
+| GET | `/<book>` | select book, return `pageStore` |
+| GET | `/<book>/<page>` | select page, return `layerStore` |
+| GET | `/<book>/<page>/<layer>[/<class>]` | `toolLayerManager.get` |
+| GET | `/unittest` | `editor.index:runTest()` |
+| GET | `/app`, `/components/custom` | `customManager.get` |
+| GET | `/api/{health,config,layout,saved}` | `helper.handleApiGet` (custom-component/web-editor) |
+| GET | `/api/screenshot` | PNG (`display.captureScreen`) |
+| GET | `/api/recording/{start,stop,status}` | `recordingManager` |
+| PUT | `/<book>` | `scripts.createBook` |
+| POST | `/<book>/<page>/<layer>/<class>` | modify/create a class via the tool controller |
+| POST | `/api/layout` | `helper.handleApiLayoutPost` |
+| POST | `/api/interaction/{dispatch,sequence}` | `interactionManager` |
+| DELETE | `/<book>/<page>/<layer>…`, `/api/recording` | delete layer/class, recording reset |
+
+### A.8 What the suite covers — `Solar2D/Test/index.lua`
+
+Registered (`set(book, page)` in `Test/index.lua`): `book/landscape`;
+`animation/{linear,filter,path_animation}`; `asset/{audio,particles,sync,video}`;
+`interaction/{canvas,swipe,spin,shake,pinch,parallax}`; `keyboard/page1`;
+`lingualSample/lingual_page2`;
+`replacement/{counter,dynamicText,inputText,map,mask,multiplier,particles,sprite,sync,text,textinput,vector,video_png,video,web}`;
+`page/{audio,group,timer,variable}`; `layer/{lang,properties}`.
+
+Commented-out / unregistered in `Test/book/`: `suite_assets`, `suite_controller`,
+`suite_controller_save`, `suite_misc`, `suite_new_book_page_layer`, `suite_new_canvas`,
+`suite_new_layer_set`, `suite_new_shape_transform`, `suite_open_vscode`, `suite_page_portrait`,
+`suite_page_portrait_replacements`, `suite_selector`, `suite_settings`.
 
 ---
 

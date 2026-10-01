@@ -118,24 +118,25 @@ books/pages and edit class properties and page commands. It reuses `kwik layer g
 `kwik command get/set` as its one source of truth: no duplicated logic, edits identical to the CLI.
 
 **Phase A is the useful half** (server endpoints + headless CLI); **Phase B is the in-Simulator
-editor panel, written in Solar2D Lua** (deferred), and **Phase C (IDE plugins) is future and lives
-in separate repos**.
+editor panel, written in Solar2D Lua** — and it **already exists** in the plugin (`kwik/editor/`,
+216 Lua files), driven today by the `Solar2D/Test/` lunatest suite (see `docs/EDITOR.md`
+**Appendix A: the editor control surface**). Phase 6.B is exposing/extending it, not greenfield.
+**IDE integration (the former Phase C: VS Code / Sublime / Nova) was dropped** — A.3's headless
+protocol is the extension point; an editor plugin is a separate consumer outside this repo.
 
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
-| A.1 | `/api/editor/{state,page,class,action,screenshot}` routes (`kwik/server/controller/editorController.lua`) | `~/GitHub/kwik5-plugin` | M | — (reuses the interaction/screenshot server) |
+| A.1 | Editor HTTP surface — extend the **existing** `/<book>`, `/<book>/<page>`, `/<book>/<page>/<layer>[/<class>]` routes (GET/POST/PUT/DELETE) with the state needed for headless editing, or add a thin `/api/editor/*` alias — see `docs/EDITOR.md` **Appendix A**. Do not build a parallel model; `kwik/server/controller/toolManager.lua` + `toolLayerManager.lua` already back these. | `~/GitHub/kwik5-plugin` (`kwik/server/`) | M | — (reuses the interaction/screenshot server) |
 | A.2 | `kwik editor` command — flags `--url --headless --book --page --out --json`, editing mode opens the panel in the running Simulator (register in `lua/cli.lua`/`help.lua`) | `kwik5-CLI` (`lua/commands/editor.lua`) | S | A.1 at runtime |
 | A.3 | Headless I/O — JSON command stream on stdin, response stream on stdout; the exit codes in `EDITOR.md` "Error Handling" | `kwik5-CLI` (`lua/lib/editor_session.lua`) | S | A.2 |
 | A.4 | Tests — endpoint contract (stub server) + round-trip edit (change a property → `layer get` sees it) | `kwik5-CLI` (`test/internal/editor/`, `test/go/editor_test.go`) | M | A.1–A.3 |
 | B.1 | Editor panel — Solar2D Lua UI drawn in the running Simulator (the plugin's `kwik/editor/parts` — book/page/layer tables, class props, toolbar), listing books/pages/layers | `~/GitHub/kwik5-plugin` (Simulator-side Lua UI) | L | A.1 |
 | B.2 | Panel interaction in Lua — selection, property form binding and save, calling the `/api/editor/*` routes (no browser, no HTML/JS) | plugin (Simulator-side Lua) | L | B.1 |
 | B.3 | Live preview — the panel redraws the stage on edit (it is the same Simulator process, so no screenshot polling) | plugin (Simulator-side Lua) | M | B.1 |
-| C.1 | VS Code extension (drives the headless editor) | separate repo | L | A.3 |
-| C.2 | Sublime/Nova plugins | separate repo | L | A.3 |
 
 Key ordering fact: **A.1 gates the CLI half only at runtime** — A.2/A.3 can be built and unit-tested
 against a stub server (the `kwik interact` pattern in `test/go/interact_test.go`), so the CLI half is
-not blocked on a plugin release. B and C wait on the design-review answers below.
+not blocked on a plugin release. B waits on the design-review answers below.
 
 ## Branch plan (GitButler)
 
@@ -199,8 +200,7 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 
 6.A.1 plugin editorController ──► 6.A.2 editor cmd ──► 6.A.3 headless I/O ──► 6.A.4 tests
         (the CLI half (A.2–A.4) runs against a stub server; the plugin is needed for a live Simulator)
-        └─────────────────────► 6.B.1–B.3 Solar2D Lua editor panel (deferred)
-6.A.3 ──► 6.C.1–C.2 IDE plugins (separate repos, future)
+        └─────────────────────► 6.B.1–B.3 Solar2D Lua editor panel (already exists; expose/extend)
         (depends on the §22 HTTP infra: kwik interact/screenshot)
 ```
 
@@ -232,7 +232,7 @@ not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tas
 4. **Q26** (SPEC §21.6 — which other component kinds name a layer?) gates **1.2** and **4.1**;
    enumerate the kinds before rename.
 
-`kwik editor` design review (`docs/EDITOR.md` "Questions for Design Review"); these gate **Phase 6.B/C**,
+`kwik editor` design review (`docs/EDITOR.md` "Questions for Design Review"); these gate **Phase 6.B**,
 not Phase 6.A, which is headless-only and needs none of them answered:
 
 5. **Editor panel priority** (EDITOR.md Q1) — is the in-Simulator Solar2D Lua panel (Phase B) wanted
