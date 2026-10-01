@@ -46,7 +46,7 @@ round.
 | # | Task | Files | Effort |
 |---|---|---|---|
 | 1.1 | **done** — `page remove`, `book remove` (§20.3, all-or-nothing across scene + `index.lua`, no `.bak`; Q19 answered: the exporter regenerates the scene/index, so a remove says so in its output) | `lua/commands/{page,book}.lua`, `lua/lib/scaffold.lua` | M (1–1.5d) |
-| 1.2 | `book`/`page`/`layer rename` (§21, including the exporter/editor gaps it fixes) | `lua/commands/*`, rename helper | L (2–3d) |
+| 1.2 | **done** — `book`/`page`/`layer rename` (§21, including the exporter/editor gaps it fixes: `models/<page>`, the shared-asset `<page>/<layer>` reference, `<layer>_properties.lua`, the word-boundary rule, name validation, no `.bak`; Q26 answered — groups and joints name a layer, timers and variables do not) | `lua/commands/*`, `lua/lib/rename.lua` | L (2–3d) |
 
 Why here: both are already specced and README-documented, neither touches the plugin, and 1.1 is a
 working template for 1.2's all-or-nothing rule.
@@ -187,7 +187,9 @@ Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the
    (`page remove`) and all of **1.2** (rename); weigh it against the exporter/editor overwrite risk
    (SPEC §20.4).
 4. **Q26** (SPEC §21.6 — which other component kinds name a layer?) gates **1.2** and **4.1**;
-   enumerate the kinds before rename.
+   enumerate the kinds before rename. — **answered for 1.2**: groups (`members`) and joints
+   (`bodyA`/`bodyB`) do, timers and variables do not, and a command names a layer's
+   `<layer>_<class>` animation key; the file-level evidence is in SPEC §21.6.
 
 Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recording.md` §10 is
 answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e

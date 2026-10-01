@@ -173,21 +173,34 @@ function M.qualifier(text, hit)
   return table.concat(chars)
 end
 
--- scan(text, name, classify) -> { expected = {…}, ambiguous = {…} }
+-- scan(text, name, classify) -> { expected = {…}, ambiguous = {…}, reported = {…} }
 --
--- `classify(hit)` returns "expected" (the command meant to rewrite it),
--- "ambiguous" (report it; `--force` accepts it) or "ignore". A hit carries
--- `offset, line, column, source, before, after`.
+-- `classify(hit)` returns:
+--
+--   "expected"   the command meant to rewrite it
+--   "ambiguous"  report it; `--force` accepts it
+--   "report"     report it and never rewrite it — the hit is not a reference to
+--                the name, it is a longer name that merely contains it
+--   "ignore"     not a reference at all, not worth printing
+--
+-- A hit carries `offset, line, column, source, before, after` and `embedded`:
+-- true when the name is part of a longer identifier or file name (`gp_hat` for
+-- `hat`, `snowman_tremble` for `snowman`). The frontier rule calls both a hit,
+-- because `_` is not a `%w` character, so `embedded` is what the report uses to
+-- say that accepting the hit would rename the longer name too.
 function M.scan(text, name, classify)
-  local out = { expected = {}, ambiguous = {} }
+  local out = { expected = {}, ambiguous = {}, reported = {} }
   for _, hit in ipairs(M.describe(text, M.hits(text, name))) do
     hit.before = text:sub(hit.offset - 1, hit.offset - 1)
     hit.after = text:sub(hit.offset + #name, hit.offset + #name)
+    hit.embedded = hit.before == "_" or hit.after == "_"
     local kind = classify and classify(hit) or "expected"
     if kind == "expected" then
       out.expected[#out.expected + 1] = hit
     elseif kind == "ambiguous" then
       out.ambiguous[#out.ambiguous + 1] = hit
+    elseif kind == "report" then
+      out.reported[#out.reported + 1] = hit
     end
   end
   return out
@@ -238,11 +251,6 @@ function M.walk(dir, filter, out)
   return out
 end
 
--- escape(name) -> a Lua pattern that matches `name` literally
-function M.escape(name)
-  return (name:gsub("%W", "%%%1"))
-end
-
 -- ---------------------------------------------------------------------------
 -- the plan
 -- ---------------------------------------------------------------------------
@@ -260,6 +268,7 @@ function M.new_plan(kind, old, new_name)
     moves = {},
     edits = {},
     ambiguous = {},
+    reported = {},
     notes = {},
     applied = false,
   }
@@ -316,6 +325,15 @@ function M.add_edit(plan, path, role, text, name, new_name, classify, page)
       accepted = plan.force == true,
     }
   end
+
+  if #found.reported > 0 then
+    plan.reported[#plan.reported + 1] = {
+      path = path,
+      role = role,
+      page = page,
+      hits = found.reported,
+    }
+  end
 end
 
 -- count_ambiguous(plan) -> n, the number of hits `--force` would accept
@@ -369,11 +387,16 @@ end
 -- reporting
 -- ---------------------------------------------------------------------------
 
--- hits_json(hits) -> { {line, column, source}, … }
+-- hits_json(hits) -> { {line, column, source, embedded}, … }
 function M.hits_json(hits)
   local out = {}
   for _, hit in ipairs(hits or {}) do
-    out[#out + 1] = { line = hit.line, column = hit.column, source = hit.source }
+    out[#out + 1] = {
+      line = hit.line,
+      column = hit.column,
+      source = hit.source,
+      embedded = hit.embedded == true,
+    }
   end
   return out
 end
@@ -403,6 +426,15 @@ function M.payload(plan)
       hits = M.hits_json(a.hits),
     }
   end
+  local reported = {}
+  for _, r in ipairs(plan.reported) do
+    reported[#reported + 1] = {
+      path = r.path,
+      role = r.role,
+      page = r.page,
+      hits = M.hits_json(r.hits),
+    }
+  end
 
   return {
     kind = plan.kind,
@@ -418,9 +450,23 @@ function M.payload(plan)
     moves = moves,
     edits = edits,
     ambiguous = ambiguous,
+    reported = reported,
     notes = plan.notes,
     applied = plan.applied,
   }
+end
+
+-- embedded_mark(hit) -> the suffix the report adds to a hit line
+--
+-- A hit that is part of a longer name rewrites that longer name too when it is
+-- accepted: `gp_hat` becomes `gp_cap`, `snowman_tremble` becomes
+-- `cap_tremble`. The report has to say so — that is the whole point of
+-- reporting a hit instead of applying one.
+function M.embedded_mark(hit)
+  if hit.embedded then
+    return "   (part of a longer name: a rewrite takes the whole name with it)"
+  end
+  return ""
 end
 
 -- print_plan(plan, root) — the human plan: every move, every rewrite, every hit
@@ -448,7 +494,7 @@ function M.print_plan(plan, root)
     else
       log.note("  edit  %s  (%s, %d reference(s))", where, edit.role, #edit.hits)
       for _, hit in ipairs(edit.hits) do
-        log.note("          %d:%d  %s", hit.line, hit.column, hit.source)
+        log.note("          %d:%d  %s%s", hit.line, hit.column, hit.source, M.embedded_mark(hit))
       end
     end
   end
@@ -464,8 +510,17 @@ function M.print_plan(plan, root)
     else
       log.warn("  %s  %s: %d possible reference(s)", where, entry.role, #entry.hits)
       for _, hit in ipairs(entry.hits) do
-        log.note("          %d:%d  %s", hit.line, hit.column, hit.source)
+        log.note("          %d:%d  %s%s", hit.line, hit.column, hit.source, M.embedded_mark(hit))
       end
+    end
+  end
+
+  for _, entry in ipairs(plan.reported) do
+    local where = M.rel(root, entry.path)
+    log.note("  %s  %s: %d reference(s) to another page or a longer name, left alone",
+      where, entry.role, #entry.hits)
+    for _, hit in ipairs(entry.hits) do
+      log.note("          %d:%d  %s", hit.line, hit.column, hit.source)
     end
   end
 
