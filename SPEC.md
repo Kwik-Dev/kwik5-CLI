@@ -928,6 +928,14 @@ effect — the plugin's own `defaults/filters.json` supplies the parameters. The
 specs assert this contract against the reference's own class file, because a class that
 merely compiles can still fail the moment the Simulator loads the page.
 
+The defaults mix the exporter's positional colour tables with the named form the templates read,
+so `normalize` rewrites a **three- or four-element** positional numeric table to `{ r, g, b }` /
+`{ r, g, b, a }` (`sync`'s `fontColor = {0,0,1}` → `{ 0, 0, 1 }`), and a Mustache **variable**
+whose value is a table renders its array part comma-joined instead of Lua's `table: 0x…`
+(`sprite`'s `frames = {1,2}` → `frames = { 1, 2 }`). Both belong to the CLI's renderer: the
+plugin's templates ship as they are, and the generator normalizes what they ask for (ISSUES
+#25/#26).
+
 **`--action <key>=<value>` binds the class's `M.actions` table** (repeatable; a leading
 `actions.` is accepted). The defaults carry placeholders — `interaction/defaults/button.lua`
 leaves `onTap = ""` — so without it a generated button has no action name to relay and its

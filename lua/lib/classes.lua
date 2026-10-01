@@ -99,13 +99,20 @@ end
 --
 -- The defaults mix two shapes: `color = { r = 1, … }` and the exporter's
 -- positional `color = { 1, 0, 0, 0.2 }`. The class templates read the named
--- form, so a 4-element numeric table becomes `{ r, g, b, a }`.
+-- form, so a positional numeric table becomes `{ r, g, b[, a] }` — four values
+-- are the exporter's RGBA, three its alpha-less RGB (`sync`'s `fontColor =
+-- { 0,0,1 }`, which the template otherwise renders as `{ , , , }`).
 local function normalize(value, depth)
   if type(value) ~= "table" or depth > 8 then
     return value
   end
-  if #value == 4 and type(value[1]) == "number" and value.r == nil then
-    return { r = value[1], g = value[2], b = value[3], a = value[4] }
+  if value.r == nil and type(value[1]) == "number" then
+    if #value == 4 then
+      return { r = value[1], g = value[2], b = value[3], a = value[4] }
+    end
+    if #value == 3 then
+      return { r = value[1], g = value[2], b = value[3] }
+    end
   end
   local out = {}
   for k, v in pairs(value) do

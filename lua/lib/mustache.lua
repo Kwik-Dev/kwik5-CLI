@@ -9,6 +9,10 @@
 --   * a section whose value is a table with array part iterates it, otherwise
 --     renders once with the table as the context (this is what `{{#fill}}` with
 --     a colour table needs);
+--   * a *variable* whose value is a table renders its array part comma-joined
+--     (`frames = { {{frames}} }` with `frames = {1, 2}` becomes
+--     `frames = { 1, 2 }`) instead of Lua's `table: 0x…`, which would be both
+--     invalid and non-deterministic;
 --   * `nil` renders as the empty string, but `false` renders as `"false"` —
 --     these templates generate Lua source, where `false` is a value;
 --   * no partials, no lambdas, no `{{.}}` (add them when a template needs them).
@@ -62,6 +66,23 @@ end
 -- (`{{#color}}` with `color = {1, 0, 0, 0.2}`), and this subset has no `{{.}}`.
 local function is_list_of_tables(v)
   return type(v) == "table" and #v > 0 and type(v[1]) == "table"
+end
+
+-- variable_value(value) -> string
+--
+-- A variable tag renders a table as the comma-joined list of its array part.
+-- The plugin's `sprite` template needs this: `frames = { {{frames}} }` with the
+-- default's `frames = {1, 2}` has to produce `frames = { 1, 2 }`. A table with
+-- no array part renders as the empty string, so its Lua address never leaks.
+local function variable_value(value)
+  if type(value) ~= "table" then
+    return tostring(value)
+  end
+  local parts = {}
+  for _, item in ipairs(value) do
+    parts[#parts + 1] = tostring(item)
+  end
+  return table.concat(parts, ", ")
 end
 
 -- render(template, context[, parents]) -> string
@@ -150,7 +171,7 @@ function M.render(template, context, parents)
     else
       local value = lookup(tag)
       if value ~= nil then
-        out[#out + 1] = tostring(value)
+        out[#out + 1] = variable_value(value)
       end
       i = close + 2
     end
