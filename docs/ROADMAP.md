@@ -45,7 +45,7 @@ round.
 
 | # | Task | Files | Effort |
 |---|---|---|---|
-| 1.1 | `page remove`, `book remove` (§20.3, all-or-nothing across scene + `index.lua`, no `.bak`) | `lua/commands/{page,book}.lua`, `lua/lib/scene.lua` | M (1–1.5d) |
+| 1.1 | **done** — `page remove`, `book remove` (§20.3, all-or-nothing across scene + `index.lua`, no `.bak`; Q19 answered: the exporter regenerates the scene/index, so a remove says so in its output) | `lua/commands/{page,book}.lua`, `lua/lib/scaffold.lua` | M (1–1.5d) |
 | 1.2 | `book`/`page`/`layer rename` (§21, including the exporter/editor gaps it fixes) | `lua/commands/*`, rename helper | L (2–3d) |
 
 Why here: both are already specced and README-documented, neither touches the plugin, and 1.1 is a

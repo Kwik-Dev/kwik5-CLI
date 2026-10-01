@@ -1,9 +1,14 @@
--- commands/page — list a book's pages and add pages to it (SPEC.md §19).
+-- commands/page — list a book's pages, add pages to it and remove them
+-- (SPEC.md §19, §20.3).
 --
 -- Ports Scripts/create_book_class.command. The page skeleton, the scene file and
 -- the class-layer copy all come from lib.scaffold, which never overwrites an
 -- existing page unless --force is given, and merges index.lua rather than
 -- replacing it.
+--
+-- `remove` is all-or-nothing across the page files and index.lua (SPEC.md §20.3):
+-- the new index is worked out before anything is deleted, so a refusal leaves the
+-- book exactly as it was, and no `.bak` file is written — git is the undo.
 
 local args = require("lib.args")
 local log = require("lib.log")
@@ -13,6 +18,7 @@ local scaffold = require("lib.scaffold")
 local M = {}
 
 local USAGE = "usage: kwik page [list] [<book>] | kwik page add [<book>] [<page>…] [options]"
+  .. " | kwik page remove <page>… [--book <book>] [--dry-run] [--json]"
 
 local function print_pages(root, book)
   local pages = scaffold.list_pages(root, book)
@@ -175,12 +181,142 @@ local function list_command(ctx, root)
   return 0
 end
 
+-- ---------------------------------------------------------------------------
+-- remove
+-- ---------------------------------------------------------------------------
+
+-- The files and directories a page owns (SPEC.md §20.3). `<page>.lua` and the
+-- four directories go together; a page named in index.lua but not on disk has
+-- none of them, and one on disk but not in index.lua has no index entry.
+local function page_paths(root, book, page)
+  local dir = scaffold.book_dir(root, book)
+  return {
+    dir .. "/" .. page .. ".lua",
+    dir .. "/components/" .. page,
+    dir .. "/commands/" .. page,
+    dir .. "/models/" .. page,
+    dir .. "/assets/images/" .. page,
+  }
+end
+
+local REMOVE_NOTE = "the exporter regenerates <page>.lua, components/<page>/ and index.lua from the PSDs, "
+  .. "so a page it still exports comes back on the next export (SPEC.md §20.4, Q19)"
+
+local function remove_pages(ctx, root)
+  local named = {}
+  for i = 2, #ctx.positional do
+    named[#named + 1] = ctx.positional[i]
+  end
+  local pages = scaffold.collect_pages(args.list(ctx, "pages"), named)
+  if #pages == 0 then
+    log.failure(1, "kwik page remove needs at least one page", USAGE)
+  end
+
+  local book, source = scaffold.resolve_book(root, { flag = args.value(ctx, "book") })
+  if not book then
+    log.failure(3, "cannot tell which book to use: " .. source, "pass --book <book>")
+  end
+  for _, page in ipairs(pages) do
+    if not scaffold.valid_name(page) then
+      log.failure(1, "invalid page name " .. tostring(page),
+        "a page name cannot be empty or contain a path separator")
+    end
+  end
+
+  local dir = scaffold.book_dir(root, book)
+  local index_path = dir .. "/index.lua"
+
+  -- All-or-nothing: every target is checked and the new index is computed before
+  -- a single file is deleted (SPEC.md §20.3). A removed page still named in
+  -- index.lua is worse than a refusal.
+  local index_src = kwik.fs.read(index_path)
+  if not index_src then
+    log.failure(3, index_path .. " does not exist", "nothing was deleted")
+  end
+  local index_names = scaffold.parse_index(index_src)
+  if not index_names then
+    log.failure(3, index_path .. " is not a scenes list", "nothing was deleted; fix it by hand, or use kwik page add")
+  end
+
+  local in_index = {}
+  for _, name in ipairs(index_names) do
+    in_index[name] = true
+  end
+
+  local available = {}
+  for _, p in ipairs(scaffold.list_pages(root, book)) do
+    available[#available + 1] = p.name
+  end
+  local existing = #available > 0 and table.concat(available, ", ") or "(none)"
+
+  local dry_run = args.bool(ctx, "dry-run")
+  local plan = {}
+  for _, page in ipairs(pages) do
+    if not scaffold.page_exists(root, book, page) and not in_index[page] then
+      log.failure(3, "no page " .. page .. " in " .. dir,
+        "nothing was deleted; existing pages: " .. existing)
+    end
+    local paths = {}
+    for _, path in ipairs(page_paths(root, book, page)) do
+      if kwik.fs.exists(path) then
+        paths[#paths + 1] = path
+      end
+    end
+    plan[#plan + 1] = { page = page, paths = paths }
+  end
+
+  local index_out, removed = scaffold.remove_index(index_src, pages)
+  if not index_out then
+    log.failure(3, index_path .. ": " .. tostring(removed), "nothing was deleted")
+  end
+
+  if not dry_run then
+    kwik.fs.write(index_path, index_out)
+    for _, p in ipairs(plan) do
+      for _, path in ipairs(p.paths) do
+        kwik.fs.rm_rf(path)
+      end
+    end
+  end
+
+  local report = {
+    book = book,
+    dry_run = dry_run,
+    pages = plan,
+    index = { path = index_path, removed = removed },
+    warning = REMOVE_NOTE,
+  }
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  log.step("%s %d page(s) from book %s", dry_run and "would remove" or "removed", #plan, book)
+  for _, p in ipairs(plan) do
+    log.note("%s", p.page)
+    if #p.paths == 0 then
+      log.note("  (no files on disk; removed from index.lua only)")
+    end
+    for _, path in ipairs(p.paths) do
+      log.note("  %s", path)
+    end
+  end
+  log.note("index.lua: %s",
+    #removed > 0 and ("removed " .. table.concat(removed, ", ")) or "unchanged")
+  log.warn("%s", REMOVE_NOTE)
+  return 0
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
   project.require_project(root)
 
-  if ctx.positional[1] == "add" then
+  local sub = ctx.positional[1]
+  if sub == "add" then
     return add_pages(ctx, root)
+  end
+  if sub == "remove" or sub == "delete" or sub == "rm" then
+    return remove_pages(ctx, root)
   end
   return list_command(ctx, root)
 end
