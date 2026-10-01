@@ -5,7 +5,8 @@ Paths in this document are relative to the repository root unless they start wit
 handoff lives in `docs/`.
 
 **State as of 2026-10-01.** `main` = Phase 0 only. Phases 2, 3 and 4 are implemented on stacked
-branches, **not pushed / not merged** (see §2).
+branches, pushed but **not merged** (see §2); **Phase 5 polish** is implemented on `chore/polish`,
+stacked on top of them.
 
 - **Phase 2 — asset library** (`feat/asset`): `asset show`/`list`/`check`/`link`/`unlink`/`sync`
   (incl. page-level `--class audio`), the `model.lua` writer, and `layer add/set --asset`.
@@ -16,6 +17,11 @@ branches, **not pushed / not merged** (see §2).
   scene `children`, `layer add --parent`, `parent/child` addressing, `target = "readMe/en"`, the
   reference `interaction/button` nesting) and **4.2** `layer get`/`diff` other-side class
   discovery + `--summary`, and `command diff --against`.
+
+- **Phase 5 — polish** (`chore/polish`): exit codes **4**/**5** are now raised (#3), `new --json`
+  is pure JSON and `doctor`/`update` gained `--json` (#4/#8), `page add --layer` reports
+  `source = "exporter"`, and the lunatest runner sorts suites (deterministic order; `zz_` last by
+  guarantee).
 
 **Test coverage: 392 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
 **`docs/EDITOR.md`** is the design spec for `kwik editor` (a Solar2D Lua panel + a headless JSON
@@ -40,13 +46,13 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
 | `main` | `77e76fe` = `origin/main` — **Phase 0 merged** (PRs #12/#13/#15) |
 | Open PRs | **#16** `feat/crud-completion` → main (Phase 1: `page`/`book remove`, `book`/`page`/`layer rename`); **#17** `fix/class-render` → main (generator-side valid Lua for `sprite`/`sync`/`canvas`/`scroll`/`joint`) |
-| Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4), one stack; plus `docs/handoff`. All committed, **none pushed**. |
+| Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4) → `chore/polish` (Phase 5), one stack; plus `docs/handoff`. The phase branches **are pushed** (no PRs yet); `chore/polish` is local. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` (**`a1b1485` pushed; the capture-timer fix is local**) — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **392** with the three branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **392** with the Phase 2–5 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (Phases 0–4 done; Phase 5 polish + Phase 6 `kwik editor` open); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` = per-feature detail |
 
-**This session** — implemented Phase 2 (asset library) on `feat/asset`, Phase 3 (`kwik record`,
+**This session** — Phase 2, 3 and 4 plus the Phase 5 polish. Implemented Phase 2 (asset library) on `feat/asset`, Phase 3 (`kwik record`,
 plugin + CLI + e2e) on `feat/record` (fixing the plugin capture timer, ISSUES #33, at `4716602`),
 and Phase 4 (nested layers + `--summary`/`command diff`) on `feat/nested-layers`; registered the
 `kwik editor` design (`docs/EDITOR.md`) as ROADMAP Phase 6. The plugin also carries the recording
@@ -569,13 +575,14 @@ pipeline) parked. The ones most worth doing:
 
 **Repo / ISSUES:**
 
-- **#3** — exit codes 4 and 5 are documented but never raised (only 1,3,6,7,8,9,10 are).
+- **#3** — **fixed**: exit codes 4 (API unreachable) and 5 (release has no plugin asset) are now
+  raised by `new`/`update`.
 - **#22** — `--force` merges additively, so it cannot replace a stale `update_kwik.sh`; repairing
   an old project needs the file removed by hand. Needs a product decision.
 - **#23** — a re-uploaded asset under the same tag reads as "up to date"; the manifest could carry
   the release's `sha256`.
-- Not in ISSUES: **`page add --layer` does not report `source = "exporter"`** the way `layer add`
-  does (same import path, §19.8.1). Small change in `lua/lib/scaffold.lua`.
+- Done: `page add --layer` now reports `source = "exporter"` the way `layer add` does
+  (`lua/lib/scaffold.lua`), and the test runner sorts lunatest suites (deterministic order).
 - Not in ISSUES: **`animation/linear`'s imported `eventPlay` command targets a layer the page does
   not have.** `commands/linear/eventPlay.lua` does `UI.animations["rect_0_linear4center"]`, but
   the scene declares only `class = { "linear" }` (`linear4center` is commented out in the
@@ -585,16 +592,17 @@ pipeline) parked. The ones most worth doing:
 
 ## 8. Suggested next steps
 
-**Phases 0, 2, 3 and 4 are done.** Remaining: **Phase 5 polish** (the `ISSUES.md` fillers #3/#4/#7/
-#8/#15, and `page add --layer` reporting `source = "exporter"`) and **Phase 6 `kwik editor`**
+**Phases 0, 2, 3, 4 and the Phase 5 polish are done.** Remaining: the rest of **Phase 5**
+(`layer add --target`, `--yes`/`--force`/`--no-skins` product decisions) and **Phase 6 `kwik editor`**
 (`docs/EDITOR.md`; 6.A is the headless CLI half, buildable against a stub server without a plugin
 release). Read **`docs/ROADMAP.md`** before choosing.
 
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
 
-1. **Land PRs #16 (`feat/crud-completion`) and #17 (`fix/class-render`)**, then push and PR/land
-   `feat/asset` → `feat/record` → `feat/nested-layers` (in stack order).
+1. **Land PRs #16 (`feat/crud-completion`) and #17 (`fix/class-render`)**, then open PRs for the
+   Phase 2–5 stack (`feat/asset` → `feat/record` → `feat/nested-layers` → `chore/polish`, in stack
+   order). The branches are already pushed.
 2. **Push the plugin** `develop` commit `4716602` (the capture-timer fix) — the verified
    `kwik record` depends on it, and `a1b1485` is the last pushed state.
 3. **Deferred real-Simulator checks** once the Simulator is free: the interaction endpoint harness
