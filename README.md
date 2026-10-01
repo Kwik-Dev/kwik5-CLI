@@ -94,6 +94,7 @@ page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --select   --dry-run   --json   --project <path>
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
+           --parent <parent>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
            --dummy-size <same>   --color <name|#rrggbb[aa]>
            --dummy-color <name|#rrggbb[aa]>   --action <key>=<value>   --asset <file>
@@ -321,6 +322,9 @@ $K layer set hat --class linear --book MyBook --pages page1 --props-file props.j
 $K layer set star --book MyBook --pages page1 --unset alpha
 $K layer remove star --book MyBook --pages page1
 $K layer remove logo --images --book MyBook --pages page1
+$K layer add en --parent readMe --book MyBook --pages button --class button   # a nested layer
+$K layer get readMe/en --book MyBook --pages button      # a nested layer is addressed `parent/child`
+$K layer remove readMe --book MyBook --pages button      # …and removing the parent takes the subtree
 $K layer get star --book MyBook --pages page1            # path, size and digest of each file
 $K layer get star --book MyBook --pages page1 --content  # …and the file itself
 $K layer diff star --book MyBook --pages page1 --against <reference>   # line diff, built vs reference
@@ -333,6 +337,12 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   `--color <name|#rrggbb>` the fill. Generated layers **tile the
   page** (2×2 for the default `m`), so they do not stack; `--x`/`--y`/`--rotation` place one
   explicitly instead.
+- **`--parent` nests a layer** under an existing top-level layer (SPEC.md §26). `kwik layer add
+  en --parent readMe` writes `components/<page>/layers/readMe/en.lua` (and its class under the
+  same directory, plus the parent's `index.lua` stub) and inserts the child into the parent's
+  scene entry. The layer's address — and its class's `properties.target` — is `readMe/en`, so
+  `set`/`get`/`diff`/`remove` all take that path (`parent/child`); `kwik layer remove readMe`
+  takes the whole subtree with it.
 - **From scratch is the default; importing an exporter's file is opt-in.** `--layer
   <file.lua>[@<class>,…]` copies an existing layer file and its class siblings, the same
   semantics as `page add --layer`. That is the only way the CLI ever reads an

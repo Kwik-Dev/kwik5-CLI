@@ -727,29 +727,36 @@ function M.referenced(root, book)
   for _, page in ipairs(M.pages(root, book)) do
     local src = kwik.fs.read(book_dir .. "/" .. page .. ".lua")
     if src then
-      for _, entry in ipairs(scene.parse(src) or {}) do
-        for _, class in ipairs(entry.classes) do
-          local binding = M.CLASS_BINDING[class]
-          if binding and not binding.page_level then
-            local path = book_dir .. "/components/" .. page .. "/layers/"
-              .. entry.name .. "_" .. class .. ".lua"
-            local class_src = kwik.fs.read(path)
-            local value = class_src and M.property(class_src, binding.table, binding.key)
-            if value and value ~= "" then
-              out[#out + 1] = {
-                section = binding.section,
-                key = M.asset_key(binding.section, value),
-                page = page,
-                layer = entry.name,
-                class = class,
-                source = path,
-                property = binding.table .. "." .. binding.key,
-                value = value,
-              }
+      local function scan_layers(entries, prefix)
+        for _, entry in ipairs(entries or {}) do
+          local name = prefix and (prefix .. "/" .. entry.name) or entry.name
+          for _, class in ipairs(entry.classes) do
+            local binding = M.CLASS_BINDING[class]
+            if binding and not binding.page_level then
+              local path = book_dir .. "/components/" .. page .. "/layers/"
+                .. name .. "_" .. class .. ".lua"
+              local class_src = kwik.fs.read(path)
+              local value = class_src and M.property(class_src, binding.table, binding.key)
+              if value and value ~= "" then
+                out[#out + 1] = {
+                  section = binding.section,
+                  key = M.asset_key(binding.section, value),
+                  page = page,
+                  layer = name,
+                  class = class,
+                  source = path,
+                  property = binding.table .. "." .. binding.key,
+                  value = value,
+                }
+              end
             end
           end
+          -- a parent can hold nested layers; their class files live under it
+          -- (SPEC.md §26.4)
+          scan_layers(entry.children, name)
         end
       end
+      scan_layers(scene.parse(src), nil)
 
       for _, audio in ipairs(M.scene_audios(src)) do
         local path = book_dir .. "/components/" .. page .. "/audios/"

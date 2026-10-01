@@ -29,7 +29,7 @@ local LINES = {
   "  page [<book>]   list a book's pages",
   "  page add <b>    add pages, optionally with a layer and classes",
   "  layer [<book>]  list a page's layers",
-  "  layer add <l>   add a layer (a shape by default) to pages",
+  "  layer add <l>   add a layer (a shape by default); --parent nests it",
   "  layer set <l>   set layer or class properties",
   "  layer get <l>   show a layer's files (path, size, digest)",
   "  layer diff <l>  diff a layer against another project (--against)",

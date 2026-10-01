@@ -187,60 +187,148 @@ local function entry_classes(text)
   return classes
 end
 
--- parse(src) -> { { name, classes, first, last } } | nil, reason
+-- scan_entries(src, open, close) -> { { name, first, last }, … }
 --
--- Entries are the top-level `{ … }` spans inside the layers table, so both
--- shapes are covered by the same scan.
-function M.parse(src)
-  local block, reason = M.locate(src)
-  if not block then
-    return nil, reason
-  end
-
+-- The entries at the top level of the table whose braces are `open`/`close`:
+-- each `{ <name> = … }` span, in order. Used both for the layers table itself
+-- and for a parent layer's child list (SPEC.md §26.2).
+local function scan_entries(src, open, close)
   local out = {}
-  local i = block.open + 1
-  while i < block.close do
+  local i = open + 1
+  while i < close do
     local s, c = next_code(src, i)
-    if not s or s >= block.close then
+    if not s or s >= close then
       break
     end
-
     if c == "{" then
       local last = match_brace(src, s)
       if not last then
         break
       end
-      local text = src:sub(s, last)
-      local name = text:match("^%s*{%s*([%w_]+)")
+      local name = src:sub(s, last):match("^%s*{%s*([%w_]+)")
       if name then
-        out[#out + 1] = {
-          name = name,
-          classes = entry_classes(text),
-          first = s,
-          last = last,
-        }
+        out[#out + 1] = { name = name, first = s, last = last }
       end
       i = last + 1
     else
       i = s + 1
     end
   end
+  return out
+end
 
+-- value_span(src, first, last) -> open, close | nil
+--
+-- The braces of an entry's own table: the `{ … }` after its `name =`, inside
+-- the entry's span. A parent's child list lives here (SPEC.md §26.2).
+local function value_span(src, first, last)
+  local _, open = src:find("%s*=%s*{", first)
+  if not open or open > last then
+    return nil
+  end
+  local close = match_brace(src, open)
+  if not close or close > last then
+    return nil
+  end
+  return open, close
+end
+
+-- fill_entry(src, entry) -> entry
+--
+-- A parent's value is a list of child entries; a flat layer's value is its
+-- `class= { … }` clause. Decide per entry, recursively, so a parent with
+-- children never reports a child's class as its own (SPEC.md §26.2).
+local function fill_entry(src, entry)
+  local open, close = value_span(src, entry.first, entry.last)
+  local children = open and scan_entries(src, open, close) or {}
+  if #children > 0 then
+    entry.children = children
+    entry.classes = {}
+    for _, c in ipairs(children) do
+      fill_entry(src, c)
+    end
+    return entry
+  end
+  entry.children = nil
+  entry.classes = entry_classes(src:sub(entry.first, entry.last))
+  return entry
+end
+
+-- parse(src) -> { { name, classes, children, first, last } } | nil, reason
+--
+-- Entries are the top-level `{ … }` spans inside the layers table; a parent
+-- entry carries its `children` (`{ { name, classes, first, last }, … }`), which
+-- is how a nested layer is represented (SPEC.md §26.2). Both the CLI's inline
+-- shape and the editor/exporter's multiline one are covered by the same scan.
+function M.parse(src)
+  local block, reason = M.locate(src)
+  if not block then
+    return nil, reason
+  end
+  local out = {}
+  for _, e in ipairs(scan_entries(src, block.open, block.close)) do
+    out[#out + 1] = fill_entry(src, e)
+  end
   return out, nil, block
 end
 
+-- split_path(name) -> { "a", "b", … }
+local function split_path(name)
+  local parts = {}
+  for seg in (name or ""):gmatch("[^/]+") do
+    parts[#parts + 1] = seg
+  end
+  return parts
+end
+
 -- find(src, name) -> entry | nil
+--
+-- `name` is a top-level layer (`bg`) or a nested path (`readMe/en`). A nested
+-- entry comes back with `path`/`parent` set, so a caller can build its file
+-- paths the same way it builds a flat layer's (SPEC.md §26.3).
 function M.find(src, name)
   local entries = M.parse(src)
   if not entries then
     return nil
   end
+  local parts = split_path(name)
+  if #parts == 0 then
+    return nil
+  end
+
+  local current
   for _, e in ipairs(entries) do
-    if e.name == name then
-      return e
+    if e.name == parts[1] then
+      current = e
+      break
     end
   end
-  return nil
+  if not current then
+    return nil
+  end
+  current.path = current.name
+  if #parts == 1 then
+    return current
+  end
+
+  local prefix = current.name
+  for i = 2, #parts do
+    local next_entry
+    for _, c in ipairs(current.children or {}) do
+      if c.name == parts[i] then
+        next_entry = c
+        break
+      end
+    end
+    if not next_entry then
+      return nil
+    end
+    prefix = prefix .. "/" .. next_entry.name
+    next_entry.path = prefix
+    next_entry.parent = prefix:match("^(.*)/[^/]+$")
+    current = next_entry
+  end
+  return current
 end
 
 -- render_entry(name, classes) -> one entry, in the CLI's shape.
@@ -276,6 +364,46 @@ function M.insert(src, name, classes)
   -- inline: drop the space before the closing brace so `{ a } , { b }` stays tidy
   local head = src:sub(1, block.close - 1):gsub(" +$", "")
   return head .. ", " .. entry .. src:sub(block.close)
+end
+
+-- insert_child(src, parent, child, classes) -> new src | nil, reason
+--
+-- Add `{ child = { class= { … } } }` to the parent's child list, creating the
+-- list when the parent has none (SPEC.md §26.5). A duplicate child is a
+-- conflict, not a no-op — `layer add` reports it.
+function M.insert_child(src, parent, child, classes)
+  local p = M.find(src, parent)
+  if not p then
+    return nil, "no layer " .. parent
+  end
+  if p.parent then
+    return nil, "layer " .. parent .. " is nested; --parent takes a top-level layer"
+  end
+  if #(p.children or {}) == 0 and p.classes and #p.classes > 0 then
+    return nil, "layer " .. parent .. " has a class, not a child list"
+  end
+  for _, c in ipairs(p.children or {}) do
+    if c.name == child then
+      return nil, "layer " .. parent .. "/" .. child .. " is already in the scene"
+    end
+  end
+
+  local open, close = value_span(src, p.first, p.last)
+  if not open then
+    return nil, "cannot find " .. parent .. "'s table in its scene entry"
+  end
+
+  local entry = M.render_entry(child, classes)
+  local inner = src:sub(open + 1, close - 1)
+  if trim(inner) == "" then
+    return src:sub(1, open) .. " " .. entry .. " " .. src:sub(close)
+  end
+  if inner:find("\n") then
+    return src:sub(1, close - 1) .. "\n        " .. entry .. "," .. src:sub(close)
+  end
+  -- inline: drop the space before the closing brace, like a flat insert
+  local head = src:sub(1, close - 1):gsub(" +$", "")
+  return head .. ", " .. entry .. src:sub(close)
 end
 
 -- remove(src, name) -> new src | nil  (nil when the layer is not there)

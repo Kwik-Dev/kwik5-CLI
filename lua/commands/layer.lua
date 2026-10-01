@@ -21,7 +21,7 @@ local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> [--class <c> --asset <file>] | kwik layer set <layer> [key=value…] [--props-file <path>] [--asset <file>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> [--parent <parent>] [--class <c> --asset <file>] | kwik layer set <layer> [key=value…] [--props-file <path>] [--asset <file>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -84,6 +84,19 @@ local function read_scene(root, book, page)
   return src, path
 end
 
+-- each_layer(entries, fn[, prefix]) — visit every layer in the scene model, and
+-- hand `fn(entry, path)` the layer's full path (`bg`, or `readMe/en` when it is
+-- nested — SPEC.md §26.3). Order is the scene's, parents before children.
+local function each_layer(entries, fn, prefix)
+  for _, e in ipairs(entries or {}) do
+    local path = prefix and (prefix .. "/" .. e.name) or e.name
+    fn(e, path)
+    if e.children then
+      each_layer(e.children, fn, path)
+    end
+  end
+end
+
 -- ---------------------------------------------------------------------------
 -- class actions ↔ page commands (SPEC.md §19.9) — lib.binding
 -- ---------------------------------------------------------------------------
@@ -129,9 +142,9 @@ local function placed_rects(root, book, page, canvas, skip)
   local cw, ch = canvas.width * SCALE, canvas.height * SCALE
 
   local out = {}
-  for _, e in ipairs(entries or {}) do
-    if e.name ~= skip then
-      local file = kwik.fs.read(dir .. "/" .. e.name .. ".lua")
+  each_layer(entries, function(_, path)
+    if path ~= skip then
+      local file = kwik.fs.read(dir .. "/" .. path .. ".lua")
       local x = file and tonumber(file:match("\n%s*x%s*=%s*([%-%d%.]+)"))
       local y = file and tonumber(file:match("\n%s*y%s*=%s*([%-%d%.]+)"))
       local w = file and tonumber(file:match("\n%s*width%s*=%s*([%-%d%.]+)"))
@@ -146,7 +159,7 @@ local function placed_rects(root, book, page, canvas, skip)
         }
       end
     end
-  end
+  end)
   return out
 end
 
@@ -217,9 +230,9 @@ local function list_layers(ctx, root)
     end
 
     local list = {}
-    for _, e in ipairs(entries) do
-      list[#list + 1] = { name = e.name, classes = e.classes }
-    end
+    each_layer(entries, function(e, layer_path)
+      list[#list + 1] = { name = layer_path, classes = e.classes }
+    end)
     out.pages[#out.pages + 1] = { page = page, layers = list }
   end
 
@@ -578,14 +591,26 @@ local function add_page(root, book, page, name, opts)
   if not entries then
     log.failure(3, path .. ": " .. reason, "the scene is not one the CLI can read; edit it by hand")
   end
-  local existing
-  for _, e in ipairs(entries) do
-    if e.name == name then
-      existing = e
+
+  -- a nested layer is addressed by its full path; `--parent` names the
+  -- top-level parent it goes under (SPEC.md §26.3/§26.5)
+  local parent = opts.parent
+  local full = parent and (parent .. "/" .. name) or name
+  if parent then
+    local p = scene.find(src, parent)
+    if not p then
+      log.failure(3, path .. " has no layer " .. parent,
+        "add the parent first, or drop --parent")
+    end
+    if #(p.children or {}) == 0 and #p.classes > 0 then
+      log.failure(3, "layer " .. parent .. " has a class, not a child list",
+        "a parent that carries a class cannot hold nested layers")
     end
   end
+
+  local existing = scene.find(src, full)
   if existing and not opts.force then
-    log.failure(3, path .. " already has a layer " .. name, "pass --force to replace its files")
+    log.failure(3, path .. " already has a layer " .. full, "pass --force to replace its files")
   end
 
   local warnings = binding.check(root, book, page, src, opts)
@@ -600,7 +625,7 @@ local function add_page(root, book, page, name, opts)
       log.failure(3, "cannot read " .. opts.src_path)
     end
     opts.exporter = layer.is_exporter_file(content)
-    files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = content }
+    files[#files + 1] = { path = layers .. "/" .. full .. ".lua", content = content }
     for _, class in ipairs(opts.src_classes or {}) do
       local class_content = kwik.fs.read(class.src)
       if not class_content then
@@ -610,7 +635,7 @@ local function add_page(root, book, page, name, opts)
         class_content = scaffold.substitute(class_content, opts.replacements, page)
       end
       files[#files + 1] = {
-        path = layers .. "/" .. name .. "_" .. class.name .. ".lua",
+        path = layers .. "/" .. full .. "_" .. class.name .. ".lua",
         content = class_content,
       }
     end
@@ -625,12 +650,12 @@ local function add_page(root, book, page, name, opts)
     -- new one packs into the first free spot (next_position)
     local x, y
     if existing and opts.force and not opts.x and not opts.y then
-      local prev = kwik.fs.read(layers .. "/" .. name .. ".lua")
+      local prev = kwik.fs.read(layers .. "/" .. full .. ".lua")
       x = prev and tonumber(prev:match("\n%s*x%s*=%s*([%-%d%.]+)"))
       y = prev and tonumber(prev:match("\n%s*y%s*=%s*([%-%d%.]+)"))
     end
     if not x or not y then
-      local occupied = placed_rects(root, book, page, canvas, existing and name)
+      local occupied = placed_rects(root, book, page, canvas, existing and full)
       x, y = next_position(canvas, width, height, occupied)
     end
     x = opts.x or x
@@ -639,7 +664,7 @@ local function add_page(root, book, page, name, opts)
 
     if opts.image then
       local ext = opts.type
-      local image = layer.find_image(root, book, page, name)
+      local image = layer.find_image(root, book, page, full)
       if image then
         ext = (image:match("%.(%w+)$") or "png"):lower()
         if ext == "jpeg" then
@@ -651,7 +676,7 @@ local function add_page(root, book, page, name, opts)
             "put one at assets/images/" .. page .. "/" .. name .. "." .. ext .. ", or drop --no-dummy")
         end
         local color = layer.parse_color(opts.color or layer.DUMMY_DEFAULT_COLOR)
-        local written, err = layer.write_dummy(root, book, page, name, {
+        local written, err = layer.write_dummy(root, book, page, full, {
           width = width,
           height = height,
           type = ext,
@@ -668,7 +693,7 @@ local function add_page(root, book, page, name, opts)
       local rendered = layer.render(root, "new_image", {
         weight = "",
         blendMode = "normal",
-        name = name,
+        name = full,
         kind = "pixel",
         type = ext,
         x = x, y = y, width = width, height = height,
@@ -682,13 +707,13 @@ local function add_page(root, book, page, name, opts)
       if not rendered then
         log.failure(3, "cannot render the image layer template", "is the plugin installed? run: kwik update")
       end
-      files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = rendered }
+      files[#files + 1] = { path = layers .. "/" .. full .. ".lua", content = rendered }
       kind = "image"
     else
       local color = layer.parse_color(opts.color or layer.SHAPE_DEFAULT_COLOR)
       local rendered = layer.render(root, opts.shape, {
         weight = "",
-        name = name,
+        name = full,
         x = x, y = y, width = width, height = height,
         xScale = 1, yScale = 1, anchorX = 0.5, anchorY = 0.5, rotation = rotation,
         fill = color and layer.rgba_table(color) or nil,
@@ -698,7 +723,7 @@ local function add_page(root, book, page, name, opts)
       if not rendered then
         log.failure(3, "cannot render the layer template", "is the plugin installed? run: kwik update")
       end
-      files[#files + 1] = { path = layers .. "/" .. name .. ".lua", content = rendered }
+      files[#files + 1] = { path = layers .. "/" .. full .. ".lua", content = rendered }
       kind = "shape"
       shape = opts.shape
     end
@@ -714,18 +739,29 @@ local function add_page(root, book, page, name, opts)
         -- the path class reads `path.filename` at create time and fails when the
         -- file is missing; write a minimal curve next to the page's assets and
         -- point the class at it (a dummy image does the same for an image layer)
-        local filename = name .. "_Path_open.json"
+        local filename = full .. "_Path_open.json"
         local asset = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. page .. "/" .. filename
         if not kwik.fs.is_file(asset) then
           files[#files + 1] = { path = asset, content = layer.path_json(x, y) }
         end
         class_opts.path_filename = filename
       end
-      local rendered, err = classes.render(root, c, name, class_opts)
+      local rendered, err = classes.render(root, c, full, class_opts)
       if not rendered then
         log.failure(3, err, "is the plugin installed? run: kwik update")
       end
-      files[#files + 1] = { path = layers .. "/" .. name .. "_" .. c .. ".lua", content = rendered }
+      files[#files + 1] = { path = layers .. "/" .. full .. "_" .. c .. ".lua", content = rendered }
+    end
+  end
+
+  -- a new parent directory gets the exporter's module stub (SPEC.md §26.5, Q37)
+  if parent then
+    local index_path = layers .. "/" .. parent .. "/index.lua"
+    if not kwik.fs.exists(index_path) then
+      local index = layer.nested_index(root)
+      if index then
+        files[#files + 1] = { path = index_path, content = index }
+      end
     end
   end
 
@@ -740,7 +776,12 @@ local function add_page(root, book, page, name, opts)
       end
     end
     if not existing then
-      local updated, insert_err = scene.insert(src, name, opts.classes or {})
+      local updated, insert_err
+      if parent then
+        updated, insert_err = scene.insert_child(src, parent, name, opts.classes or {})
+      else
+        updated, insert_err = scene.insert(src, name, opts.classes or {})
+      end
       if not updated then
         log.failure(3, path .. ": " .. tostring(insert_err))
       end
@@ -901,7 +942,17 @@ local function add_layers(ctx, root)
   local book = require_book(root, args.value(ctx, "book"))
   local pages = resolve_pages(ctx, root, book, 3, true)
 
+  -- `--parent` nests the new layer under a top-level layer (SPEC.md §26.5). The
+  -- child is a plain name; the parent is the path's first segment.
+  local parent = args.value(ctx, "parent")
+  if parent and not scaffold.valid_name(parent) then
+    log.failure(1, "invalid parent name " .. tostring(parent),
+      "--parent takes a top-level layer name (no path separator)")
+  end
+  local full = parent and (parent .. "/" .. name) or name
+
   local opts = {
+    parent = parent,
     image = args.bool(ctx, "image"),
     force = args.bool(ctx, "force"),
     dry_run = args.bool(ctx, "dry-run"),
@@ -1007,15 +1058,15 @@ local function add_layers(ctx, root)
   local asset_class, asset_entry, asset_binding = resolve_asset_class(ctx, root, book, opts.classes)
   if asset_class then
     opts.asset_tables = { [asset_class] = asset_binding.tables }
-    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, true)
+    apply_asset_links(root, book, pages, full, asset_entry, asset_binding, true)
   end
 
-  local report = { book = book, layer = name, dry_run = opts.dry_run, pages = {} }
+  local report = { book = book, layer = full, dry_run = opts.dry_run, pages = {} }
   for _, page in ipairs(pages) do
     report.pages[#report.pages + 1] = add_page(root, book, page, name, opts)
   end
   if asset_class then
-    apply_asset_links(root, book, pages, name, asset_entry, asset_binding, opts.dry_run)
+    apply_asset_links(root, book, pages, full, asset_entry, asset_binding, opts.dry_run)
     report.asset = { key = asset_entry.key, class = asset_class, section = asset_binding.section }
   end
 
@@ -1024,10 +1075,10 @@ local function add_layers(ctx, root)
     return 0
   end
   log.step("%s %s on %d page(s) of %s", opts.dry_run and "would add" or "added",
-    report.pages[1].kind .. " layer " .. name, #pages, book)
+    report.pages[1].kind .. " layer " .. full, #pages, book)
   if report.pages[1].source == "exporter" then
     log.warn("imported from the exporter's output: the next export rewrites %s.lua",
-      name)
+      full)
   end
   for _, p in ipairs(report.pages) do
     log.note("%s: %s, %s%s", p.page, p.source, p.kind,
@@ -1457,12 +1508,7 @@ local function remove_layers(ctx, root)
     if not entries then
       log.failure(3, path .. ": " .. reason, "nothing was deleted")
     end
-    local entry
-    for _, e in ipairs(entries) do
-      if e.name == name then
-        entry = e
-      end
-    end
+    local entry = scene.find(src, name)
     if not entry then
       log.failure(3, path .. " has no layer " .. name, "nothing was deleted")
     end
@@ -1486,21 +1532,28 @@ local function remove_layers(ctx, root)
     if not updated then
       log.failure(3, path .. ": cannot update the scene", "nothing was deleted")
     end
-    plan[#plan + 1] = { page = page, path = path, src = updated }
+    plan[#plan + 1] = { page = page, path = path, src = updated, children = entry.children }
   end
+
+  -- the layer's own directory: a nested layer's files live under its parent's
+  local parent = name:match("^(.*)/[^/]+$")
+  local base = name:match("([^/]+)$") or name
 
   local report = { book = book, layer = name, class = class, dry_run = dry_run, pages = {} }
   for _, p in ipairs(plan) do
-    local dir = layers_dir(root, book, p.page)
+    local dir = layers_dir(root, book, p.page) .. (parent and ("/" .. parent) or "")
     local files = {}
     if class then
-      files[#files + 1] = dir .. "/" .. name .. "_" .. class .. ".lua"
+      files[#files + 1] = dir .. "/" .. base .. "_" .. class .. ".lua"
+    elseif p.children then
+      -- a parent takes its whole directory with it (SPEC.md §26.6)
+      files[#files + 1] = dir .. "/" .. base
     else
-      files[#files + 1] = dir .. "/" .. name .. ".lua"
-      files[#files + 1] = dir .. "/" .. name .. "_properties.lua"
+      files[#files + 1] = dir .. "/" .. base .. ".lua"
+      files[#files + 1] = dir .. "/" .. base .. "_properties.lua"
       local existing = kwik.fs.list(dir) or {}
       for _, f in ipairs(existing) do
-        if f:match("^" .. name:gsub("%W", "%%%1") .. "_[%w_]+%.lua$") and not f:match("_properties%.lua$") then
+        if f:match("^" .. base:gsub("%W", "%%%1") .. "_[%w_]+%.lua$") and not f:match("_properties%.lua$") then
           files[#files + 1] = dir .. "/" .. f
         end
       end
@@ -1509,9 +1562,17 @@ local function remove_layers(ctx, root)
     local images = {}
     if with_images and not class then
       local image_dir = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. p.page
+        .. (parent and ("/" .. parent) or "")
       for _, f in ipairs(kwik.fs.list(image_dir) or {}) do
-        if f:match("^" .. name:gsub("%W", "%%%1") .. "[%w_@]*%.%w+$") then
+        if f:match("^" .. base:gsub("%W", "%%%1") .. "[%w_@]*%.%w+$") then
           images[#images + 1] = image_dir .. "/" .. f
+        end
+      end
+      if p.children then
+        -- the children's images live under the parent's own image folder
+        local nested = image_dir .. "/" .. base
+        if kwik.fs.is_dir(nested) then
+          images[#images + 1] = nested
         end
       end
     end
