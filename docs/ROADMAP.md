@@ -251,9 +251,9 @@ output path, and `--stop` + a `status` route).
 
 **Phase 2 is done** — `list`/`show`/`check`, `link`/`unlink` (layer classes and the page-level
 `--class audio`), `sync` (+`--prune`) and `--asset` on `layer add`/`set` are implemented on
-`feat/asset`, with the golden fixture green. **Phase 3 is done** (`kwik record`: the plugin routes at
-`a1b1485`, the CLI `lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
+`feat/asset`, with the golden fixture green. **Phase 3 is done and verified on the real Simulator**
+(`kwik record`: the plugin routes at `a1b1485` + the capture-timer fix at `4716602`, the CLI
+`lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
 `test/e2e/e2e_support.lua`). Next: **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`),
-**Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting on
-the plugin), or the plugin-side fix that makes `kwik record` capture more than one frame
-(`timer.performWithDelay(…, -1)`) — plus landing the open PRs #16/#17 and pushing `feat/asset`.
+or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting
+on the plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset` + `feat/record`.

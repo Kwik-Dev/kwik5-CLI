@@ -362,7 +362,7 @@ class pins `M.layerMod = "App.asset.components.video_png.layers.rect_0"` as the 
 
 ## Upstream — `kwik5-plugin` recording
 
-## #33 — the recording capture timer fires once  [High] [verified]
+## #33 — the recording capture timer fires once  [High] [FIXED]
 
 `kwik/server/controller/recordingManager.lua` schedules its capture loop with
 `timer.performWithDelay(delay, callback)`. Solar2D's `iterations` argument defaults to **1**, so the
@@ -370,9 +370,10 @@ callback runs once: the recording stops after a single frame and `GET /api/recor
 reporting `{recording=true, frame=1}` until `stop`, which then returns `frames=1`. The CLI assembles
 that into a one-frame `.mp4` (observed: 2104 B, `ffprobe` duration 0.067 s).
 
-The fix is the trailing `-1` (repeat forever) — `timer.performWithDelay(delay, callback, -1)`, which
-SPEC §25.4 now shows. Found by the real-Simulator acceptance of `kwik record` (SPEC §25.12.1) on
-2026-10-01; it blocks `kwik test test/e2e --record` producing useful videos.
+The fix is the trailing `-1` (repeat forever) — `timer.performWithDelay(delay, callback, -1)`.
+**Fixed** in `kwik5-plugin` @ `4716602` and verified on the real Simulator: `kwik record … --seconds 3`
+captured 36 frames (was 1), and `kwik test test/e2e --record` recorded 18/18 pages into multi-frame
+`.mp4`s. Found by the real-Simulator acceptance of `kwik record` (SPEC §25.12.1) on 2026-10-01.
 
 ---
 
