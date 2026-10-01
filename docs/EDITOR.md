@@ -244,7 +244,7 @@ EOF
 |------|--------|-------|
 | A.1 | HTTP endpoints (`/api/editor/*`) on kwik server | M | plugin (kwik/server/) |
 | A.2 | CLI command stub (`kwik editor --help`) | S | lua/commands/editor.lua |
-| A.3 | Headless I/O (stdin/stdout JSON) | S | lib/editor.lua |
+| A.3 | Headless I/O (stdin/stdout JSON) | S | `lua/lib/editor_session.lua` (`lua/lib/editor.lua` is taken by `kwik run --editor`, SPEC §8.1) |
 | A.4 | Test suite (endpoint contract, round-trip edits) | M | test/internal/editor/ |
 
 **Depends on**: kwik-plugin development (A.1 is in the plugin repo)

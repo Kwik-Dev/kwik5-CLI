@@ -124,7 +124,7 @@ in separate repos**.
 |---|---|---|---|---|
 | A.1 | `/api/editor/{state,page,class,action,screenshot}` routes (`kwik/server/controller/editorController.lua`) | `~/GitHub/kwik5-plugin` | M | — (reuses the interaction/screenshot server) |
 | A.2 | `kwik editor` command — flags `--url --headless --book --page --out --json`, editing mode opens the panel in the running Simulator (register in `lua/cli.lua`/`help.lua`) | `kwik5-CLI` (`lua/commands/editor.lua`) | S | A.1 at runtime |
-| A.3 | Headless I/O — JSON command stream on stdin, response stream on stdout; the exit codes in `EDITOR.md` "Error Handling" | `kwik5-CLI` (`lua/lib/editor.lua`) | S | A.2 |
+| A.3 | Headless I/O — JSON command stream on stdin, response stream on stdout; the exit codes in `EDITOR.md` "Error Handling" | `kwik5-CLI` (`lua/lib/editor_session.lua`) | S | A.2 |
 | A.4 | Tests — endpoint contract (stub server) + round-trip edit (change a property → `layer get` sees it) | `kwik5-CLI` (`test/internal/editor/`, `test/go/editor_test.go`) | M | A.1–A.3 |
 | B.1 | Editor panel — Solar2D Lua UI drawn in the running Simulator (the plugin's `kwik/editor/parts` — book/page/layer tables, class props, toolbar), listing books/pages/layers | `~/GitHub/kwik5-plugin` (Simulator-side Lua UI) | L | A.1 |
 | B.2 | Panel interaction in Lua — selection, property form binding and save, calling the `/api/editor/*` routes (no browser, no HTML/JS) | plugin (Simulator-side Lua) | L | B.1 |
