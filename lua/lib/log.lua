@@ -13,9 +13,16 @@ local quiet = false
 
 -- set_quiet(on) suppresses step/ok/warn/fail/note output. `kwik test` turns it on
 -- so a spec's CLI calls do not drown out the test runner; real failures still
--- reach stderr through cli.lua.
+-- reach stderr through cli.lua. A command that emits machine-readable output
+-- with --json turns it on too (cli.lua resets it after every dispatch).
 function M.set_quiet(on)
   quiet = on and true or false
+end
+
+-- is_quiet() -> bool. A caller can save it and restore it around a command,
+-- so a command that muted its own progress cannot leak that state (cli.lua).
+function M.is_quiet()
+  return quiet
 end
 
 local function emit(stream, marker, fmt, ...)

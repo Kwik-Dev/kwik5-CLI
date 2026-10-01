@@ -59,9 +59,15 @@ function M.main(argv)
 
   ctx.command = name
 
+  local quiet_before = log.is_quiet()
   local ok, result = pcall(function()
     return require(module).run(ctx)
   end)
+
+  -- A command that emitted machine-readable output may have muted its human
+  -- progress; restore the caller's setting rather than leak the change (specs
+  -- call main many times in one Lua state).
+  log.set_quiet(quiet_before)
 
   if ok then
     return tonumber(result) or 0

@@ -11,8 +11,9 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 26 open — 6 High, 9 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
-issue **#1** is parked as a future consideration; all four are kept in place for reference.
+Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#6** and
+**#21** are fixed and issue **#1** is parked as a future consideration; all are kept in place
+for reference.
 
 ---
 
@@ -95,36 +96,29 @@ makes earlier projects unrepairable by the CLI. Related: after a merge the manif
 freshly cloned template commit even when older template files were kept, so it can overstate
 what is on disk.
 
-## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [verified]
+## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [FIXED]
 
-Extracting every failure code from `lua/` shows only **1, 3, 6, 7, 8, 9, 10** are ever
-produced (2 comes from `doctor` as a return value):
+**Fixed.** `lib.release.diagnose_install_failure` now returns the exit code the cause
+warrants, and `new`/`update` use it:
 
-```
-$ grep -rn "^\s\+[0-9]\+,$" lua/   # multi-line log.failure calls
-lua/lib/project.lua:       9,
-lua/commands/update.lua:       8,   8,
-lua/commands/run.lua:       8,   7,
-lua/commands/new.lua:       3,   6,   8,   8,
-```
+* **4** — the GitHub API could not be reached (curl failed), so the installer's download URL
+  was empty for a network reason. The message names the API and the advice points at the
+  network.
+* **5** — the release exists but publishes no `kwik5-plugin.tgz` asset (SPEC.md B2). The
+  message names the release tag and says module installation will fail until it is fixed.
+* **8** — everything else (incl. the asset-name mismatch, which is a template bug, not a
+  release or network problem).
 
-* **5 — "release has no usable plugin asset"** is never raised. A missing asset is
-  diagnosed with the right advice but always exits **8**.
-* **4 — "network / GitHub API failure"** is never raised. Network problems surface as a
-  clone failure (**6**) or a module-install failure (**8**).
+Covered by `TestReleaseDiagnosis*` in `test/go/release_test.go` (the release API answer is
+stubbed through `lib.shell.run`).
 
-**Effect:** scripts cannot distinguish "no asset in the release" from "the installer died",
-which is exactly the distinction the codes exist for. Wire them up or drop them from
-SPEC.md §13 / README.
+## #4 — `--json` is not machine-readable for `new`  [Medium] [FIXED]
 
-## #4 — `--json` is not machine-readable for `new`  [Medium] [inspection]
-
-`lua/commands/new.lua` prints progress (`log.step`/`log.ok`) through line ~165 and only
-then emits the JSON document at line 171. Piping `kwik new --json` into a JSON parser
-therefore fails. `version --json` is clean (it returns before any human output).
-
-**Fix:** when `--json` is set, buffer the human output and discard it (or send it to
-stderr).
+**Fixed.** `new --json` mutes `lib.log`'s progress for the duration of the command, so the
+only thing on stdout is the manifest document. `cli.main` saves and restores the quiet
+setting around every dispatch, so this cannot leak into a later call. `doctor` and `update`
+gained `--json` at the same time (#8). Covered by `TestDoctorJSON` and
+`TestUpdateJSONDryRun` in `test/go/polish_test.go`.
 
 ## #5 — A missing `curl` is reported as a network failure  [Medium] [inspection]
 
@@ -170,10 +164,11 @@ Declared in SPEC.md §5.1 and README, parsed by `lib/args.lua`, and never read: 
 prompts to answer. Either implement the prompts it implies (e.g. confirming the global
 skins install) or drop the flag from the documentation.
 
-## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [verified]
+## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [PARTIAL]
 
-SPEC.md §7 lists them; `lua/commands/update.lua` only reads `--dry-run` and `--exporter`.
-README documents only the two that work.
+SPEC.md §7 lists them. `update` now honours `--json` (a report with `before`/`after`/`updated`
+plus `--dry-run`); `--force`/`--no-skins`/`--yes` remain: the first two are upstream-gated
+(#15), and `--yes` has no prompt to answer (#7). README documents only what works.
 
 ## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [inspection]
 

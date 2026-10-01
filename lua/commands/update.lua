@@ -11,24 +11,43 @@ local M = {}
 function M.run(ctx)
   local root = ctx.positional[1] or "."
   local manifest = project.require_project(root)
+  local json = ctx.flags.json == true
+  local dry_run = args.bool(ctx, "dry-run")
+
+  -- --json is the machine-readable contract: nothing but the JSON document on
+  -- stdout (ISSUES #8).
+  if json then
+    log.set_quiet(true)
+  end
 
   log.step("updating %s", root)
 
-  if args.bool(ctx, "dry-run") then
+  local before = tostring(manifest.plugin and manifest.plugin.tag)
+  local report = {
+    project = root,
+    dryRun = dry_run,
+    before = before,
+    after = before,
+    updated = false,
+    exporter = false,
+  }
+
+  if dry_run then
     log.note("would run: %s", release.installer_command())
     if args.bool(ctx, "exporter") then
       log.note("would re-download %s", release.EXPORTER_NAME)
     end
+    if json then
+      print(kwik.json_encode(report))
+    end
     return 0
   end
 
-  local before = tostring(manifest.plugin and manifest.plugin.tag)
-
   local code = shell.stream(release.installer_command(), { cwd = root })
   if code ~= 0 then
-    local reason, advice = release.diagnose_install_failure(root)
+    local reason, advice, exit_code = release.diagnose_install_failure(root)
     log.failure(
-      8,
+      exit_code or 8,
       "module installation failed (update_kwik exit code " .. code .. ")" .. (reason and (": " .. reason) or ""),
       advice or "check your network access"
     )
@@ -47,6 +66,7 @@ function M.run(ctx)
     if result then
       manifest.exporter = manifest.exporter or {}
       manifest.exporter.file = "UXP/" .. release.EXPORTER_NAME
+      report.exporter = true
       log.ok("saved %s", manifest.exporter.file)
     else
       log.warn("could not download the exporter: %s", tostring(err))
@@ -63,10 +83,16 @@ function M.run(ctx)
   project.save(root, manifest)
 
   local after = tostring(manifest.plugin and manifest.plugin.tag)
+  report.after = after
+  report.updated = before ~= after
   if before == after then
     log.ok("modules are up to date (%s)", after)
   else
     log.ok("modules updated: %s -> %s", before, after)
+  end
+
+  if json then
+    print(kwik.json_encode(report))
   end
   return 0
 end

@@ -539,3 +539,35 @@ func mustRead(t *testing.T, path string) string {
 	}
 	return string(data)
 }
+
+// TestScaffoldReportsExporterImport: `page add --layer` (and `book new --layer`)
+// reports an explicit import the way `layer add` does, so a caller can see the
+// file will be rewritten by the next export (SPEC.md §19.8.1).
+func TestScaffoldReportsExporterImport(t *testing.T) {
+	root := scaffoldProject(t)
+	mustWriteLua(t, filepath.Join(root, "layers", "rect_0.lua"),
+		"-- $weight=1\nlocal M = {}\nreturn M\n")
+	mustWriteLua(t, filepath.Join(root, "layers", "handmade.lua"),
+		"local M = {}\nreturn M\n")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local scaffold = require("lib.scaffold")
+		local imported = scaffold.scaffold(` + luaString(root) + `, "B", { "p1" },
+			{ layer = "layers/rect_0.lua" })
+		local handmade = scaffold.scaffold(` + luaString(root) + `, "B", { "p2" },
+			{ layer = "layers/handmade.lua" })
+		local generated = scaffold.scaffold(` + luaString(root) + `, "B", { "p3" }, {})
+		return table.concat({
+			imported.pages[1].layers[1].source,
+			handmade.pages[1].layers[1].source,
+			generated.pages[1].layers[1].source,
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "exporter|file|generated" {
+		t.Errorf("got %q, want %q", got, "exporter|file|generated")
+	}
+}

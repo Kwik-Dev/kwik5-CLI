@@ -76,6 +76,12 @@ local function merge_template(tmp, dir)
 end
 
 function M.run(ctx)
+  -- --json is the machine-readable contract: nothing but the JSON document on
+  -- stdout (ISSUES #4). Progress stays useful otherwise.
+  if ctx.flags.json == true then
+    log.set_quiet(true)
+  end
+
   local name = ctx.positional[1]
   if name == nil or name == "" then
     log.failure(1, "kwik new needs a project name", "usage: kwik new <project-name>")
@@ -190,9 +196,9 @@ function M.run(ctx)
     log.step("installing modules (downloads the latest plugin release)")
     local code = shell.stream(release.installer_command(), opts(dir))
     if code ~= 0 then
-      local reason, advice = release.diagnose_install_failure(dir)
+      local reason, advice, exit_code = release.diagnose_install_failure(dir)
       log.failure(
-        8,
+        exit_code or 8,
         "module installation failed (update_kwik exit code " .. code .. ")" .. (reason and (": " .. reason) or ""),
         advice or ("the checkout was kept at " .. dir .. "; fix the cause, then run: kwik update " .. dir)
       )

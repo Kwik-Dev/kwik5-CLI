@@ -43,11 +43,18 @@ function M.installer_command()
   return "sh update_kwik.sh"
 end
 
--- diagnose_install_failure(root) -> explanation | nil
+-- diagnose_install_failure(root) -> explanation, advice, code | nil
 --
 -- The scripts report an empty download URL as "check your internet
 -- connection", which sends people down the wrong path. This inspects the
--- project's own script and the release metadata to name the real cause.
+-- project's own script and the release metadata to name the real cause, and
+-- returns the exit code the cause deserves (SPEC.md §13):
+--
+--   4  the GitHub API could not be reached (network failure)
+--   5  the release has no usable plugin asset
+--   8  everything else — the installer itself failed
+--
+-- A nil explanation means there is nothing to add; the caller falls back to 8.
 function M.diagnose_install_failure(root)
   local script_wants = nil
   for _, name in ipairs({ "update_kwik.sh", "update_kwik.bat" }) do
@@ -64,19 +71,23 @@ function M.diagnose_install_failure(root)
     end
   end
 
-  local latest = M.latest()
-  local published = latest and latest.has_plugin and "kwik5-plugin.tgz" or nil
+  local latest, err = M.latest()
+  if not latest then
+    return err, "check your network access; the installer downloads the plugin from GitHub", 4
+  end
+
+  local published = latest.has_plugin and "kwik5-plugin.tgz" or nil
 
   if script_wants == "plugin-kwik.tgz" and published == "kwik5-plugin.tgz" then
     return string.format(
       "the template's update_kwik script looks for 'plugin-kwik.tgz' but release %s publishes '%s'",
       tostring(latest.tag), published
-    ), "this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh and update_kwik.bat must be fixed in kwik5-project-template"
+    ), "this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh and update_kwik.bat must be fixed in kwik5-project-template", 8
   end
 
-  if latest and not latest.has_plugin then
+  if not latest.has_plugin then
     return string.format("release %s has no kwik5-plugin.tgz asset", tostring(latest.tag)),
-      "this is SPEC.md B2: the release was published without the plugin tarball"
+      "this is SPEC.md B2: the release was published without the plugin tarball", 5
   end
 
   return nil

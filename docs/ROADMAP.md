@@ -98,12 +98,14 @@ harness's nested `readMe/{en,ja,pt,sp}` cases now build from scratch (SPEC.md §
 
 ## Phase 5 — polish (fillers, any time)
 
-- `docs/ISSUES.md` **#3** — exit codes 4 and 5 are documented but never raised.
-- `docs/ISSUES.md` **#4/#8** (`--json` for `new`/`doctor`/`update`), **#7** (`--yes`), **#8/#15**
-  (`--force`/`--no-skins` for `update`) — the README "not implemented yet" list.
-- `page add --layer` should report the import (`source = "exporter"`) like `layer add`.
-- Give the test runner a deterministic order (sort lunatest suites; `zz_consistency_spec` becomes a
-  guarantee, not a convention).
+- `docs/ISSUES.md` **#3** — **done**: `release.diagnose_install_failure` returns the code and
+  `new`/`update` raise 4 (API unreachable) and 5 (release has no plugin asset).
+- `docs/ISSUES.md` **#4/#8** — **done for `--json`**: `new --json` is now clean, `doctor` and
+  `update` gained `--json`. `--yes` (#7), `--force`/`--no-skins` for `update` (#8/#15) remain
+  (the first is upstream-gated, the second has no prompt to answer).
+- **done** — `page add --layer` reports the import (`source = "exporter"`) like `layer add`.
+- **done** — the test runner sorts lunatest suites (`test/lunatest.lua`), so the order is
+  deterministic and `zz_consistency_spec` is guaranteed last, not by convention.
 - `layer add --target <layer>` for a class that animates another layer; decide whether `--action`
   grows into a general `--property key=value`.
 

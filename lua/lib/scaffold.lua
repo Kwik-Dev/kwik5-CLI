@@ -16,6 +16,7 @@
 
 local args = require("lib.args")
 local binding = require("lib.binding")
+local layer = require("lib.layer")
 local log = require("lib.log")
 
 local M = {}
@@ -606,10 +607,21 @@ function M.resolve_layers(root, specs)
       class_files = resolved
     end
 
+    -- Report an explicit import the way `layer add` does: an exporter file
+    -- carries its `-- $weight=…` marker and the next export rewrites it
+    -- (SPEC.md §19.8.1). The default layer is generated from the plugin
+    -- template, not imported.
+    local source = "generated"
+    if spec.path ~= nil then
+      local content = kwik.fs.read(src)
+      source = content and layer.is_exporter_file(content) and "exporter" or "file"
+    end
+
     out[#out + 1] = {
       name = name,
       src = src,
       label = label,
+      source = source,
       classes = spec.classes or {},
       class_files = class_files,
     }
@@ -703,6 +715,14 @@ function M.log_report(root, report)
           names[#names + 1] = layer.name .. suffix
         end
         log.note("  layers: %s", table.concat(names, ", "))
+        for _, layer_entry in ipairs(p.layers) do
+          if layer_entry.source == "exporter" then
+            log.warn(
+              "%s is imported from the exporter's output: the next export rewrites that file",
+              layer_entry.name
+            )
+          end
+        end
       end
       if p.commands and #p.commands > 0 then
         log.note("  commands: %s", table.concat(p.commands, ", "))

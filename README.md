@@ -78,13 +78,13 @@ Most commands require a project created by `kwik new` (a directory containing
 ```
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
-update  --exporter     --dry-run
+update  --exporter     --dry-run   --json
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate
 test    --dir <path>   --lunatest <path>   --verbose   --json
         --record   --record-fps <n>   --record-hold <s>
-doctor  --solar2d <path>   --offline
+doctor  --solar2d <path>   --offline   --json
 book    --project <path>   --json
 book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --replace <from>=<to>   --no-replace   --force   --force-index
@@ -884,9 +884,8 @@ SPEC.md            locked decisions, verified background, open questions
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--json` for `new`/`doctor`/`update`
-  (#4, #8), `--yes` (#7), `--force`/`--no-skins` for `update` (#8, #15), exit codes 4 and 5 are
-  documented but never raised (#3), and Windows/Linux support.
+- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--yes` (#7), `--force`/`--no-skins` for
+  `update` (#8, #15), and Windows/Linux support.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator
