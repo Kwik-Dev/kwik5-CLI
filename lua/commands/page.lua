@@ -1,10 +1,15 @@
--- commands/page — list a book's pages, add pages to it and remove them
--- (SPEC.md §19, §20.3).
+-- commands/page — list a book's pages, add pages to it, rename them and remove
+-- them (SPEC.md §19, §20.3, §21).
 --
 -- Ports Scripts/create_book_class.command. The page skeleton, the scene file and
 -- the class-layer copy all come from lib.scaffold, which never overwrites an
 -- existing page unless --force is given, and merges index.lua rather than
 -- replacing it.
+--
+-- `rename` knows every place the page is named (SPEC.md §21.4): the five files
+-- and directories it owns — `models/<page>` included, fixing 21.2.1 — the scene
+-- name in `index.lua`, `env.page` in main.lua, and each `<page>/<layer>`
+-- reference inside the book, reported as it is rewritten (fixing 21.2.2).
 --
 -- `remove` is all-or-nothing across the page files and index.lua (SPEC.md §20.3):
 -- the new index is worked out before anything is deleted, so a refusal leaves the
@@ -13,11 +18,13 @@
 local args = require("lib.args")
 local log = require("lib.log")
 local project = require("lib.project")
+local rename = require("lib.rename")
 local scaffold = require("lib.scaffold")
 
 local M = {}
 
 local USAGE = "usage: kwik page [list] [<book>] | kwik page add [<book>] [<page>…] [options]"
+  .. " | kwik page rename <page> <newName> [<book>] [--dry-run] [--json]"
   .. " | kwik page remove <page>… [--book <book>] [--dry-run] [--json]"
 
 local function print_pages(root, book)
@@ -307,6 +314,181 @@ local function remove_pages(ctx, root)
   return 0
 end
 
+-- ---------------------------------------------------------------------------
+-- rename
+-- ---------------------------------------------------------------------------
+
+-- component_role(path) -> "layers" | "groups" | … , the component directory
+-- that holds the file, so the report says which kind of reference it is.
+local function component_role(path)
+  return path:match("/components/[^/]+/([^/]+)/[^/]+$") or "components"
+end
+
+-- rename_page(ctx, root) — SPEC.md §21.4.
+--
+-- Everything is worked out before anything moves (the §20.3 all-or-nothing rule
+-- §1.2 reuses): the five paths, the index entry, `env.page`, and every
+-- `<page>/<layer>` reference inside the book. The reference scan is reported hit
+-- by hit, and a bare `<page>` in a file the command did not expect needs
+-- `--force` (Q28) — nothing is renamed without it.
+local function rename_page(ctx, root)
+  local page = ctx.positional[2]
+  if page == nil or page == "" then
+    log.failure(1, "kwik page rename needs a page name", USAGE)
+  end
+  local new_name = rename.new_name_arg(ctx, "page", "for example: kwik page rename page1 cover", 1)
+
+  local book_flag = args.value(ctx, "book")
+  local book_pos = ctx.positional[4]
+  if book_flag and book_pos then
+    log.failure(1, "kwik page rename takes <book> or --book, not both", USAGE)
+  end
+  local book, source = scaffold.resolve_book(root, { flag = book_flag, positional = book_pos })
+  if not book then
+    log.failure(3, "cannot tell which book to use: " .. source, "pass --book <book>")
+  end
+
+  if not scaffold.valid_name(page) then
+    log.failure(1, "invalid page name " .. tostring(page),
+      "a page name cannot be empty or contain a path separator")
+  end
+  local ok, reason = rename.validate(new_name, page)
+  if not ok then
+    log.failure(3, reason, "nothing was renamed")
+  end
+
+  local dir = scaffold.book_dir(root, book)
+  local index_path = dir .. "/index.lua"
+  local index_src = kwik.fs.read(index_path)
+  local index_names = scaffold.parse_index(index_src)
+  if index_src ~= nil and index_names == nil then
+    log.failure(3, index_path .. " is not a scenes list",
+      "nothing was renamed; fix it by hand, or use kwik page add")
+  end
+
+  local in_index = false
+  for _, name in ipairs(index_names or {}) do
+    if name == page then
+      in_index = true
+    elseif name == new_name then
+      log.failure(3, new_name .. " is already a page of " .. book,
+        "nothing was renamed; choose a name no page of the book uses")
+    end
+  end
+
+  if not scaffold.page_exists(root, book, page) and not in_index then
+    local available = {}
+    for _, p in ipairs(scaffold.list_pages(root, book)) do
+      available[#available + 1] = p.name
+    end
+    log.failure(3, "no page " .. page .. " in " .. dir,
+      "nothing was renamed; existing pages: "
+        .. (#available > 0 and table.concat(available, ", ") or "(none)"))
+  end
+
+  local plan = rename.new_plan("page", page, new_name)
+  plan.book = book
+  plan.page = page
+  plan.dry_run = args.bool(ctx, "dry-run")
+  plan.force = args.bool(ctx, "force")
+
+  -- The five paths a page owns, in the order `page remove` lists them
+  -- (SPEC.md §21.4, fixing 21.2.1: `models/<page>` is one of them).
+  local owned = {
+    { head = "/", tail = ".lua", kind = "file" },
+    { head = "/components/", tail = "", kind = "dir" },
+    { head = "/commands/", tail = "", kind = "dir" },
+    { head = "/models/", tail = "", kind = "dir" },
+    { head = "/assets/images/", tail = "", kind = "dir" },
+  }
+  for _, entry in ipairs(owned) do
+    local from = dir .. entry.head .. page .. entry.tail
+    local dest = dir .. entry.head .. new_name .. entry.tail
+    if kwik.fs.exists(dest) then
+      log.failure(3, dest .. " already exists",
+        "nothing was renamed; an existing destination is always refused (--force included)")
+    end
+    if kwik.fs.exists(from) then
+      rename.add_move(plan, from, dest, entry.kind)
+    end
+  end
+
+  -- index.lua: the scene name, in place (the only reference outside the book's
+  -- components tree that is not `env.page`).
+  if in_index then
+    local updated, changed = scaffold.rename_index(index_src, page, new_name)
+    if not updated then
+      log.failure(3, index_path .. ": " .. tostring(changed), "nothing was renamed")
+    end
+    if changed then
+      plan.edits[#plan.edits + 1] = {
+        path = index_path, role = "index", hits = {}, renamed = true, text = updated,
+      }
+    end
+  else
+    plan.notes[#plan.notes + 1] = page .. " is not in index.lua, so it was left alone there"
+  end
+
+  -- main.lua: `env.page`, when it selects this page (SPEC.md Q14 — the CLI only
+  -- touches main.lua for an explicitly selected project).
+  if scaffold.env_value(root, "page") == page then
+    plan.env = { key = "page", from = page, to = new_name, path = scaffold.main_lua(root) }
+    plan.hook = function()
+      local changed, err = scaffold.set_env(root, "page", new_name)
+      if changed == nil then
+        log.failure(10, "cannot re-point " .. scaffold.main_lua(root) .. ": " .. tostring(err),
+          "the new paths were copied, but nothing was deleted; edit env.page by hand")
+      end
+    end
+  else
+    plan.notes[#plan.notes + 1] =
+      "Solar2D/main.lua does not select " .. page .. ", so env.page was left alone"
+  end
+
+  -- The references inside the book's components tree (gap 21.2.2). A file inside
+  -- the page moves with it, so its rewrite is keyed at its new path.
+  local components = dir .. "/components"
+  local old_prefix = components .. "/" .. page .. "/"
+  local new_prefix = components .. "/" .. new_name .. "/"
+  for _, path in ipairs(rename.walk(components, function(name)
+    return name:sub(-4) == ".lua"
+  end)) do
+    local src = kwik.fs.read(path)
+    if src then
+      local final = path
+      if path:sub(1, #old_prefix) == old_prefix then
+        final = new_prefix .. path:sub(#old_prefix + 1)
+      end
+      rename.add_edit(plan, final, component_role(path), src, page, new_name, function(hit)
+        -- `<page>/<layer>` is the shared-asset path the plugin derives
+        -- `imagePath` from (gap 21.2.2), wherever the file lives; a bare
+        -- `<page>` is listed instead, for the user to accept with --force.
+        if hit.after == "/" then
+          return "expected"
+        end
+        return "ambiguous"
+      end)
+    end
+  end
+
+  plan.notes[#plan.notes + 1] =
+    "the exporter regenerates <page>.lua, components/<page>/ and index.lua from the PSDs, "
+      .. "so a page it still exports keeps its own name there (SPEC.md §20.4, Q19)"
+  plan.notes[#plan.notes + 1] =
+    "commands/<page>/ and models/<page>/ are the page's own and move with it; "
+      .. "neither names the page inside"
+
+  rename.finish(plan, root, ctx.flags.json == true)
+  if ctx.flags.json ~= true then
+    if plan.dry_run then
+      log.note("--dry-run: nothing was written")
+    else
+      log.ok("renamed page %s to %s in book %s", page, new_name, book)
+    end
+  end
+  return 0
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
   project.require_project(root)
@@ -314,6 +496,9 @@ function M.run(ctx)
   local sub = ctx.positional[1]
   if sub == "add" then
     return add_pages(ctx, root)
+  end
+  if sub == "rename" or sub == "mv" then
+    return rename_page(ctx, root)
   end
   if sub == "remove" or sub == "delete" or sub == "rm" then
     return remove_pages(ctx, root)

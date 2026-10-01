@@ -1,9 +1,14 @@
--- commands/book — list the project's books, create them and remove them
--- (SPEC.md §19, §20.3).
+-- commands/book — list the project's books, create, rename and remove them
+-- (SPEC.md §19, §20.3, §21).
 --
 -- Ports Scripts/create_book.command. The book-level skeleton follows the
 -- editor's own create_book, so a book made here matches one made in the editor
 -- (SPEC.md §21.5). Assets are never touched: the CLI lays down code only.
+--
+-- `rename` is the `mv` the editor's rename_book template does, plus the one
+-- reference it must repoint: `env.book` in Solar2D/main.lua (SPEC.md §21.4).
+-- An existing `App/<newName>` is always refused, with or without `--force`
+-- (Q28): `--force` only ever accepts a reference the command did not expect.
 --
 -- `remove` mirrors the editor's `delete_book`, which deletes nothing: without
 -- `--force` it re-points Solar2D/main.lua away from the book and prints the
@@ -13,11 +18,13 @@
 local args = require("lib.args")
 local log = require("lib.log")
 local project = require("lib.project")
+local rename = require("lib.rename")
 local scaffold = require("lib.scaffold")
 
 local M = {}
 
 local USAGE = "usage: kwik book [list] | kwik book new <book> [<page>…] [options]"
+  .. " | kwik book rename <book> <newName> [--dry-run] [--json]"
   .. " | kwik book remove <book> [--force] [--dry-run] [--json]"
 
 local function print_pages(root, book)
@@ -269,6 +276,74 @@ local function remove_book(ctx, root)
   return 0
 end
 
+-- ---------------------------------------------------------------------------
+-- rename
+-- ---------------------------------------------------------------------------
+
+-- rename_book(ctx, root) — App/<book> -> App/<newName>, and `env.book` when it
+-- names that book (SPEC.md §21.4).
+local function rename_book(ctx, root)
+  local book = ctx.positional[2]
+  if book == nil or book == "" then
+    log.failure(1, "kwik book rename needs a book name", USAGE)
+  end
+  local new_name = rename.new_name_arg(ctx, "book", "for example: kwik book rename MyBook MyNewBook", 0)
+
+  if not scaffold.valid_name(book) then
+    log.failure(1, "invalid book name " .. tostring(book),
+      "a book name cannot be empty or contain a path separator")
+  end
+  local ok, reason = rename.validate(new_name, book)
+  if not ok then
+    log.failure(3, reason, "nothing was renamed")
+  end
+
+  local dir = scaffold.book_dir(root, book)
+  if not kwik.fs.is_dir(dir) then
+    local existing = scaffold.books(root)
+    log.failure(3, "no book " .. book .. " in " .. scaffold.app(root),
+      "nothing was renamed; existing books: " .. (#existing > 0 and table.concat(existing, ", ") or "(none)"))
+  end
+  local dest = scaffold.book_dir(root, new_name)
+  if kwik.fs.exists(dest) then
+    log.failure(3, dest .. " already exists",
+      "nothing was renamed; an existing destination is always refused (--force included)")
+  end
+
+  local plan = rename.new_plan("book", book, new_name)
+  plan.book = book
+  plan.dry_run = args.bool(ctx, "dry-run")
+  plan.force = args.bool(ctx, "force")
+  rename.add_move(plan, dir, dest, "dir")
+
+  if scaffold.env_value(root, "book") == book then
+    plan.env = { key = "book", from = book, to = new_name, path = scaffold.main_lua(root) }
+    plan.hook = function()
+      local changed, err = scaffold.set_env(root, "book", new_name)
+      if changed == nil then
+        log.failure(10, "cannot re-point " .. scaffold.main_lua(root) .. ": " .. tostring(err),
+          "the new directory was copied, but nothing was deleted; edit env.book by hand")
+      end
+    end
+  else
+    plan.notes[#plan.notes + 1] =
+      "Solar2D/main.lua does not select " .. book .. ", so env.book was left alone"
+  end
+  plan.notes[#plan.notes + 1] =
+    "a book is loaded as require(\"App.\" .. env.book .. \"...\"), so env.book is the only reference to repoint"
+  plan.notes[#plan.notes + 1] = "the exporter regenerates App/<book>/… from the PSDs, so a book it still exports keeps its own name there (SPEC.md §20.4, Q19)"
+
+  rename.finish(plan, root, ctx.flags.json == true)
+  if ctx.flags.json ~= true then
+    if plan.dry_run then
+      log.note("--dry-run: nothing was written")
+    else
+      log.ok("%s -> %s", rename.rel(root, dir), rename.rel(root, dest))
+    end
+  end
+  return 0
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
   project.require_project(root)
@@ -282,6 +357,10 @@ function M.run(ctx)
 
   if sub == "new" or sub == "create" then
     return new_book(ctx, root)
+  end
+
+  if sub == "rename" or sub == "mv" then
+    return rename_book(ctx, root)
   end
 
   if sub == "remove" or sub == "delete" or sub == "rm" then

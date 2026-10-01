@@ -585,6 +585,40 @@ function M.remove_index(existing, pages)
   return existing:sub(1, open_end) .. body .. existing:sub(close), removed
 end
 
+-- rename_index(existing, old_name, new_name) -> source, changed | nil, reason
+--
+-- The page's name in the `local scenes = { … }` list, changed in place: only the
+-- quoted name is touched, so comments, order and the quote style survive, and
+-- the file's formatting stays reviewable. `changed` is false when the name was
+-- not listed (a page on disk but not in index.lua has nothing to rename).
+-- "no index.lua" and "unrecognised" are the reasons `remove_index` returns, so
+-- the caller can refuse rather than guess (SPEC.md §19.5, §21.4).
+function M.rename_index(existing, old_name, new_name)
+  if existing == nil or existing == "" then
+    return nil, "no index.lua"
+  end
+  if M.parse_index(existing) == nil then
+    return nil, "unrecognised"
+  end
+
+  local _, open_end = existing:find("local%s+scenes%s*=%s*{")
+  local close = existing:find("}", open_end, true)
+  if not close then
+    return nil, "unrecognised"
+  end
+
+  local body = existing:sub(open_end + 1, close - 1)
+  for _, quote in ipairs({ '"', "'" }) do
+    local needle = quote .. old_name .. quote
+    local s, e = body:find(needle, 1, true)
+    if s then
+      return existing:sub(1, open_end) .. body:sub(1, s - 1) .. quote .. new_name .. quote
+        .. body:sub(e + 1) .. existing:sub(close), true
+    end
+  end
+  return existing, false
+end
+
 -- substitute(text, replacements, page) -> text, hits (count)
 --
 -- `{page}` in a replacement expands to the page name. A plain-string replace,

@@ -1394,8 +1394,10 @@ layer or class file? Useful for propagating one tuned layer across pages; not v1
 
 ## 21. Renaming (`kwik book|page|layer rename`)
 
-Status: **not implemented.** Third of the family: §19 creates, §20 modifies and
-removes, this renames.
+Status: **partially implemented.** `book rename` and `page rename` are done
+(`lua/commands/{book,page}.lua`, `lua/lib/rename.lua`, `test/internal/rename/`);
+`layer rename` is the next commit on the same branch. Third of the family: §19
+creates, §20 modifies and removes, this renames.
 
 ### 21.1 What the editor does today (verified)
 
@@ -1410,6 +1412,15 @@ shell template only moves files.** `kwik/editor/scripts/commands.lua` is bytecod
 show it building an index model (`createIndexModel`), rendering Lua (`renderIndex`, `saveLua`) into
 the temporary directory, and passing those files in as `{{newIndex}}` / `{{newMain}}` /
 `{{newPageIndex}}`. So:
+
+One correction to the rule below, found while implementing it: the frontier pattern
+`%f[%w]<name>%f[%W]` **cannot be used as a Lua pattern in the CLI's VM**. gopher-lua's
+pattern engine has no `%f[…]` frontier pattern at all, so the pattern silently matches nothing
+there; `lua/lib/rename.lua` therefore spells the rule out by hand (scan for the literal name,
+require the byte before and the byte after not to be a `%w` character, and the name's own first
+and last bytes to be one). It agrees with the editor's rule byte for byte, including the
+consequence that `_` is *not* a word character — which is why `<name>_<class>` is a hit for
+`<name>`, the way a class reference is found.
 
 | Template | Placeholders | What it moves | What it re-points |
 |---|---|---|---|
@@ -1428,24 +1439,38 @@ Two different replacement strategies are in play, and the difference matters:
 
 1. **`rename_page` never touches `models/<page>`**, although the page skeleton creates it
    (`create_page` and `create_book_bg` both `mkdir models/$page`). After a page rename, a stray
-   `models/<old>` remains and `models/<new>` is missing.
+   `models/<old>` remains and `models/<new>` is missing. **Fixed** — `page rename` moves all five
+   paths a page owns, `models/<page>` included, which is the same list `page remove` deletes.
 2. **`rename_page` only rewrites `main.lua`.** Anything carrying the page name *inside* project
    Lua is left stale — and that is not hypothetical: a shared-asset override holds
    `M.properties.name = "<page>/<layer>"` (`Layer_1_properties.lua` in the sample books), from
    which the plugin derives `imagePath` as `<psdPage>/<name>.png`. Rename the page and the image
-   path points at a directory that no longer exists.
+   path points at a directory that no longer exists. **Fixed** — the page name is rewritten
+   wherever it is word-bounded and followed by `/` (the `<page>/<layer>` shape), in the whole
+   book, and every hit is reported. A bare `<page>` somewhere else is reported too and needs
+   `--force`.
 3. **`rename_layer` never touches `<layer>_properties.lua`.** There is no
    `rename_properties` template at all. That file is exactly the durable override §20.1 is built
    on, so a layer rename silently orphans the user's tuned properties — the worst of these gaps,
-   because nothing visibly breaks until the override stops applying.
+   because nothing visibly breaks until the override stops applying. **Fixed** —
+   `<layer>_properties.lua` moves with the layer.
 4. **`rename_layer`'s blind `sed` rewrites substrings.** Renaming `hat` in a file that also
    contains `hat2`, or a string value containing "hat", corrupts it. The word-boundary rule the
-   editor already uses for `main.lua` must apply everywhere.
+   editor already uses for `main.lua` must apply everywhere. **Fixed** — one rule everywhere
+   (`lib.rename`, above), and an unexpected hit is reported instead of rewritten.
 5. **No validation of the new name** — empty, already exists, contains `/`, `.` or a space, or
-   collides with another page/layer. All are silently attempted.
+   collides with another page/layer. All are silently attempted. **Fixed** — every one of them
+   is exit 3 with the rule that was broken, and an existing destination is refused with *and*
+   without `--force` (§21.6 Q28).
 6. **`.bak` files and the `undo_lua` machinery**: `delete_pages` copies `index.lua` to
    `index.lua.bak` and `rename_page`'s sed leaves `main.lua.bak`. The CLI should not litter the
-   project; git is the undo, and the manifest already records state.
+   project; git is the undo, and the manifest already records state. **Fixed** — nothing here
+   writes a `.bak`, and the specs assert that the project has none afterwards.
+7. **The frontier rule is not expressible in the CLI's pattern engine.** gopher-lua implements
+   Lua 5.1 patterns without the `%f[set]` frontier class, so `%f[%w]<name>%f[%W]` — the rule
+   §21.1 reads out of the editor's bytecode — matches nothing at all. It has to be hand-written
+   (`lib.rename.hits`), and any future reference-rewriting work (the other component kinds, §4.1
+   nested layers in the ROADMAP) must go through that one function for the same reason.
 
 ### 21.3 Command surface
 
@@ -1471,16 +1496,26 @@ to `cap`" and "rename class `linear`" are different operations on the same file 
 
 ### 21.4 What each rename must update
 
-The value of this command over a `mv` is that it knows every reference. Per rename:
+The value of this command over a `mv` is that it knows every reference. Per rename
+(`lua/commands/{book,page,layer}.lua`, all planned and validated in full before anything is
+written):
 
 **`book rename`** — `App/<book>` → `App/<newName>`; `env.book` in `Solar2D/main.lua` when it names
-that book; every page scene's `-- $weight`-style metadata? *(no)*; and the CLI's own manifest if
-it ever records the selected book. Refuse if `App/<newName>` exists.
+that book. It is the *only* reference to repoint: a book is loaded as
+`require("App." .. env.book .. "…")`, so nothing else carries the name, and the CLI's manifest
+records no book. Refuse if `App/<newName>` exists — `--force` does not change that.
 
 **`page rename`** — `assets/images/<page>`, `commands/<page>`, `components/<page>`,
-**`models/<page>`** (*fixing 21.2.1*), `<page>.lua`; the scene name in `index.lua`; `env.page` in
-`main.lua` when it selects that page; and — word-boundary, with each hit reported —
-`<page>/<layer>` names inside layer and override files (*fixing 21.2.2*).
+**`models/<page>`** (*fixing 21.2.1*), `<page>.lua`; the scene name in `index.lua`, edited in
+place so the list, its order and its quote style survive; `env.page` in `main.lua` when it
+selects that page; and the references inside the book's `components/**/*.lua` — a file inside the
+renamed page's own directory is rewritten at its new path, so a moved file's `M.imagePath =
+"<page>/<layer>.png"` follows it. A hit **followed by `/`** is the `<page>/<layer>` shape the
+plugin derives `imagePath` from, and is rewritten wherever it lives (the other page's
+`_properties.lua` included — *fixing 21.2.2*); a bare `<page>` is listed and needs `--force`.
+`commands/<page>/`, `models/<page>/` and `<page>.lua` are not scanned: they are the page's own,
+are keyed by page name rather than naming it inside, and a page's scene does not name itself (the
+exporter's `name` field is commented out in its template).
 
 **`layer rename`** — `layers/<layer>.lua`, **`layers/<layer>_properties.lua`** (*fixing 21.2.3*),
 `layers/<layer>_<class>.lua` for every class; the layer key in each page's scene
@@ -1489,8 +1524,9 @@ files `M.properties.name` / `M.properties.target` plus other word-boundary hits,
 than blind-replaced (*fixing 21.2.4*).
 
 Ambiguity is reported, never guessed: a word-boundary hit in a file the command did not expect is
-listed for the user to accept or ignore, and `--force` is what accepts it. Unknowns that stay
-unknown are named in Q26 (do `groups/`, `joints/` or timers reference a layer by name?).
+listed for the user to accept or ignore, and `--force` is what accepts it (Q28). The list is
+printed before the refusal, so `--force` is a copy-paste away. Q26 answers which kinds have such
+hits.
 
 ### 21.5 Corrections this investigation forces on §19 and §20
 
@@ -1511,6 +1547,12 @@ unknown are named in Q26 (do `groups/`, `joints/` or timers reference a layer by
   of deleting it; `--force` deletes.
 - **§20.3 — no `.bak` files.** `delete_pages` writes `index.lua.bak`. The CLI relies on git for
   undo and should leave no artefacts, which also means it should not try to port `undo_lua`.
+- **§20.4/Q19 applies to rename too.** The exporter regenerates `<page>.lua`, `components/<page>/`
+  and `index.lua` from the PSDs, so a rename's edits to the scene or the index are
+  **export-relative** just like `remove`'s are. `rename` says so in its output rather than
+  implying the change is permanent — and the same rule decides *what* a rename scans and what it
+  does with a hit: the references the exporter owns are still worth updating, but the project that
+  has not been re-exported yet is the case a rename is really for.
 
 ### 21.6 Open questions
 
@@ -1526,7 +1568,13 @@ answer before `layer rename` can claim to be complete.
 `variable`, `audio`) in v1, or only book/page/layer? The templates exist for all eight.
 
 **Q28.** `--force` on a rename: does it mean "accept ambiguous replacements" (as §21.4 assumes),
-"overwrite an existing destination", or both?
+"overwrite an existing destination", or both? — **resolved: accept ambiguous replacements only.**
+An existing destination is *always* refused, exit 3, with or without `--force`: `App/<newName>`,
+`<newName>.lua`, `<newName>/…`, `layers/<newName>.lua` or `layers/<newName>_properties.lua` that
+already exist are never merged into, because a rename that overwrites is a delete nobody asked
+for. `--force` therefore has exactly one meaning across the three verbs, and it is the one
+`lib.rename.add_edit` implements: a word-boundary hit the command did not expect is rewritten
+instead of reported.
 
 **Q29.** Should `kwik book new` create the editor's book-level skeleton (§21.5) even though
 `Scripts/create_book.command` — which §19 ports — does not? It changes what a CLI-made project
