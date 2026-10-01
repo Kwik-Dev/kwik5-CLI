@@ -50,6 +50,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik asset` / `kwik asset link` | *(planned, SPEC.md §23)* list a book's asset files / bind one to a layer's class and update `assets/model.lua` |
 | `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
+| `kwik book remove` / `kwik page remove` | detach a book from `main.lua` (`--force` deletes it) / delete pages, their files and their `index.lua` entries |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
@@ -59,7 +60,8 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik version` | print CLI/host/project versions |
 | `kwik help [topic]` | usage, or the action/class syntax reference (**SPEC.md §24**) |
 
-Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
+Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`; `delete`/`rm` →
+`remove` on `page` and `book`.
 
 `kwik asset` and the `--asset` flag are specified in **[SPEC.md](SPEC.md) §23** and are **not
 implemented yet** — the **Asset library** section below is the planned usage, kept next to the
@@ -88,6 +90,8 @@ page    --project <path>
 page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --replace <from>=<to>   --no-replace   --force   --force-index
           --select   --dry-run   --json   --project <path>
+page remove  <page>…   --book <b>   --dry-run   --json   --project <path>
+book remove  <book>    --force   --dry-run   --json   --project <path>
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
@@ -292,6 +296,36 @@ book new   <book> [<page>…]     page add   [<book>] [<page>…]
 **Book resolution** when no book is named: `--book` → `env.book` in
 `Solar2D/main.lua` → the only directory under `Solar2D/App/` → exit 3 listing the
 candidates.
+
+### Removing a book or a page
+
+```bash
+$K page remove page2 page3 --book MyBook        # files + their index.lua entries
+$K page remove page2 --book MyBook --dry-run     # the plan, writing nothing
+$K book remove MyBook                            # detach: re-points main.lua, deletes nothing
+$K book remove MyBook --force                    # detach and delete App/MyBook
+```
+
+`page remove` deletes `<page>.lua`, `components/<page>/`, `commands/<page>/`,
+`models/<page>/` and `assets/images/<page>/`, and removes the page's name from
+`index.lua`. It is **all-or-nothing**: the new `index.lua` is computed before
+anything is deleted, so an unreadable `index.lua` (exit 3) or a page that is
+neither on disk nor in `index.lua` (exit 3, naming the pages that exist) leaves
+the book untouched. A page named only in `index.lua`, or only on disk, is handled
+where it exists. No `.bak` file is written — git is the undo.
+
+`book remove` mirrors the editor's own `delete_book`, which deletes nothing:
+without `--force` it re-points `Solar2D/main.lua` at another book's first page (or
+at the no-book state, `env.book = ""`, when it is the only book) and prints the
+directory. `--force` deletes `App/<book>` and refuses (exit 3) when it is the last
+book. `page delete` / `page rm` are aliases for `page remove`, and `book delete` /
+`book rm` for `book remove`.
+
+**Both say so in their output:** the exporter regenerates `<page>.lua`,
+`components/<page>/layers/` and `index.lua` from the PSDs, so a page or book it
+still exports comes back on the next export (SPEC.md §20.4, §20.5 Q19). What is
+**not** export-owned — `commands/<page>/`, `models/<page>/`,
+`assets/images/<page>/` — stays removed.
 
 ## Layer CRUD
 

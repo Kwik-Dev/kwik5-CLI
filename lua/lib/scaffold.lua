@@ -496,6 +496,95 @@ function M.merge_index(existing, pages)
   return before .. table.concat(lines, "\n") .. "\n" .. existing:sub(close), added
 end
 
+-- remove_index_name(body, name) -> body' | nil
+--
+-- Drops one quoted name and one neighbouring comma from the scenes list's body,
+-- taking the whole line with it when the name was alone on one. nil when the name
+-- is not there (so the caller can leave the body alone). Comments and the file's
+-- formatting survive; the quote style stays whatever was there.
+local function remove_index_name(body, name)
+  local lines, start = {}, 1
+  while true do
+    local nl = body:find("\n", start, true)
+    if not nl then
+      lines[#lines + 1] = body:sub(start)
+      break
+    end
+    lines[#lines + 1] = body:sub(start, nl - 1)
+    start = nl + 1
+    if start > #body then
+      lines[#lines + 1] = ""
+      break
+    end
+  end
+
+  for i, line in ipairs(lines) do
+    for _, quote in ipairs({ '"', "'" }) do
+      local needle = quote .. name .. quote
+      local s, e = line:find(needle, 1, true)
+      if s then
+        local head, tail = line:sub(1, s - 1), line:sub(e + 1)
+        if tail:match("^%s*,") then
+          tail = tail:gsub("^%s*,", "", 1)
+        elseif head:match(",%s*$") then
+          head = head:gsub(",%s*$", "", 1)
+        end
+        local updated = head .. tail
+        if updated:match("^%s*$") then
+          table.remove(lines, i)
+        else
+          lines[i] = updated
+        end
+        return table.concat(lines, "\n")
+      end
+    end
+  end
+  return nil
+end
+
+-- remove_index(existing, pages) -> source, removed | nil, reason
+--
+-- The inverse of merge_index: the named pages leave the `local scenes = { … }`
+-- list, one entry (and one comma) at a time. A page that is not named is simply
+-- not in `removed`; the source is returned unchanged then. `reason` is
+-- "unrecognised" for a file that is not a scenes list at all and "no index.lua"
+-- for a missing one, so the caller can refuse rather than guess (SPEC.md §19.5,
+-- §20.3: all-or-nothing means a page remove refuses before it deletes).
+function M.remove_index(existing, pages)
+  if existing == nil or existing == "" then
+    return nil, "no index.lua"
+  end
+  local names = M.parse_index(existing)
+  if names == nil then
+    return nil, "unrecognised"
+  end
+
+  local _, open_end = existing:find("local%s+scenes%s*=%s*{")
+  local close = existing:find("}", open_end, true)
+  if not close then
+    return nil, "unrecognised"
+  end
+
+  local drop = {}
+  for _, p in ipairs(pages) do
+    drop[p] = true
+  end
+
+  local removed = {}
+  local body = existing:sub(open_end + 1, close - 1)
+  for _, name in ipairs(names) do
+    if drop[name] then
+      local updated = remove_index_name(body, name)
+      if updated then
+        body = updated
+        removed[#removed + 1] = name
+      end
+    end
+  end
+
+  return existing:sub(1, open_end) .. body .. existing:sub(close), removed
+end
+
 -- substitute(text, replacements, page) -> text, hits (count)
 --
 -- `{page}` in a replacement expands to the page name. A plain-string replace,

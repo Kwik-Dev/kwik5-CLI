@@ -1,8 +1,14 @@
--- commands/book — list the project's books and create them (SPEC.md §19).
+-- commands/book — list the project's books, create them and remove them
+-- (SPEC.md §19, §20.3).
 --
 -- Ports Scripts/create_book.command. The book-level skeleton follows the
 -- editor's own create_book, so a book made here matches one made in the editor
 -- (SPEC.md §21.5). Assets are never touched: the CLI lays down code only.
+--
+-- `remove` mirrors the editor's `delete_book`, which deletes nothing: without
+-- `--force` it re-points Solar2D/main.lua away from the book and prints the
+-- directory, and `--force` is what deletes App/<book> (refused when it is the
+-- only book).
 
 local args = require("lib.args")
 local log = require("lib.log")
@@ -12,6 +18,7 @@ local scaffold = require("lib.scaffold")
 local M = {}
 
 local USAGE = "usage: kwik book [list] | kwik book new <book> [<page>…] [options]"
+  .. " | kwik book remove <book> [--force] [--dry-run] [--json]"
 
 local function print_pages(root, book)
   local pages = scaffold.list_pages(root, book)
@@ -138,6 +145,130 @@ local function new_book(ctx, root)
   return 0
 end
 
+-- ---------------------------------------------------------------------------
+-- remove
+-- ---------------------------------------------------------------------------
+
+-- first_page(root, book) -> name | nil. What another book's `main.lua` should
+-- point at: its first page in index.lua, else the first page on disk.
+local function first_page(root, book)
+  local names = scaffold.index_names(root, book)
+  if names and names[1] then
+    return names[1]
+  end
+  local on_disk = scaffold.pages_on_disk(root, book)
+  return on_disk[1]
+end
+
+local REMOVE_NOTE = "the exporter regenerates App/<book>/index.lua and its pages and layers from the PSDs, "
+  .. "so a book it still exports comes back on the next export (SPEC.md §20.4, Q19)"
+
+local function remove_book(ctx, root)
+  local book = ctx.positional[2]
+  if book == nil or book == "" then
+    book = args.value(ctx, "book")
+  end
+  if book == nil or book == "" then
+    log.failure(1, "kwik book remove needs a book name", USAGE)
+  end
+  if not scaffold.valid_name(book) then
+    log.failure(1, "invalid book name " .. tostring(book),
+      "a book name cannot be empty or contain a path separator")
+  end
+
+  local dir = scaffold.book_dir(root, book)
+  if not kwik.fs.is_dir(dir) then
+    local existing = scaffold.books(root)
+    log.failure(3, "no book " .. book .. " in " .. scaffold.app(root),
+      "nothing was deleted; existing books: " .. (#existing > 0 and table.concat(existing, ", ") or "(none)"))
+  end
+
+  local force = args.bool(ctx, "force")
+  local dry_run = args.bool(ctx, "dry-run")
+  local books = scaffold.books(root)
+  local only = #books == 1
+
+  if force and only then
+    log.failure(3, book .. " is the only book",
+      "nothing was deleted; --force refuses to remove the last book")
+  end
+
+  -- Where main.lua should look instead: another book's first page, or the
+  -- no-book state (`env.book = ""`, what a fresh project starts with).
+  local target_book, target_page
+  if only then
+    target_book, target_page = "", ""
+  else
+    for _, b in ipairs(books) do
+      if b ~= book then
+        target_book = b
+        break
+      end
+    end
+    target_page = first_page(root, target_book) or ""
+  end
+
+  local selected = scaffold.env_value(root, "book") == book
+  if selected and not dry_run then
+    local changed, err = scaffold.set_env(root, "book", target_book)
+    if changed == nil then
+      if force then
+        log.failure(3, "cannot re-point " .. scaffold.main_lua(root) .. " away from " .. book .. ": " .. err,
+          "nothing was deleted; edit main.lua by hand, or fix its env.book assignment")
+      end
+      log.warn("could not re-point %s away from %s: %s", scaffold.main_lua(root), book, err)
+    end
+    local pchanged, perr = scaffold.set_env(root, "page", target_page)
+    if pchanged == nil then
+      log.warn("could not select page %s in %s: %s", target_page, scaffold.main_lua(root), perr)
+    end
+  end
+
+  if force and not dry_run then
+    kwik.fs.rm_rf(dir)
+  end
+
+  local report = {
+    book = book,
+    dir = dir,
+    force = force,
+    dry_run = dry_run,
+    deleted = force,
+    selected = selected,
+    repointed_book = selected and target_book or nil,
+    repointed_page = selected and target_page or nil,
+    warning = REMOVE_NOTE,
+  }
+  if ctx.flags.json == true then
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  local verb
+  if dry_run then
+    verb = force and "would delete" or "would detach"
+  else
+    verb = force and "deleted" or "detached"
+  end
+  log.step("%s book %s", verb, book)
+  log.note("%s", dir)
+  if selected then
+    local verb2 = dry_run and "would select" or "now selects"
+    if target_book == "" then
+      log.ok("Solar2D/main.lua %s no book (env.book = \"\")", verb2)
+    else
+      log.ok("Solar2D/main.lua %s %s/%s", verb2, target_book, target_page)
+    end
+  else
+    log.note("Solar2D/main.lua does not select %s", book)
+  end
+  if not force then
+    log.note("nothing was deleted; pass --force to delete %s", dir)
+  end
+  log.warn("%s", REMOVE_NOTE)
+  return 0
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
   project.require_project(root)
@@ -151,6 +282,10 @@ function M.run(ctx)
 
   if sub == "new" or sub == "create" then
     return new_book(ctx, root)
+  end
+
+  if sub == "remove" or sub == "delete" or sub == "rm" then
+    return remove_book(ctx, root)
   end
 
   log.failure(1, "unknown book subcommand " .. tostring(sub), USAGE)
