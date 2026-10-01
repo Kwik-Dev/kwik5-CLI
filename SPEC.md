@@ -2316,9 +2316,12 @@ Aliases: `help actions` → `commands`, `help action` → `command`.
 
 ## 25. Simulator recording (`kwik record`)
 
-Status: **implemented** — the plugin routes (ROADMAP 3.1, `~/GitHub/kwik5-plugin` @ `a1b1485`)
-and the CLI `kwik record` (3.2) are done; `kwik test test/e2e --record` is 3.3. Specified
-(2026-09-30). The design comes from
+Status: **implemented** (ROADMAP 3.1–3.3). The plugin routes
+(`~/GitHub/kwik5-plugin` @ `a1b1485`), the CLI `kwik record` (3.2) and the e2e integration
+(`kwik test test/e2e --record`, 3.3) are done. One plugin defect blocks the multi-frame
+acceptance: the capture timer is created without the repeat count (`timer.performWithDelay`
+defaults to one iteration — §25.4 needs the trailing `-1`), so a recording stops after one frame.
+Specified (2026-09-30). The design comes from
 `docs/HANDOFF-recording.md` (Option C: an in-Simulator capture loop driven by the HTTP server);
 this section is the CLI/plugin contract and resolves that handoff's open questions (§25.9). It
 reuses the machinery `kwik screenshot` already ships (§22.7).
@@ -2374,7 +2377,7 @@ recording.timer = timer.performWithDelay(math.floor(1000 / fps), function()
     snap:removeSelf()
   end
   if recording.frame >= recording.maxFrames then stop() end
-end)
+end, -1)  -- `-1` repeats forever; without it the timer fires once
 ```
 
 `display.captureScreen(false)` + `display.save` is exactly `serveScreenshot`'s call; no new

@@ -17,6 +17,7 @@
 
 local cli = require("cli")
 local editor = require("lib.editor")
+local log = require("lib.log")
 local project = require("lib.project")
 local scaffold = require("lib.scaffold")
 local shell = require("lib.shell")
@@ -79,6 +80,90 @@ function M.pages(book)
   return parse_index(kwik.fs.read(M.root .. "/Solar2D/App/" .. book .. "/index.lua"))
 end
 
+-- ---------------------------------------------------------------------------
+-- recording (SPEC.md §25.11) — `kwik test --record`
+-- ---------------------------------------------------------------------------
+-- `lua/commands/test.lua` sets these in the environment before the specs load;
+-- they only take effect under `test/e2e`, since only this support module
+-- launches the Simulator.
+
+local function env_number(name, default)
+  local raw = kwik.env(name)
+  if raw == nil or raw == "" then
+    return default
+  end
+  return tonumber(raw) or default
+end
+
+M.record = (function()
+  local raw = kwik.env("KWIK_E2E_RECORD")
+  return raw ~= nil and raw ~= "" and raw ~= "0"
+end)()
+M.record_fps = env_number("KWIK_E2E_RECORD_FPS", 15)
+M.record_hold = env_number("KWIK_E2E_RECORD_HOLD", 2)
+M.recorded = 0
+M.record_failed = 0
+
+-- ensure_http_server() — the recording reaches the Simulator over HTTP, so the
+-- active `env.props.httpServer` must be true (SPEC.md §22; the sample books set
+-- it only in the development block). Any patch is reverted by `M.restore()`.
+local function ensure_http_server()
+  local path = M.root .. "/Solar2D/main.lua"
+  local data = kwik.fs.read(path)
+  if not data then
+    return false
+  end
+  if not data:find("httpServer", 1, true) then
+    log.warn("main.lua has no httpServer setting; the recording may fail")
+    return false
+  end
+  local patched = data:gsub("httpServer%s*=%s*false", "httpServer = true")
+  if patched ~= data then
+    kwik.fs.write(path, patched)
+  end
+  return true
+end
+
+-- record_page(book, page) -> path | nil, reason
+--
+-- Reuses the `kwik record` command in-process (ROADMAP 3.2): it starts the
+-- in-Simulator capture, holds `record-hold` seconds, stops and assembles, and
+-- writes `<project>/.kwik/logs/record/<page>.mp4`. A non-zero exit is returned
+-- as a reason; the caller warns and lets the page result stand.
+local function record_page(book, page)
+  local dir = M.root .. "/.kwik/logs/record"
+  kwik.fs.mkdir(dir)
+  local out = dir .. "/" .. page .. ".mp4"
+  local code = cli.main({
+    "record", M.root,
+    "--book", book,
+    "--page", page,
+    "--fps", tostring(M.record_fps),
+    "--seconds", tostring(M.record_hold),
+    "--out", out,
+  })
+  if code ~= 0 then
+    return nil, "kwik record exited " .. tostring(code)
+  end
+  if not kwik.fs.is_file(out) then
+    return nil, "no recording at " .. out
+  end
+  return out
+end
+
+-- record_summary() -> { recorded, failed, fps, hold } | nil
+function M.record_summary()
+  if not M.record then
+    return nil
+  end
+  return {
+    recorded = M.recorded,
+    failed = M.record_failed,
+    fps = M.record_fps,
+    hold = M.record_hold,
+  }
+end
+
 -- remember()/restore(): keep the caller's main.lua so the spec leaves the
 -- project exactly as it found it.
 function M.remember()
@@ -138,6 +223,9 @@ function M.open(book, page, timeout)
   M.remember()
   scaffold.set_env(M.root, "book", book)
   scaffold.set_env(M.root, "page", page)
+  if M.record then
+    ensure_http_server()
+  end
 
   local last = nil
   for attempt = 1, 3 do
@@ -161,6 +249,20 @@ function M.open(book, page, timeout)
 
     shell.run("sleep 2")
     text = kwik.fs.read(log_path) or text
+
+    -- Record the loaded page before the Simulator is stopped (SPEC.md §25.11).
+    -- A recording failure is a warning, never a page failure.
+    if M.record and M.loaded(text) and not M.error(text) then
+      local recorded, reason = record_page(book, page)
+      if recorded then
+        M.recorded = M.recorded + 1
+        log.note("recorded %s/%s → %s", book, page, recorded)
+      else
+        M.record_failed = M.record_failed + 1
+        log.warn("recording %s/%s failed: %s", book, page, tostring(reason))
+      end
+    end
+
     M.stop()
 
     if text:find("Loading project from", 1, true) then

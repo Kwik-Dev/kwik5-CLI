@@ -82,6 +82,7 @@ run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate
 test    --dir <path>   --lunatest <path>   --verbose   --json
+        --record   --record-fps <n>   --record-hold <s>
 doctor  --solar2d <path>   --offline
 book    --project <path>   --json
 book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
@@ -639,8 +640,8 @@ exit 4 when it is unreachable. The route lives in the plugin (`kwik/server/index
 
 ### Simulator recording (`kwik record`)
 
-> Implemented (ROADMAP 3.2). The contract is **[SPEC.md](SPEC.md) §25**; the design background is
-> [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md). `kwik test test/e2e --record` is 3.3.
+> Implemented (ROADMAP 3.2–3.3). The contract is **[SPEC.md](SPEC.md) §25**; the design background
+> is [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md).
 
 Record the Simulator to a video so an animation or interaction can be reviewed (and analyzed by
 an AI) afterwards. Like `screenshot`, the capture happens **inside** the Simulator — its server
@@ -662,6 +663,10 @@ $K record --book animation --page blink --frames 60 --keep-frames --json
   `fps` and `frames` are reported, so dropped frames are visible but not a failure.
 - The frames are deleted after a successful assembly unless `--keep-frames`. Exit 3 when the
   server or `ffmpeg` fails, exit 4 when the server is unreachable.
+- **`kwik test test/e2e --record`** records every e2e page: `--record` (with `--record-fps`, default
+  15, and `--record-hold`, default 2 s) makes `test/e2e/e2e_support.lua` record each page around its
+  `kwik run` and write `<project>/.kwik/logs/record/<page>.mp4`. The e2e result is unchanged; a
+  failed recording is a warning, not a page failure.
 
 ## Run, inspect, update
 

@@ -11,7 +11,7 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 25 open — 5 High, 9 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
+Summary: 26 open — 6 High, 9 Medium, 11 Low. Issues **#2**, **#6** and **#21** are fixed and
 issue **#1** is parked as a future consideration; all four are kept in place for reference.
 
 ---
@@ -357,6 +357,22 @@ ERROR: Runtime error …: module 'App.asset.components.video_png.layers.rect_0_v
 derivation cannot know from the file name alone — the plugin should take it from the scene's
 `class={ … }` entry. Found by the reference book's e2e run (`asset/video_png`); the reference's
 class pins `M.layerMod = "App.asset.components.video_png.layers.rect_0"` as the workaround.
+
+---
+
+## Upstream — `kwik5-plugin` recording
+
+## #33 — the recording capture timer fires once  [High] [verified]
+
+`kwik/server/controller/recordingManager.lua` schedules its capture loop with
+`timer.performWithDelay(delay, callback)`. Solar2D's `iterations` argument defaults to **1**, so the
+callback runs once: the recording stops after a single frame and `GET /api/recording/status` keeps
+reporting `{recording=true, frame=1}` until `stop`, which then returns `frames=1`. The CLI assembles
+that into a one-frame `.mp4` (observed: 2104 B, `ffprobe` duration 0.067 s).
+
+The fix is the trailing `-1` (repeat forever) — `timer.performWithDelay(delay, callback, -1)`, which
+SPEC §25.4 now shows. Found by the real-Simulator acceptance of `kwik record` (SPEC §25.12.1) on
+2026-10-01; it blocks `kwik test test/e2e --record` producing useful videos.
 
 ---
 

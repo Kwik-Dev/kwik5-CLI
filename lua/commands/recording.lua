@@ -74,6 +74,15 @@ local function get_json(ctx, base, path)
   return value
 end
 
+-- ffmpeg_available() -> bool
+--
+-- `lib.shell.available` probes with `<name> --version`, but ffmpeg only accepts
+-- the single-dash `-version` (it exits 8 on `--version`), so the generic probe
+-- reports a false negative. Ask the shell where ffmpeg is instead.
+local function ffmpeg_available()
+  return shell.run("command -v ffmpeg >/dev/null 2>&1") == 0
+end
+
 -- remove_frames(ctx, base) -> bool
 --
 -- `DELETE /api/recording` removes the frame files. Best effort: a failure to
@@ -256,7 +265,7 @@ function M.run(ctx)
       "is the Simulator running the project? `kwik run <project>`")
   end
 
-  if not shell.available("ffmpeg") then
+  if not ffmpeg_available() then
     log.failure(3, "ffmpeg is not on PATH",
       "the frames are kept in " .. tostring(dir) .. "; install ffmpeg (e.g. brew install ffmpeg)")
   end

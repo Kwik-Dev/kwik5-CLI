@@ -60,6 +60,7 @@ working template for 1.2's all-or-nothing rule.
 | 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach — **done** for the layer classes (video, video_png, particles, sprite, web, sync) **and** the page-level `--class audio` component | 2.2, upstream #24–#26/#29 | L (2d) |
 | 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` — **done** | 2.3 | M (1.5d) |
 | 2.5 | `test/internal/asset/` + golden `show --json` — **done** (`show`/`list`/`check`/`link`/`unlink`/`sync`/`layer --asset`/`audio`) | 2.2–2.4 | M (1.5d) |
+| 2.6 | Public spec suites for every class and action command, using `kwik5-sample-books` as the reference checkout | 2.1–2.5, `test/README.md` patterns | M (1–2d) |
 | 2.U | Upstream: single-line template fixes #24–#26, `layerMod` #29 | — | S (1d, plugin) |
 
 Key ordering fact: **2.1/2.2 do not need the upstream fixes** and give immediate value
@@ -81,7 +82,7 @@ not a serial one.
 | 3.0 | **done** — SPEC §25 (contract + resolved §10), the §5 line and the README section; the `help.lua` line lands with 3.2 | CLI | — |
 | 3.1 | **done** — `recordingManager.lua` routes + capture loop (plugin, `~/GitHub/kwik5-plugin` @ `a1b1485`) | plugin | M (1–1.5d) |
 | 3.2 | **done** — `kwik record` + ffmpeg assembly + exit codes (`lua/commands/recording.lua`) | CLI | L (1.5–2d) |
-| 3.3 | `kwik test test/e2e --record` + `--record-hold` | CLI | M (1d) |
+| 3.3 | **done** — `kwik test test/e2e --record` + `--record-fps`/`--record-hold` (`lua/commands/test.lua`, `test/e2e/e2e_support.lua`) | CLI | M (1d) |
 
 Batch 3.1 with 2.U in one plugin session.
 
@@ -250,8 +251,9 @@ output path, and `--stop` + a `status` route).
 
 **Phase 2 is done** — `list`/`show`/`check`, `link`/`unlink` (layer classes and the page-level
 `--class audio`), `sync` (+`--prune`) and `--asset` on `layer add`/`set` are implemented on
-`feat/asset`, with the golden fixture green. **Phase 3.1–3.2 are done** (`kwik record`: the plugin
-routes at `a1b1485` and the CLI `lua/commands/recording.lua`). Next: **3.3**
-(`kwik test test/e2e --record`), **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`), or
-**Phase 6.A** (`kwik editor` — headless CLI half, which can be built against a stub server without
-waiting on the plugin) — plus landing the open PRs #16/#17 and pushing `feat/asset`.
+`feat/asset`, with the golden fixture green. **Phase 3 is done** (`kwik record`: the plugin routes at
+`a1b1485`, the CLI `lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
+`test/e2e/e2e_support.lua`). Next: **Phase 4** (nested layers, which rewrites `lua/lib/scene.lua`),
+**Phase 6.A** (`kwik editor` — headless CLI half, buildable against a stub server without waiting on
+the plugin), or the plugin-side fix that makes `kwik record` capture more than one frame
+(`timer.performWithDelay(…, -1)`) — plus landing the open PRs #16/#17 and pushing `feat/asset`.
