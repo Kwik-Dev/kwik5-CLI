@@ -47,8 +47,10 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command set` / `kwik command remove` | edit a command's action list / remove a command action from pages |
-| `kwik asset` / `kwik asset link` | *(planned, SPEC.md §23)* list a book's asset files / bind one to a layer's class and update `assets/model.lua` |
-| `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
+| `kwik asset` / `kwik asset show` | list a book's asset files, linked and unreferenced / print `assets/model.lua`: entries, paths, links |
+| `kwik asset check` | report broken/dangling/unlinked/stale/duplicate entries across `model.lua`, the code and the files (exit 3, writes nothing) |
+| `kwik asset link` / `kwik asset unlink` | *(planned, SPEC.md §23)* bind a file to a layer's class and update `assets/model.lua` / drop the link |
+| `kwik asset sync` | *(planned, SPEC.md §23)* reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
@@ -61,9 +63,9 @@ K=$PWD/kwik    # shorthand used throughout this document
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
-`kwik asset` and the `--asset` flag are specified in **[SPEC.md](SPEC.md) §23** and are **not
-implemented yet** — the **Asset library** section below is the planned usage, kept next to the
-commands it completes.
+`kwik asset`'s read-only verbs (`list`, `show`, `check`) are implemented (**SPEC.md §23**);
+`link`/`unlink`/`sync` and the `--asset` flag are **not implemented yet** — those parts of the
+**Asset library** section below are the planned usage.
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
@@ -108,8 +110,9 @@ command add <name>   --from <module.lua> | --actions <json> | --actions-file <pa
 command set <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 command remove <name>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
-asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --json   --project <path>
-asset show [<book>] [<folder>]   --json   --project <path>
+asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --folder <name>
+           --json   --project <path>
+asset show [<book>] [<folder>]   --folder <name>   --json   --project <path>
 asset check [<book>]   --json   --project <path>
 asset link <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
            --type <short|long|sync>   --copy   --no-attach   --force   --dry-run   --json
@@ -451,8 +454,9 @@ defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
-> **Not implemented yet.** This is the specified usage, kept here next to `layer`/`command`
-> because it completes them. Until it ships, a class that names an audio/video/particle asset
+> **`list`, `show` and `check` are implemented; `link`/`unlink`/`sync` and `--asset` are not
+> yet.** The read-only verbs never write: `check` is the consistency report and exits 3 when it
+> finds anything. Until `link` ships, a class that names an audio/video/particle asset
 > (`M.properties.url`, `M.properties.filename`) and `<book>/assets/model.lua` are edited by hand.
 
 A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,

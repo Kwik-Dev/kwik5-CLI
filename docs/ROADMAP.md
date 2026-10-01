@@ -55,8 +55,8 @@ working template for 1.2's all-or-nothing rule.
 
 | # | Task | Depends on | Effort |
 |---|---|---|---|
-| 2.1 | `lua/lib/asset.lua` (Lua-literal `model.lua` reader) + **`asset show`** | fixture | M (1–1.5d) |
-| 2.2 | **`asset list`** (scan rules) + **`asset check`** (read-only report, exit 3) — first green run on `test/reference-books` | 2.1 | M (1.5–2d) |
+| 2.1 | **done** — `lua/lib/asset.lua` (Lua-literal `model.lua` reader) + **`asset show`** | fixture | M (1–1.5d) |
+| 2.2 | **done** — **`asset list`** (scan rules) + **`asset check`** (read-only report, exit 3) — first green run on `test/reference-books` | 2.1 | M (1.5–2d) |
 | 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach | 2.2, upstream #24–#26/#29 | L (2d) |
 | 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` | 2.3 | M (1.5d) |
 | 2.5 | `test/internal/asset/` + golden `show --json` | 2.2–2.4 | M (1.5d) |
@@ -65,6 +65,11 @@ working template for 1.2's all-or-nothing rule.
 Key ordering fact: **2.1/2.2 do not need the upstream fixes** and give immediate value
 (`check` green on the fixture). **2.3 cannot be trusted for `video_png`/`sprite`/`sync` until
 #24–#26/#29 land** — do 2.U before 2.3, or ship 2.1/2.2 and gate 2.3.
+
+Landed with 2.1–2.2 (`feat/asset`): `lua/lib/asset.lua`, `lua/commands/asset.lua`, the registration
+in `lua/cli.lua`/`help.lua`/`README.md`, `test/internal/asset/` (`show`/`list`/`check` specs) and the
+golden `test/go/asset_test.go` + `test/go/testdata/asset_model.expected.json`. 2.5's `link`/`sync`
+specs remain.
 
 ## Phase 3 — `kwik record` (medium; parallelizable with Phase 2)
 

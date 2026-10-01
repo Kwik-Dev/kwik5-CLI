@@ -18,6 +18,7 @@ local COMMANDS = {
   page = "commands.page",
   layer = "commands.layer",
   command = "commands.command",
+  asset = "commands.asset",
   interact = "commands.interact",
   request = "commands.request",
   screenshot = "commands.screenshot",
