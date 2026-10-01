@@ -22,7 +22,14 @@ kwik command add actWitch --book interaction --pages button --project $PROJECT -
 kwik layer add kwkcover --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#202020ff'
 kwik layer add kwkwitch --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ffffffff' --class button --action onTap=actWitch
 kwik layer add kwkmask --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#00c000ff'
-kwik layer add readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff' --class button --action onTap=actEn
+# `readMe` is a nested group: a parent whose `en`/`ja`/`pt`/`sp` children carry
+# their own geometry and classes (SPEC.md §26). The parent is a plain stand-in;
+# `en`/`ja` bind the language commands, `pt`/`sp` have no class.
+kwik layer add readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff'
+kwik layer add en --parent readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff' --class button --action onTap=actEn
+kwik layer add ja --parent readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff' --class button --action onTap=actJp
+kwik layer add pt --parent readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff'
+kwik layer add sp --parent readMe --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff8000ff'
 kwik layer add Candice --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#3050a080'
 kwik layer add langTxt --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ffff00ff'
 kwik layer add over --book interaction --pages button --project $PROJECT --image $GEOM --dummy-color '#ff00ffff'

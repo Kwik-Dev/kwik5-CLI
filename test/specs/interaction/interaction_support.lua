@@ -250,8 +250,10 @@ local function expand_geometry(commands, page)
   local out = {}
   for _, command in ipairs(commands) do
     local name = command:match("layer add%s+([%w_]+)")
+    local parent = command:match("%-%-parent%s+([%w_]+)")
+    local target = name and (parent and (parent .. "/" .. name) or name)
     out[#out + 1] = command:gsub("%$GEOM", function()
-      return name and M.image_flags(page, name) or ""
+      return target and M.image_flags(page, target) or ""
     end)
   end
   return out
@@ -385,13 +387,21 @@ function M.model_from_module(source)
 end
 
 -- reference_layer_specs(page) -> { { name, classes }, … } from the scene's
--- `layers` list (lib.scene reads both scene shapes)
+-- `layers` list, nested layers included as `parent/child` (lib.scene reads both
+-- scene shapes and the nesting, SPEC.md §26)
 function M.reference_layer_specs(page)
   local entries = scene.parse(read(M.reference_scene(page))) or {}
   local out = {}
-  for _, e in ipairs(entries) do
-    out[#out + 1] = { name = e.name, classes = e.classes }
+  local function visit(list, prefix)
+    for _, e in ipairs(list) do
+      local name = prefix and (prefix .. "/" .. e.name) or e.name
+      out[#out + 1] = { name = name, classes = e.classes }
+      if e.children then
+        visit(e.children, name)
+      end
+    end
   end
+  visit(entries, nil)
   return out
 end
 
@@ -854,14 +864,16 @@ function M.page_tests(suite, page, commands, extra, opts)
       guard()
       for _, line in ipairs(recipes[page]) do
         local name = line:match("layer add%s+([%w_]+)")
+        local parent = line:match("%-%-parent%s+([%w_]+)")
         local class = line:match("%-%-class%s+([%w_]+)")
         local action = line:match("%-%-action%s+([^%s]+)")
         if name and class and action then
           local key, value = action:match("^([^=]+)=(.*)$")
+          local layer_path = parent and (parent .. "/" .. name) or name
           local src = read(M.book_dir() .. "/components/" .. page .. "/layers/"
-            .. name .. "_" .. class .. ".lua") or ""
+            .. layer_path .. "_" .. class .. ".lua") or ""
           lunatest.assert_true(src:find(key .. '%s*=%s*"' .. value .. '"') ~= nil,
-            name .. "_" .. class .. " should bind " .. key .. "=" .. value)
+            layer_path .. "_" .. class .. " should bind " .. key .. "=" .. value)
         end
       end
     end
