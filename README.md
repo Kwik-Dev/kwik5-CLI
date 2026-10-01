@@ -51,6 +51,8 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik book remove` / `kwik page remove` | detach a book from `main.lua` (`--force` deletes it) / delete pages, their files and their `index.lua` entries |
+| `kwik book rename` / `kwik page rename` | rename a book / a page, following the files and the references that name it |
+| `kwik layer rename` | rename a layer: its files, `_properties`, its class siblings, its assets and the references that name it |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
@@ -61,7 +63,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik help [topic]` | usage, or the action/class syntax reference (**SPEC.md §24**) |
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`; `delete`/`rm` →
-`remove` on `page` and `book`.
+`remove` and `mv` → `rename` on `page`, `book` and `layer`.
 
 `kwik asset` and the `--asset` flag are specified in **[SPEC.md](SPEC.md) §23** and are **not
 implemented yet** — the **Asset library** section below is the planned usage, kept next to the
@@ -92,6 +94,10 @@ page add  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --select   --dry-run   --json   --project <path>
 page remove  <page>…   --book <b>   --dry-run   --json   --project <path>
 book remove  <book>    --force   --dry-run   --json   --project <path>
+book rename  <book> <newName>   --force   --dry-run   --json   --project <path>
+page rename  <page> <newName>   --book <b>   --force   --dry-run   --json   --project <path>
+layer rename <layer> <newName> --pages <a,b>   --book <b>   --force   --dry-run   --json
+             --project <path>
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
@@ -326,6 +332,47 @@ book. `page delete` / `page rm` are aliases for `page remove`, and `book delete`
 still exports comes back on the next export (SPEC.md §20.4, §20.5 Q19). What is
 **not** export-owned — `commands/<page>/`, `models/<page>/`,
 `assets/images/<page>/` — stays removed.
+
+### Renaming a book, a page or a layer
+
+```bash
+$K book  rename MyBook ArtBook                  # App/MyBook -> App/ArtBook, env.book follows
+$K page  rename page1 cover --book ArtBook      # the five paths, index.lua, env.page, references
+$K layer rename hat cap --book ArtBook --pages page2   # files, _properties, assets, references
+$K layer rename hat cap --book ArtBook --pages page2 --force   # accept the reported references
+```
+
+A rename is worth more than `mv` because it knows every reference, and the whole
+plan is worked out and validated **before** anything moves:
+
+- **Book** — `App/<book>` → `App/<newName>`, plus `env.book` in `Solar2D/main.lua`
+  when it names that book (a book is loaded as `require("App." .. env.book …)`, so
+  that is the only reference).
+- **Page** — `assets/images/<page>`, `commands/<page>`, `components/<page>`,
+  `models/<page>` and `<page>.lua`; the scene name in `index.lua` (edited in
+  place); `env.page` when it selects that page; and every `<page>/<layer>`
+  reference in the book — the shared-asset `name` the plugin derives `imagePath`
+  from, the page's own layer files included.
+- **Layer** — `layers/<layer>.lua`, its `_properties.lua` override, every
+  `<layer>_<class>.lua` sibling, the scene key, the image with its `@2x`/`@4x`
+  variants and the `path` class's `<layer>_Path_open.json`; then inside the
+  layer's own files `M.properties.name`, `M.properties.target` and `imagePath`,
+  and in the book a group's `members`, a joint's `bodyA`/`bodyB` and a command's
+  `<layer>_<class>` animation key.
+
+Every reference is found with the editor's **word boundary** rule (SPEC.md §21.1),
+never a blind substring replace, and every hit is **reported** with its file and
+line. A reference the command did not expect — a bare layer name in a group or a
+joint — needs `--force`; without it the command prints the plan and exits 3, having
+written nothing. A longer name that merely contains the layer's name
+(`gp_hat_snowmn`, `hat_pivot`) is reported and **left alone**: renaming a group or
+  a joint is a different operation (SPEC.md §21.6 Q26).
+
+An **existing destination is always refused**, exit 3, with or without `--force`
+(`App/<newName>`, `<newName>.lua`, `layers/<newName>.lua`, …), and so is a name that
+is empty, contains `/`, `.` or whitespace, or is the old name itself. No `.bak`
+file is written — git is the undo. `--dry-run` prints the whole plan (every move,
+every rewrite, every hit) and writes nothing.
 
 ## Layer CRUD
 

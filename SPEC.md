@@ -1394,10 +1394,10 @@ layer or class file? Useful for propagating one tuned layer across pages; not v1
 
 ## 21. Renaming (`kwik book|page|layer rename`)
 
-Status: **partially implemented.** `book rename` and `page rename` are done
-(`lua/commands/{book,page}.lua`, `lua/lib/rename.lua`, `test/internal/rename/`);
-`layer rename` is the next commit on the same branch. Third of the family: §19
-creates, §20 modifies and removes, this renames.
+Status: **implemented.** `book rename`, `page rename` and `layer rename` are done
+(`lua/commands/{book,page,layer}.lua`, `lua/lib/rename.lua`,
+`test/internal/rename/`). Third of the family: §19 creates, §20 modifies and
+removes, this renames.
 
 ### 21.1 What the editor does today (verified)
 
@@ -1518,15 +1518,26 @@ are keyed by page name rather than naming it inside, and a page's scene does not
 exporter's `name` field is commented out in its template).
 
 **`layer rename`** — `layers/<layer>.lua`, **`layers/<layer>_properties.lua`** (*fixing 21.2.3*),
-`layers/<layer>_<class>.lua` for every class; the layer key in each page's scene
-(`{ <layer> = { … } }`); `assets/images/<page>/<layer>{,@2x,@4x}.{png,jpg}`; and inside those
-files `M.properties.name` / `M.properties.target` plus other word-boundary hits, reported rather
-than blind-replaced (*fixing 21.2.4*).
+`layers/<layer>_<class>.lua` for every class sibling on disk; the layer key in each selected page's
+scene (`{ <layer> = { … } }`) and its assets
+`assets/images/<page>/<layer>{,@2x,@4x}.{png,jpg,jpeg}` plus `<layer>_Path_open.json` (§21.5); and
+the references in the book's `components/**/*.lua` and in the selected pages' `commands/**`, each
+hit reported rather than blind-replaced (*fixing 21.2.4*). Inside the layer's own files the bare
+name is its own: `M.properties.name`, `M.properties.target`, `M.imagePath` and the `path` class's
+`path.filename` all follow (*fixing 21.2.4*).
 
 Ambiguity is reported, never guessed: a word-boundary hit in a file the command did not expect is
 listed for the user to accept or ignore, and `--force` is what accepts it (Q28). The list is
 printed before the refusal, so `--force` is a copy-paste away. Q26 answers which kinds have such
-hits.
+hits; the four outcomes a hit can have are spelled out in `lib.rename.scan`:
+
+| Hit | Outcome |
+| --- | --- |
+| the name inside the file that owns it, or `<P>/<name>` where P is a page being renamed | rewritten, reported |
+| a bare name elsewhere in a page being renamed (`groups/`, `joints/`, `commands/`) | reported; `--force` rewrites it |
+| `<Q>/<name>` where Q is *another* page — that page's own asset of the same name | reported and **left alone** |
+| a longer name that merely contains it (`gp_hat_snowmn`, `hat_pivot`) in a group or a joint | reported and **left alone** — that is the component's own name |
+| another page's bare layer name | not a reference; not printed |
 
 ### 21.5 Corrections this investigation forces on §19 and §20
 
@@ -1553,19 +1564,72 @@ hits.
   implying the change is permanent — and the same rule decides *what* a rename scans and what it
   does with a hit: the references the exporter owns are still worth updating, but the project that
   has not been re-exported yet is the case a rename is really for.
+- **§21.4 — `<layer>_Path_open.json` is an asset a `layer rename` must move too.**
+  `layer add --class path` writes `assets/images/<page>/<layer>_Path_open.json` and fills the class
+  template's `path.filename` with it (`lib/classes.lua` `opts.path_filename`,
+  `template/…/animation/layer_path.lua:120`), so the file name carries the layer name exactly as
+  the image does. It joins `<layer>{,@2x,@4x}.{png,jpg,jpeg}` in the move list.
 
 ### 21.6 Open questions
 
 **Q25.** Class rename: its own noun (`kwik class rename …`) or a modifier on the layer
-(`kwik layer rename <layer> --class <old> --to <new>`)?
+(`kwik layer rename <layer> --class <old> --to <new>`)? — **still open, and out of scope for
+§21.** `layer rename` renames `<layer>_<class>.lua` because the *layer* half of the name changed;
+renaming the class half is a different operation on the same file prefix, and `kwik class rename`
+would need its own verb, its own scene `class={ … }` edit and its own reference scan (a class name
+appears only inside its own file, so the scan is small — but the file-name coupling is what makes
+the API question worth settling first). No `--class`/`--to` modifier was added.
 
-**Q26.** Which other component kinds reference a layer by name — `groups/`, `joints/`, timers,
-variables? The editor has separate rename scripts for each, which suggests independence, but a
-joint or group referencing a renamed layer would need the same treatment. Needs a file-level
-answer before `layer rename` can claim to be complete.
+**Q26. Which other component kinds reference a layer by name?** Answered at file level
+(2026-10-01), and the answer is **groups and joints, not timers or variables**:
+
+- **`groups/` — yes.** `groups/<group>.lua` carries `members = { "<layer>", … }`:
+  `~/GitHub/kwik5-sample-books/Solar2D/App/snowMan/components/page2/groups/gp_hat_snowmn.lua:5`
+  is `"hat"`; `…/App/page/components/group/groups/group0.lua:4-6` is `"ellipse_0", "rect_0"`
+  (the plugin documents the same shape in `kwik/components/kwik/page_group.lua`:
+  `"members":["copyright", "star"]`). A group's *class* file can also target a layer —
+  `groups/gp_hat_snowmn_linear.lua:30` has `target = "gp_hat_snowmn"`.
+- **`joints/` — yes.** `physics/components/weld/joints/rect_0_rect_1_weld.lua` names both bodies
+  (`bodyA = "rect_0"`, `bodyB = "rect_1"`) and reaches them through the scene
+  (`local rect_0 = UI.sceneGroup["rect_0"]`); `…/touch/joints/rect_0_touch.lua` uses `body`
+  instead. Its own **file name** is built from the layer names too
+  (`rect_0_rect_1_pivot.lua`), as is its `self.name`, and the plugin's defaults agree
+  (`kwik/components/kwik/page_physicsJoint.lua`: `bodyA`/`bodyB`).
+- **`timers/` — no.** `template/components/pageX/timer/timer.lua` and every real file
+  (`App/page/components/timer/timers/printAct.lua`, `App/physics/components/*/timers/…`) carry
+  `name`, `properties.{delay,iterations}` and `actions` only, and the runtime reads only those
+  (`kwik/components/kwik/page_timer.lua`). There is no field a layer name could sit in.
+- **`variables/` — no.** `template/components/pageX/variable/variable.lua` and
+  `App/page/components/variable/variables/myvar1.lua` carry `name`,
+  `properties.{isAfter,isLocal,isSave,value,valueType}` only.
+- **`commands/` — yes, indirectly.** A command action can name a layer's *animation key*:
+  `snowMan/commands/page1/action_sman.lua:21` is `UI.animations["snowman_tremble"]`, and its
+  embedded model (`:28`) is `"target":"snowman_tremble"` — the key is
+  `target .. "_" .. class` (`…/groups/gp_hat_snowmn_linear.lua`), i.e. `<layer>_<class>`.
+
+What `layer rename` therefore does, and why: it reads every page's `components/**` (a shared-asset
+`<page>/<layer>` can live in *another* page's override) plus the renamed pages' `commands/**`, and
+classifies each hit by the table in §21.4. Group members, joint bodies and command animation keys
+are rewritten with `--force`; a group's or joint's own name (`gp_hat_snowmn`, `hat_pivot`) is
+reported and left alone, because renaming a group or a joint is not what was asked for and their
+file names would go stale; `timers/` and `variables/` produce no hits, which is the evidence above.
+
+A **qualified hit** deserves its own note, because the sample books contain the trap: page2's
+`Layer_1_properties.lua` is overridden by `name = "page1/Layer_1"`, i.e. it points at *page1's*
+asset, not at page2's layer of the same name. Renaming page1's layer rewrites that reference
+(the asset it names is the one that moves); renaming page2's layer reports it and leaves it alone,
+which is what `snowMan` really needs. The first run of this command against a copy of the sample
+books is what surfaced it.
+
+The specs cover a group member, a joint body, a command key, the cross-page asset in both
+directions and another page's same-named layer (`test/internal/rename/layer_rename_spec.lua`).
 
 **Q27.** Should the CLI port renames for the other component kinds (`group`, `joint`, `timer`,
-`variable`, `audio`) in v1, or only book/page/layer? The templates exist for all eight.
+`variable`, `audio`) in v1, or only book/page/layer? — **only book/page/layer** (v1, settled). The
+templates exist for all eight, but the other five are the editor's own concepts: a group's or a
+joint's rename renames *its* file and *its* scene entry (§21.4's `groups`/`joints` entries), which
+is a `group rename`/`joint rename` of its own, not a side effect of a layer rename. §21.4 says
+which of their references a layer rename follows.
 
 **Q28.** `--force` on a rename: does it mean "accept ambiguous replacements" (as §21.4 assumes),
 "overwrite an existing destination", or both? — **resolved: accept ambiguous replacements only.**

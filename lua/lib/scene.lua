@@ -301,6 +301,37 @@ function M.remove(src, name)
   return before .. src:sub(e.last + 1)
 end
 
+-- rename(src, name, new_name) -> new src | nil, reason
+--
+-- The layer key inside its scene entry, changed in place: only the key is
+-- touched, so the entry's formatting, its commented-out clauses and the rest of
+-- the scene survive (SPEC.md §21.4). nil when the layer is not there, or when the
+-- entry does not start with it.
+--
+-- The key is located by the same prefix `parse` reads
+-- (`^%s*{%s*[%w_]+`), so a byte is never matched inside a longer key: an entry
+-- named `hat` is only reached when the scene's entry really is `hat`.
+function M.rename(src, name, new_name)
+  local e = M.find(src, name)
+  if not e then
+    return nil, "no layer " .. name
+  end
+
+  local text = src:sub(e.first, e.last)
+  local prefix = text:match("^(%s*{%s*)")
+  local start = #prefix + 1
+  if text:sub(start, start + #name - 1) ~= name then
+    return nil, "cannot find the layer's table in its scene entry"
+  end
+  if text:sub(start + #name, start + #name):match("[%w_]") then
+    return nil, "cannot find the layer's table in its scene entry"
+  end
+
+  return src:sub(1, e.first - 1)
+    .. prefix .. new_name .. text:sub(start + #name)
+    .. src:sub(e.last + 1)
+end
+
 -- set_classes(src, name, classes) -> new src | nil, reason
 --
 -- With an empty list the `class= { … }` clause is removed entirely, so the

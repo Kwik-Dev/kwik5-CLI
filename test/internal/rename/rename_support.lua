@@ -24,9 +24,6 @@ local M = {}
 M.BOOK = "bookA"
 M.PAGE = "page1"
 M.PAGE2 = "page2"
-M.LAYER = "hat"
-M.CLASS = "linear"
-M.GROUP = "gp_hat"
 
 M.root = nil
 M.ready = false
@@ -36,7 +33,7 @@ local SCENE_ONE = [[local sceneName = ...
 --
 local scene = require('controller.scene').new(sceneName, {
     components = {
-      layers = { { bg={} }, { hat = { class= { "linear" } } } },
+      layers = { { bg={} }, { hat = { class= { "linear" } } }, { logo={} }, { Layer_1={} } },
       audios = { },
       groups = { { gp_hat = { class= { "linear" } } } },
       timers = { },
@@ -54,7 +51,7 @@ local SCENE_TWO = [[local sceneName = ...
 --
 local scene = require('controller.scene').new(sceneName, {
     components = {
-      layers = { { Layer_1={} } },
+      layers = { { Layer_1={} }, { hat={} } },
       audios = { },
       groups = { },
       timers = { },
@@ -83,6 +80,86 @@ M.class = "linear"
 M.properties = {
   target = "hat",
 }
+--
+return M
+]]
+
+-- A layer nothing else names: `layer rename` on it needs no `--force`.
+local LOGO = [[-- $weight=1
+local M = {}
+M.properties = {
+  name = "logo",
+}
+M.imagePath   = "page1/logo.png"
+--
+return M
+]]
+
+local LOGO_PROPS = [[local parent,root, M = newModule(...)
+M.properties = {
+  name = "logo",
+}
+--
+return M
+]]
+
+-- The `path` class's curve, whose file name carries the layer name: `layer add
+-- --class path` writes it and fills the class template's `path.filename` with it.
+local HAT_PATH = [[local parent,root, M = newModule(...)
+M.class = "path"
+M.properties = {
+  target = "hat",
+}
+M.path = {
+  filename = "hat_Path_open.json",
+}
+--
+return M
+]]
+
+-- page1's own Layer_1; page2 overrides its own Layer_1 with `page1/Layer_1`.
+local CROSS = [[-- $weight=2
+local M = {}
+M.properties = {
+  name = "Layer_1",
+}
+M.imagePath   = "page1/Layer_1.png"
+--
+return M
+]]
+
+local CROSS_PROPS = [[local parent,root, M = newModule(...)
+M.properties = {
+  name = "Layer_1",
+}
+--
+return M
+]]
+
+-- A command action targeting the layer's animation key `<layer>_<class>`
+-- (the plugin registers it as `target .. "_" .. class`): the one place where a
+-- longer name containing the layer's name really does follow the layer.
+local COMMAND = [[local AC = require("commands.kwik.actionCommand")
+--
+function AC:new()
+  local command = {}
+  function command:execute(params)
+    local obj = params.UI.animations["hat_linear"]
+  end
+  return command
+end
+--
+return AC
+]]
+
+-- page2's own `hat`: a different layer with the same name, which renaming
+-- page1's `hat` must leave byte-identical.
+local PAGE2_HAT = [[-- $weight=3
+local M = {}
+M.properties = {
+  name = "hat",
+}
+M.imagePath   = "page2/hat.png"
 --
 return M
 ]]
@@ -264,17 +341,28 @@ end
 -- page_one_files(page) writes what page1 owns, under whatever name is asked for,
 -- so a test can build the "already exists" case too.
 local function page_one_files(page)
-  local dir = M.book_dir() .. "/components/" .. page
-  kwik.fs.write(dir .. "/layers/hat.lua", HAT)
-  kwik.fs.write(dir .. "/layers/hat_linear.lua", HAT_CLASS)
-  kwik.fs.write(dir .. "/layers/hat_properties.lua", HAT_PROPS)
-  kwik.fs.write(dir .. "/groups/gp_hat.lua", GROUP)
-  kwik.fs.write(dir .. "/joints/hat_pivot.lua", JOINT)
-  kwik.fs.write(M.book_dir() .. "/commands/" .. page .. "/actHat.lua", "local M = {}\nreturn M\n")
+  local dir = M.book_dir() .. "/components/" .. page .. "/layers"
+  kwik.fs.write(dir .. "/hat.lua", HAT)
+  kwik.fs.write(dir .. "/hat_linear.lua", HAT_CLASS)
+  kwik.fs.write(dir .. "/hat_properties.lua", HAT_PROPS)
+  kwik.fs.write(dir .. "/hat_path.lua", HAT_PATH)
+  kwik.fs.write(dir .. "/logo.lua", LOGO)
+  kwik.fs.write(dir .. "/logo_properties.lua", LOGO_PROPS)
+  kwik.fs.write(dir .. "/Layer_1.lua", CROSS)
+  kwik.fs.write(dir .. "/Layer_1_properties.lua", CROSS_PROPS)
+  kwik.fs.write(M.book_dir() .. "/components/" .. page .. "/groups/gp_hat.lua", GROUP)
+  kwik.fs.write(M.book_dir() .. "/components/" .. page .. "/joints/hat_pivot.lua", JOINT)
+  kwik.fs.write(M.book_dir() .. "/commands/" .. page .. "/actHat.lua", COMMAND)
   kwik.fs.write(M.book_dir() .. "/models/" .. page .. "/commands/actHat.json", "{}\n")
-  kwik.fs.write(M.images_dir(page) .. "/hat.png", "png\n")
-  kwik.fs.write(M.images_dir(page) .. "/hat@2x.png", "png\n")
-  kwik.fs.write(M.images_dir(page) .. "/other.png", "png\n")
+
+  -- the assets whose names carry a layer name, and two it must not move:
+  -- `hat2.png` (a longer name) and `other.png` (a different layer entirely)
+  local images = M.images_dir(page)
+  for _, file in ipairs({ "hat.png", "hat@2x.png", "hat2.png", "other.png", "logo.png", "logo@2x.png" }) do
+    kwik.fs.write(images .. "/" .. file, "png\n")
+  end
+  kwik.fs.write(images .. "/hat_Path_open.json", "[]\n")
+  kwik.fs.write(images .. "/Layer_1.png", "png\n")
 end
 
 function M.build()
@@ -295,9 +383,12 @@ function M.build()
   kwik.fs.write(M.scene_path(M.PAGE2), SCENE_TWO)
   page_one_files(M.PAGE)
 
-  -- page2: its own layer, whose override points at page1's asset
+  -- page2: its own layers, one of which shares page1's asset by name
   kwik.fs.write(M.layers_dir(M.PAGE2) .. "/Layer_1.lua", "local M = {}\nreturn M\n")
   kwik.fs.write(M.layers_dir(M.PAGE2) .. "/Layer_1_properties.lua", SHARED)
+  kwik.fs.write(M.layers_dir(M.PAGE2) .. "/hat.lua", PAGE2_HAT)
+  kwik.fs.write(M.images_dir(M.PAGE2) .. "/hat.png", "png\n")
+  kwik.fs.write(M.images_dir(M.PAGE2) .. "/Layer_1.png", "png\n")
 end
 
 function M.prepare()
@@ -347,20 +438,6 @@ function M.bak_files()
   end
   walk(M.root)
   return out
-end
-
--- count(path, needle) -> occurrences of a plain substring
-function M.count(path, needle)
-  local data = M.read(path) or ""
-  local n, pos = 0, 1
-  while true do
-    local s = data:find(needle, pos, true)
-    if not s then
-      return n
-    end
-    n = n + 1
-    pos = s + 1
-  end
 end
 
 -- entry(obj, path) -> the reported edit/ambiguous entry for one path

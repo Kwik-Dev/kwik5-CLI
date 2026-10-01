@@ -1,9 +1,11 @@
--- commands/layer — list, add, set and remove layers (SPEC.md §19.9, §20).
+-- commands/layer — list, add, set, rename and remove layers (SPEC.md §19.9,
+-- §20, §21).
 --
 -- Layer CRUD. `add` creates a layer and inserts it into each page's scene;
 -- `set` writes properties to `<layer>_properties.lua` (or the class file), which
--- survives the next export; `remove` deletes the code and the scene entry;
--- bare `layer` lists what is there.
+-- survives the next export; `rename` renames the layer, its `_properties`, its
+-- class siblings, its assets and every reference that names it; `remove` deletes
+-- the code and the scene entry; bare `layer` lists what is there.
 --
 -- Shape is the default kind, because a shape needs no pixel asset. An image
 -- layer reuses an existing `assets/images/<page>/<layer>.{png,jpg,jpeg}` or gets
@@ -15,12 +17,13 @@ local classes = require("lib.classes")
 local layer = require("lib.layer")
 local log = require("lib.log")
 local project = require("lib.project")
+local rename = require("lib.rename")
 local scaffold = require("lib.scaffold")
 local scene = require("lib.scene")
 
 local M = {}
 
-local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer remove <layer>"
+local USAGE = "usage: kwik layer [list] | kwik layer add <layer> | kwik layer set <layer> [key=value…] [--props-file <path>] | kwik layer get <layer> | kwik layer diff <layer> --against <project> | kwik layer rename <layer> <newName> --pages <pages> | kwik layer remove <layer>"
 
 -- ---------------------------------------------------------------------------
 -- shared resolution
@@ -1386,6 +1389,273 @@ local function remove_layers(ctx, root)
 end
 
 -- ---------------------------------------------------------------------------
+-- rename
+-- ---------------------------------------------------------------------------
+
+-- asset_variant(file, name) -> bool
+--
+-- The image names that carry a layer's name: `<layer>.{png,jpg,jpeg}` and its
+-- `@2x`/`@4x` variants (SPEC.md §21.4). Exact stems only — the editor's own
+-- template lists these six, and a looser match would take a sibling layer's
+-- asset (`hat2.png`) with it.
+local function asset_variant(file, name)
+  local ext = file:match("%.(%w+)$")
+  if not ext or not ({ png = true, jpg = true, jpeg = true })[ext:lower()] then
+    return false
+  end
+  local stem = file:sub(1, #file - #ext - 1)
+  return stem == name or stem == name .. "@2x" or stem == name .. "@4x"
+end
+
+-- scan_role(path) -> the kind of file a reported hit was found in
+local function scan_role(path)
+  local kind = path:match("/components/[^/]+/([^/]+)/[^/]+")
+  if kind then
+    return kind
+  end
+  if path:match("/commands/[^/]+/") then
+    return "command"
+  end
+  return "reference"
+end
+
+-- rename_layer(ctx, root) — SPEC.md §21.4 and the Q26 answer.
+--
+-- Per page: the layer's own files (the generated layer, `_properties` and every
+-- class sibling — gaps 21.2.3 and 21.2.4), the assets whose names carry the
+-- layer, the layer key in the scene, and every reference in the book:
+--
+--   * `<page>/<layer>` — the asset path the plugin derives `imagePath` from — is
+--     rewritten wherever it lives, the other pages' overrides included;
+--   * a bare `<layer>` inside the layer's own files is its own name;
+--   * a bare `<layer>` anywhere else in a page being renamed is reported (a
+--     group's `members`, a joint's `bodyA`, a command's animation key) and needs
+--     `--force`, because a joint's *file name* and its scene entry also encode
+--     the layer name and a rewrite cannot fix those;
+--   * anything else is a different layer on another page, and is left alone.
+local function rename_layer(ctx, root)
+  local name = ctx.positional[2]
+  if name == nil or name == "" then
+    log.failure(1, "kwik layer rename needs a layer name", USAGE)
+  end
+  local new_name = rename.new_name_arg(ctx, "layer",
+    "for example: kwik layer rename hat cap --pages page2", 1)
+
+  local book_flag = args.value(ctx, "book")
+  local book_pos = ctx.positional[4]
+  if book_flag and book_pos then
+    log.failure(1, "kwik layer rename takes <book> or --book, not both", USAGE)
+  end
+  local book, source = scaffold.resolve_book(root, { flag = book_flag, positional = book_pos })
+  if not book then
+    log.failure(3, "cannot tell which book to use: " .. source, "pass --book <book>")
+  end
+
+  if not scaffold.valid_name(name) then
+    log.failure(1, "invalid layer name " .. tostring(name),
+      "a layer name cannot be empty or contain a path separator")
+  end
+  local ok, reason = rename.validate(new_name, name)
+  if not ok then
+    log.failure(3, reason, "nothing was renamed")
+  end
+  local key_ok, key_reason = rename.layer_name(new_name)
+  if not key_ok then
+    log.failure(3, key_reason, "nothing was renamed")
+  end
+
+  local pages = scaffold.collect_pages(args.list(ctx, "pages"), {})
+  if #pages == 0 then
+    local first = book_pages(root, book)[1] or "page1"
+    log.failure(1, "which pages? `kwik layer rename` needs --pages",
+      "for example: kwik layer rename " .. name .. " " .. new_name .. " --pages " .. first)
+  end
+
+  local plan = rename.new_plan("layer", name, new_name)
+  plan.book = book
+  plan.pages = pages
+  plan.dry_run = args.bool(ctx, "dry-run")
+  plan.force = args.bool(ctx, "force")
+
+  -- Plan every page before writing anything (the §20.3 all-or-nothing rule):
+  -- the scene, the layer's own files, and the assets that carry its name.
+  local own, selected, joint_hits = {}, {}, false
+  for _, page in ipairs(pages) do
+    local src, path = read_scene(root, book, page)
+    if not src then
+      log.failure(3, path, "nothing was renamed")
+    end
+    local entries, perr = scene.parse(src)
+    if not entries then
+      log.failure(3, path .. ": " .. perr, "nothing was renamed")
+    end
+    if not scene.find(src, name) then
+      local listed = {}
+      for _, e in ipairs(entries) do
+        listed[#listed + 1] = e.name
+      end
+      log.failure(3, path .. " has no layer " .. name,
+        "nothing was renamed; " .. page .. " has: "
+          .. (#listed > 0 and table.concat(listed, ", ") or "(no layers)"))
+    end
+    if scene.find(src, new_name) then
+      log.failure(3, path .. " already has a layer " .. new_name,
+        "nothing was renamed; choose a name this page does not use")
+    end
+    selected[page] = true
+
+    local updated, rerr = scene.rename(src, name, new_name)
+    if not updated then
+      log.failure(3, path .. ": " .. tostring(rerr), "nothing was renamed")
+    end
+    plan.edits[#plan.edits + 1] = {
+      path = path, role = "scene", page = page, hits = {}, renamed = true, text = updated,
+    }
+
+    -- The layer's own files. A sibling that names *another* layer of the page
+    -- (`hat_backup.lua` while `hat_backup` is a scene key) is left alone.
+    local keys = {}
+    for _, e in ipairs(entries) do
+      keys[e.name] = true
+    end
+
+    local dir = layers_dir(root, book, page)
+    local prefix = name .. "_"
+    for _, file in ipairs(kwik.fs.list(dir) or {}) do
+      local kind
+      if file == name .. ".lua" then
+        kind = "layer"
+      elseif file == name .. "_properties.lua" then
+        kind = "properties"
+      elseif file:sub(1, #prefix) == prefix and file:match("%.lua$") then
+        local stem = file:sub(1, -5)
+        if not keys[stem] then
+          kind = "class:" .. file:sub(#prefix + 1, -5)
+        end
+      end
+      if kind then
+        local to = dir .. "/" .. new_name .. file:sub(#name + 1)
+        if kwik.fs.exists(to) then
+          log.failure(3, to .. " already exists",
+            "nothing was renamed; an existing destination is always refused (--force included)")
+        end
+        rename.add_move(plan, dir .. "/" .. file, to, kind, page)
+        own[dir .. "/" .. file] = { to = to, kind = kind, page = page }
+      end
+    end
+
+    -- The assets that carry the layer name: the image with its @2x/@4x
+    -- variants, and the `path` class's curve (`layer add --class path` writes
+    -- `<layer>_Path_open.json`, and the class template names it).
+    local images = root .. "/Solar2D/App/" .. book .. "/assets/images/" .. page
+    for _, file in ipairs(kwik.fs.list(images) or {}) do
+      if file == name .. "_Path_open.json" or asset_variant(file, name) then
+        local to = images .. "/" .. new_name .. file:sub(#name + 1)
+        if kwik.fs.exists(to) then
+          log.failure(3, to .. " already exists",
+            "nothing was renamed; an existing destination is always refused (--force included)")
+        end
+        rename.add_move(plan, images .. "/" .. file, to, "asset", page)
+      end
+    end
+  end
+
+  -- The references. The whole book's components tree is read, because a shared
+  -- asset reference lives in *another* page's override and a page can share a
+  -- layer *name* with it; the pages being renamed add their `commands/<page>/`
+  -- directories, where a command names the layer's animation key.
+  local book_dir = scaffold.book_dir(root, book)
+  local scanned = {}
+  for _, path in ipairs(rename.walk(book_dir .. "/components", function(file)
+    return file:sub(-4) == ".lua"
+  end)) do
+    scanned[#scanned + 1] = { path = path, page = path:match("/components/([^/]+)/") }
+  end
+  for _, page in ipairs(pages) do
+    for _, path in ipairs(rename.walk(book_dir .. "/commands/" .. page, function(file)
+      return file:sub(-4) == ".lua"
+    end)) do
+      scanned[#scanned + 1] = { path = path, page = page }
+    end
+  end
+
+  for _, entry in ipairs(scanned) do
+    local src = kwik.fs.read(entry.path)
+    if src then
+      local mine = own[entry.path]
+      local in_page = entry.page ~= nil and selected[entry.page] == true
+      -- The layer's own files, everything in a page being renamed, and any
+      -- `layers/` file are worth reading; another page's `groups/`… belong to
+      -- that page's layers, which this rename does not touch.
+      if mine or in_page or entry.path:match("/components/[^/]+/layers/") then
+        local role = mine and mine.kind or scan_role(entry.path)
+        local counted = #plan.edits
+        rename.add_edit(plan, mine and mine.to or entry.path, role, src, name, new_name,
+          function(hit)
+            local qualifier = rename.qualifier(src, hit)
+            -- `<P>/<layer>` where P is a page being renamed: this very asset, in
+            -- this page's images directory or in another page's override
+            if qualifier and selected[qualifier] then
+              return "expected"
+            end
+            -- `<Q>/<layer>` where Q is another page: that page's asset, of the
+            -- same name. It is a different file — page2's `Layer_1` override
+            -- can point at page1's `Layer_1` — so it is reported and not moved.
+            if qualifier then
+              return "report"
+            end
+            -- a bare name inside the layer's own files is that layer's name
+            if mine then
+              return "expected"
+            end
+            if in_page then
+              -- A longer name that merely contains the layer's name is that
+              -- component's *own* name — `gp_hat_snowmn`, `hat_pivot` — not a
+              -- reference to the layer, so it is reported and left alone
+              -- (renaming a group or a joint is a different operation).
+              if hit.embedded and role ~= "command" then
+                return "report"
+              end
+              -- A bare name, or an animation key in a command: a group member,
+              -- a joint's body, a command's `<layer>_<class>` — reported, and
+              -- `--force` accepts it (Q26, Q28).
+              return "ambiguous"
+            end
+            -- another page's bare layer name is another layer: not ours
+            return "ignore"
+          end, entry.page)
+        if role == "joints" and #plan.edits > counted then
+          joint_hits = true
+        end
+      end
+    end
+  end
+
+  local export_note = "the exporter regenerates <page>.lua, components/<page>/ and index.lua from the PSDs, "
+    .. "so a layer it still exports keeps its own name there (SPEC.md §20.4, Q19)"
+  plan.notes[#plan.notes + 1] = export_note
+  if joint_hits then
+    plan.notes[#plan.notes + 1] =
+      "a joint's own name and file name are built from the layers it joins and are not renamed here"
+  end
+  if #plan.reported > 0 then
+    plan.notes[#plan.notes + 1] =
+      "a reference left alone is another page's asset of the same name, or a longer name that "
+        .. "merely contains the layer's; both are reported so a hand edit is possible"
+  end
+
+  rename.finish(plan, root, ctx.flags.json == true)
+  if ctx.flags.json ~= true then
+    if plan.dry_run then
+      log.note("--dry-run: nothing was written")
+    else
+      log.ok("renamed layer %s to %s", name, new_name)
+    end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
 
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
@@ -1411,8 +1681,8 @@ function M.run(ctx)
   if sub == "remove" or sub == "delete" then
     return remove_layers(ctx, root)
   end
-  if sub == "rename" then
-    log.failure(1, "layer rename is not implemented yet", "it is specified in SPEC.md §21")
+  if sub == "rename" or sub == "mv" then
+    return rename_layer(ctx, root)
   end
 
   log.failure(1, "unknown layer subcommand " .. tostring(sub), USAGE)

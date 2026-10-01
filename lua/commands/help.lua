@@ -37,6 +37,7 @@ local LINES = {
   "  layer set <l>   set layer or class properties",
   "  layer get <l>   show a layer's files (path, size, digest)",
   "  layer diff <l>  diff a layer against another project (--against)",
+  "  layer rename <l>  rename a layer, its _properties, its assets and its refs",
   "  layer remove <l>  remove a layer, or one of its classes",
   "  command [<book>]  list a page's command actions",
   "  command add <c>   add a command action to pages",
