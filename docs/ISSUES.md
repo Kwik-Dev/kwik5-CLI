@@ -266,7 +266,7 @@ runnable Lua. All four are in `kwik5-plugin/resources/template/components/pageX/
 renderer that fills them), and all four make `kwik layer add --class …` emit **invalid Lua** for
 the affected class.
 
-## #24 — `video_png` template emits a missing comma  [High] [verified]
+## #24 — `video_png` template emits a missing comma  [High] [FIXED plugin-side]
 
 `replacement/layer_video_png.lua` renders
 
@@ -279,7 +279,11 @@ the affected class.
 — no comma after `suffix`, so the generated class is a syntax error. Reproduced with
 `kwik layer add rect_0 --class video_png`; the reference book's copy carries the comma by hand.
 
-## #25 — `sprite` template serialises a table as its address  [High] [verified]
+**Fixed plugin-side** in `kwik5-plugin@263cedf` (`suffix = "{{suffix}}",`), so
+`kwik layer add --class video_png` against a plugin at `develop` now emits valid Lua. It is not in
+a plugin release yet, so a project pinned to `20260518-1743` still gets the broken class.
+
+## #25 — `sprite` template serialises a table as its address  [High] [FIXED]
 
 `replacement/defaults/sprite.lua` has `sequenceData.test.frames = {1, 2}`. The template renders it
 through Mustache, which stringifies the table, so the class file contains
@@ -292,7 +296,19 @@ through Mustache, which stringifies the table, so the class file contains
 — invalid Lua, and non-deterministic. Reproduced with `kwik layer add rect_0 --class sprite`; the
 reference book's copy writes `frames = { 1, 2 }`.
 
-## #26 — `sync` template renders colour tables empty  [High] [verified]
+**Fixed generator-side** (`fix/class-render`, change `smt`), not in the plugin template:
+`lua/lib/mustache.lua` renders a **variable** whose value is a table as the comma-joined list of
+its array part, so the default produces
+
+```lua
+            frames = { 1, 2 },
+```
+
+exactly what the reference has. Sections (`{{#sequenceData}}`, `{{^count}}`) and scalar/boolean
+variables are unchanged. `TestMustacheTableVariablesAreJoinedLists` in `test/go/classes_test.go`
+pins the renderer.
+
+## #26 — `sync` template renders colour tables empty  [High] [FIXED]
 
 `replacement/defaults/sync.lua` has `fontColor = {0,0,1}` (three positional values). The template
 reads the named form, and `lib/classes.lua:normalize` only rewrites a **four**-element table, so
@@ -305,6 +321,22 @@ the class file contains
 
 — invalid Lua. Reproduced with `kwik layer add rect_0 --class sync`; the reference book's copy
 writes `{ 0, 0, 1 }` / `{ 1, 1, 0 }`.
+
+**Fixed generator-side** (`fix/class-render`, change `smt`): `lua/lib/classes.lua:normalize` now
+also rewrites a **three**-element positional numeric table as `{ r, g, b }`, scoped like the
+existing four-element rule (no named `r`, first element numeric), so the class file contains
+
+```lua
+    fontColor   =  { 0, 0, 1,  },
+    fontColorHi =  { 1, 1, 0,  },
+```
+
+— valid Lua. The trailing comma and the double space after `=` are the template's own (`{{a}}`
+has no value), so the reference's `{ 0, 0, 1 }` differs only in that whitespace. `sync` is the
+only shipped default with a 3-element array that `lib.classes` scans: `particles`'
+`color = {1, 0, 1}` lives in `replacement/particles/defaults/`, which is not a
+`<group>/defaults/` path. `TestClassRenderNormalizesPositionalColours` in `test/go/classes_test.go`
+asserts the render and that it still parses.
 
 ## #27 — `video_png` class requires the wrong component  [Medium] [verified]
 

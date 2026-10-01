@@ -57,14 +57,16 @@ working template for 1.2's all-or-nothing rule.
 |---|---|---|---|
 | 2.1 | `lua/lib/asset.lua` (Lua-literal `model.lua` reader) + **`asset show`** | fixture | M (1–1.5d) |
 | 2.2 | **`asset list`** (scan rules) + **`asset check`** (read-only report, exit 3) — first green run on `test/reference-books` | 2.1 | M (1.5–2d) |
-| 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach | 2.2, upstream #24–#26/#29 | L (2d) |
+| 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach | 2.2, #29 (plugin) | L (2d) |
 | 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` | 2.3 | M (1.5d) |
 | 2.5 | `test/internal/asset/` + golden `show --json` | 2.2–2.4 | M (1.5d) |
-| 2.U | Upstream: single-line template fixes #24–#26, `layerMod` #29 | — | S (1d, plugin) |
+| 2.U | **split** — #25/#26 fixed generator-side in the CLI (`fix/class-render`); #24 fixed plugin-side (`263cedf`); #29 (`layerMod`) still open | — | — |
 
 Key ordering fact: **2.1/2.2 do not need the upstream fixes** and give immediate value
-(`check` green on the fixture). **2.3 cannot be trusted for `video_png`/`sprite`/`sync` until
-#24–#26/#29 land** — do 2.U before 2.3, or ship 2.1/2.2 and gate 2.3.
+(`check` green on the fixture). **#24–#26 are done** — #25/#26 generator-side in this repo
+(`fix/class-render`) and #24 plugin-side (`263cedf`) — so 2.3's `video_png`/`sprite`/`sync` classes
+now parse. **#29 (`layerMod`) remains open** and is excluded while `Application.lua` carries
+unrelated edits, so only 2.3's `video_png` layer name is still gated on it.
 
 ## Phase 3 — `kwik record` (medium; parallelizable with Phase 2)
 
@@ -152,8 +154,9 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 
 1.1 page/book remove ──► 1.2 rename        (independent of plugin)
 
-2.U plugin #24–#29 ──► 2.3 link/unlink ──► 2.4 sync/--asset ──► 2.5 tests
-2.1 show ──► 2.2 list/check ──────────────┘        (2.1/2.2 need no plugin)
+#24/#25/#26 fixed ───► 2.3 link/unlink ──► 2.4 sync/--asset ──► 2.5 tests
+#29 (plugin, open) ──┘                    (2.1/2.2 need no plugin)
+2.1 show ──► 2.2 list/check ──────────────┘
 
 3.0 record spec (SPEC §25, done) ──► 3.1 plugin routes ──► 3.2 kwik record ──► 3.3 e2e --record
                           (parallel with Phase 2)
@@ -173,7 +176,7 @@ Two repos, two branches:
   this repo; at runtime it reads the plugin installed *inside a project*
   (`<project>/Solar2D/lua_modules/kwiksher/…`).
 
-Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the editor-side work in
+Plugin-repo tasks: **2.U** (#24 done, #29 open), **3.1** (recording routes), and the editor-side work in
 `HANDOFF-asset.md` §6.2 — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5,
 3.2–3.3) are here and depend on a plugin being *installed*, not on editing the plugin repo.
 
@@ -181,8 +184,9 @@ Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), and the
 
 1. **Nested layers before or after asset `link`?** Before = no scene-model rework later; after =
    asset ships sooner. Default: after 2.2, before 2.3.
-2. **Release the plugin fixes (#24–#26/#29) first, or keep the fixture's hand-workarounds and gate
-   `link`?** The fixture is valid either way; gating is safer during a release freeze.
+2. **Release #24 and fix #29 first, or keep the fixture's hand-workarounds and gate `link`?** #24
+   is fixed on plugin `develop`, #25/#26 are fixed here; #29 is still open, so gating is safer
+   during a release freeze.
 3. **Q19** (SPEC §20.5 — may the CLI rewrite an exported `<page>.lua`?) gates **1.1**
    (`page remove`) and all of **1.2** (rename); weigh it against the exporter/editor overwrite risk
    (SPEC §20.4).
