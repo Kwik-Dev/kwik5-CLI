@@ -120,3 +120,67 @@ func TestAssetPropertyIsReadTextually(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+// TestAssetModelWriterAddsAndDropsLinks pins the textual model writer
+// (SPEC.md §23.4/§23.5, ROADMAP 2.3): an edit re-renders only the edited
+// section, keeps entry order, and removes an entry once its last link goes.
+func TestAssetModelWriterAddsAndDropsLinks(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local asset = require("lib.asset")
+		local text = 'local M = {\n  audios = {},\n  videos = {\n    {\n      name = "a.mp4",\n      path = "videos",\n      links = {\n        { page = "p1", layers = { "rect_0" } },\n      },\n    },\n  },\n}\nreturn M\n'
+		local added = asset.add_link({
+			text = text, section = "videos", key = "videos/b.mp4",
+			name = "b.mp4", path = "videos", page = "p2", layers = { "bg" },
+		})
+		local dropped = asset.drop_link({
+			text = added, section = "videos", key = "videos/b.mp4",
+			page = "p2", layers = { "bg" },
+		})
+		return table.concat({
+			tostring(added ~= nil),
+			tostring(added and added:find('name = "b.mp4"', 1, true) ~= nil),
+			tostring(added and added:find('{ page = "p2", layers = { "bg" } }', 1, true) ~= nil),
+			tostring(added and added:find('  audios = {},', 1, true) ~= nil),
+			tostring(dropped ~= nil),
+			tostring(dropped and dropped:find('name = "b.mp4"', 1, true) == nil),
+			tostring(dropped and dropped:find('name = "a.mp4"', 1, true) ~= nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "true|true|true|true|true|true|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
+
+// TestAssetSetPropertyIsTextual pins the class-file writer: a re-link edits the
+// existing property (and its comment) rather than regenerating the file.
+func TestAssetSetPropertyIsTextual(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local asset = require("lib.asset")
+		local src = 'local M = {\n  properties = {\n    -- url = "old.mp4",\n    url = "before.mp4",\n    target = "rect_0",\n  },\n}\nreturn M\n'
+		local out = asset.set_property_string(src, "properties", "url", "after.mp4")
+		local appended = asset.set_property_string(src, "properties", "sheetInfo", "s.lua")
+		return table.concat({
+			out:find('url = "after.mp4"', 1, true) and "1" or "0",
+			out:find("before.mp4", 1, true) and "1" or "0",
+			out:find('-- url = "old.mp4"', 1, true) and "1" or "0",
+			appended:find('sheetInfo = "s.lua"', 1, true) and "1" or "0",
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := "1|0|1|1"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}

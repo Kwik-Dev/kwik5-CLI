@@ -49,7 +49,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik command set` / `kwik command remove` | edit a command's action list / remove a command action from pages |
 | `kwik asset` / `kwik asset show` | list a book's asset files, linked and unreferenced / print `assets/model.lua`: entries, paths, links |
 | `kwik asset check` | report broken/dangling/unlinked/stale/duplicate entries across `model.lua`, the code and the files (exit 3, writes nothing) |
-| `kwik asset link` / `kwik asset unlink` | *(planned, SPEC.md §23)* bind a file to a layer's class and update `assets/model.lua` / drop the link |
+| `kwik asset link` / `kwik asset unlink` | bind a file to a layer's class and update `assets/model.lua` / drop the link (**SPEC.md §23**) |
 | `kwik asset sync` | *(planned, SPEC.md §23)* reconcile `assets/model.lua` with the code and the files |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
@@ -63,9 +63,9 @@ K=$PWD/kwik    # shorthand used throughout this document
 
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`.
 
-`kwik asset`'s read-only verbs (`list`, `show`, `check`) are implemented (**SPEC.md §23**);
-`link`/`unlink`/`sync` and the `--asset` flag are **not implemented yet** — those parts of the
-**Asset library** section below are the planned usage.
+`kwik asset`'s `list`, `show`, `check`, `link` and `unlink` are implemented (**SPEC.md §23**);
+`sync`, the `--asset` flag and the page-level `link --class audio` are **not implemented yet** —
+those parts of the **Asset library** section below are the planned usage.
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
@@ -454,10 +454,10 @@ defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
-> **`list`, `show` and `check` are implemented; `link`/`unlink`/`sync` and `--asset` are not
-> yet.** The read-only verbs never write: `check` is the consistency report and exits 3 when it
-> finds anything. Until `link` ships, a class that names an audio/video/particle asset
-> (`M.properties.url`, `M.properties.filename`) and `<book>/assets/model.lua` are edited by hand.
+> **`list`, `show`, `check`, `link` and `unlink` are implemented; `sync`, the `--asset` flag and
+> the page-level `link --class audio` are not yet.** The read-only verbs never write: `check` is
+> the consistency report and exits 3 when it finds anything. Until `--asset` ships, bind an
+> asset with `kwik asset link`.
 
 A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,
 `particles`, `sprites`, `www`, `images/<page>`, … — plus `Solar2D/App/<book>/assets/model.lua`,
@@ -490,8 +490,8 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   works even before `model.lua` exists.
 - **`<asset>` may be a bare filename, a path under `assets/` (`videos/kwikplanet.mp4`), or an
   absolute path.** A bare name that matches more than one file is refused (exit 3) and lists the
-  candidates; add the folder or the full path to disambiguate. `--copy` copies a file from
-  outside `assets/` in, which is the one place this command writes a media file.
+  candidates; add the folder or the full path to disambiguate. `--copy` (planned) copies a file
+  from outside `assets/` in, which will be the one place this command writes a media file.
 - **`asset link` does what the editor does**: it writes the class file (generated from the
   plugin's defaults when it is new, edited in place when it exists), attaches the class in the
   scene, and records the page/layer link in `<book>/assets/model.lua` — removing the layer from
@@ -506,7 +506,8 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   `{ name = "my_png_seq", path = "videos/my_png_seq" }` with `properties.url` = the folder.
   **Audio** is a page component, not a layer: it is `components/<page>/audios/<type>/<name>.lua`
   plus the name in the scene's `components.audios.<type>` list, so it takes `--page` and
-  `--type short|long|sync` instead of a layer.
+  `--type short|long|sync` instead of a layer. *(The page-level audio link is specified but not
+  implemented yet — a layer class link is.)*
 - **The easy path is `--asset` on `layer add`/`layer set`**, which links in the same pass it
   creates or edits the class:
 
@@ -522,6 +523,10 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   `model.lua` does not have), `stale` (nothing references the entry/link) and `duplicate`
   (two entries with one key, or a layer in two entries of a section). Exit 3 when anything is
   found — the consistency check the editor never had.
+- **The model writer is textual at the section granularity.** `link`/`unlink` re-render only the
+  section they edit and splice it back, so every other section survives byte-for-byte and entry
+  order is kept; a field the writer does not model is carried over. A `model.lua` that does not
+  parse is exit 3 with the line to fix, like `index.lua`.
 - **`asset sync` repairs `model.lua`** after a hand edit, an export or a merge: it reads the
   scenes and class files, adds entries/links that are missing, reports entries whose file is gone
   or that nothing references, and — only with `--prune` — drops those. It merges the file

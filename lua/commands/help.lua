@@ -41,6 +41,8 @@ local LINES = {
   "  asset [<book>]  list a book's asset files (--linked, --orphans)",
   "  asset show <b>  print assets/model.lua: entries, paths, links",
   "  asset check <b>  report broken links and inconsistencies (exit 3)",
+  "  asset link <a> <l>  bind an asset to a layer's class (--class)",
+  "  asset unlink <a> <l>  drop the link and clear the class property",
   "  interact list    list the layer objects an interaction can target",
   "  interact send <l>  dispatch a synthetic event to the interaction endpoint",
   "  interact sequence  dispatch an ordered list of events (--file)",

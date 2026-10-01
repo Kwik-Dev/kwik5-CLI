@@ -35,8 +35,8 @@ anything that writes `model.lua`, which today is written only by the editor, des
 | **Reference book** | **built** — `test/reference-books/` (9 pages, real media, `model.lua`, scenes, classes), with `PLAN.md` (why) and `BUILD.md` (how) |
 | **E2E** | **green** — `KWIK_TEST_PROJECT=$PWD/test/reference-books ./kwik test test/e2e` → `9 passed, 0 failed` |
 | **Defects** | `ISSUES.md` #24–#29, all found by this work |
-| **`kwik asset`** | **not implemented** — no `lua/commands/asset.lua`, not in `lua/cli.lua`, not in `help.lua` |
-| **`--asset`** | **not implemented** on `layer add` / `layer set` |
+| **`kwik asset`** | **`show`/`list`/`check`/`link`/`unlink` implemented** (`feat/asset`, ROADMAP 2.1–2.3); `sync` and the page-level `link --class audio` are not |
+| **`--asset`** | **not implemented** on `layer add` / `layer set` (ROADMAP 2.4) |
 | **Editor changes** | **not implemented** (the plugin spec is the plan) |
 
 ## 3. The contract (do not re-derive it)
@@ -136,9 +136,7 @@ Build order that keeps each step testable against the reference book:
    **except** `particles/`; a `videos/<dir>/` with no file is a folder asset). No cache.
 3. **`check`** — the read-only report (`broken`, `dangling`, `unlinked`, `stale`, `duplicate`,
    `bad-entry`); exit 3 on any. **First green run is the reference book.**
-4. **`link` / `unlink`** — the class-file write (generate via `lib/classes.lua`, else edit
-   textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua`
-   merge. Needs a `model.lua` writer: merge textually, preserve unknown sections/fields.
+4. **`link` / `unlink`** — **done** for the layer classes: the class-file write (generate via `lib/classes.lua`, else edit textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua` merge. The writer is section-granular: it re-renders only the edited section and splices it back, preserving every other section byte-for-byte. The page-level `--class audio` form is not built.
 5. **`sync`** — extract the per-class property from the scenes + class files and reconcile
    (`missing`/`broken`/`stale`, `--prune`). Also fills `images`/`fonts`/`thumbnails`.
 6. **`--asset` on `layer add`/`layer set`** — steps 4's writer, invoked at class-creation time.

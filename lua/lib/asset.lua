@@ -15,9 +15,10 @@
 -- may not parse at all (ISSUES #24–#26) — so their asset property is read
 -- textually and never executed.
 --
--- This module reads only. Nothing here writes `model.lua`; the writer (merge
--- textually, preserve unknown sections/fields) belongs to `link`/`unlink`/`sync`
--- (SPEC.md §23.4–§23.5, ROADMAP 2.3+).
+-- This module reads, and edits `model.lua` and a class file textually: `add_link`
+-- / `drop_link` splice one section of the model (the rest of the file survives
+-- byte-for-byte) and `set_property` edits a class file's property the way
+-- `layer set` does. `sync` (ROADMAP 2.4) reuses the same writer.
 
 local scene = require("lib.scene")
 local scaffold = require("lib.scaffold")
@@ -438,6 +439,67 @@ function M.property(src, table_name, key)
   return value
 end
 
+-- locate_table(src, table_name) -> open, close | nil
+--
+-- The braces of a top-level `table_name = { … }`, on the original source.
+local function locate_table(src, table_name)
+  local clean = without_comments(src or "")
+  local _, found = clean:find(table_name:gsub("%W", "%%%1") .. "%s*=%s*{")
+  if not found or clean:sub(found, found) ~= "{" then
+    return nil
+  end
+  local close = match_brace(clean, found)
+  if not close then
+    return nil
+  end
+  return found, close
+end
+
+-- set_property(src, table_name, key, value_source) -> new src | nil, reason
+--
+-- Replaces `key = "…"` inside `table_name = { … }`, or appends it — the
+-- textual rule `layer set` uses, so comments and ordering elsewhere survive.
+-- `value_source` is already Lua source (a quoted string). Read textually, never
+-- by executing the class file (ISSUES #24–#26).
+function M.set_property(src, table_name, key, value_source)
+  local open, close = locate_table(src, table_name)
+  if not open then
+    return nil, "no `" .. table_name .. " = {` table"
+  end
+
+  local body = src:sub(open + 1, close - 1)
+  local kpat = key:gsub("%W", "%%%1")
+  local value = value_source:gsub("%%", "%%%%")
+
+  -- a synthetic leading comma lets one pattern handle the first entry and the
+  -- ones after it; the masked copy is the same length, so offsets line up
+  local padded = "," .. body
+  local masked = "," .. without_comments(body)
+  local s, e, mpre = masked:find("([,][%s]*" .. kpat .. "%s*=%s*)([^,}]+)")
+  if s then
+    local pre = padded:sub(s, s + #mpre - 1)
+    local replaced = padded:sub(1, s - 1) .. pre .. value .. padded:sub(e + 1)
+    return src:sub(1, open) .. replaced:sub(2) .. src:sub(close)
+  end
+
+  -- append: keep the closing brace where it was and comma-terminate the last
+  local tail = body:match("([ \t\r\n]*)$") or ""
+  local trimmed = body:sub(1, #body - #tail):gsub("[ \t\r\n]+$", "")
+  if not trimmed:match("{$") and not trimmed:match(",$") then
+    trimmed = trimmed .. ","
+  end
+  local indent = body:match("\n([ \t]*)%S") or "  "
+  return src:sub(1, open) .. trimmed .. "\n" .. indent .. key .. " = " .. value_source .. ","
+    .. tail .. src:sub(close)
+end
+
+-- set_property_string(src, table_name, key, value) -> new src | nil, reason
+-- The quoted-string convenience wrapper.
+function M.set_property_string(src, table_name, key, value)
+  local quoted = '"' .. tostring(value):gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+  return M.set_property(src, table_name, key, quoted)
+end
+
 -- scene_audios(src) -> { { folder, name }, … }
 --
 -- The `components.audios = { short = { "Thunder" }, … }` list a page's audio
@@ -481,6 +543,17 @@ function M.asset_key(section, value)
     return prefix .. value
   end
   return value
+end
+
+-- property_value(section, key) -> the value the class file carries for a
+-- canonical key: the inverse of `asset_key` (`www/pages/app/index.html` →
+-- `pages/app/index.html`, `audios/sync/alphabet.mp3` → `sync/alphabet.mp3`).
+function M.property_value(section, key)
+  local prefix = SECTION_PREFIX[section]
+  if prefix and key:sub(1, #prefix) == prefix then
+    return key:sub(#prefix + 1)
+  end
+  return key
 end
 
 -- pages(root, book) -> { page, … }, in index.lua order with disk-only pages
@@ -576,6 +649,362 @@ function M.editor_can_write_model(root)
     return false
   end
   return main:find("assetModelWrite%s*=%s*false") == nil
+end
+
+-- ---------------------------------------------------------------------------
+-- writing the model (`link` / `unlink` — SPEC.md §23.4–§23.5)
+-- ---------------------------------------------------------------------------
+--
+-- The writer is textual at the **section** granularity: it re-renders only the
+-- section it edits and splices it back, so every other section — and every
+-- comment outside the edited one — survives byte-for-byte. Entries keep their
+-- order; only the edited section is reformatted into the file's canonical
+-- shape. A `model.lua` that does not parse is refused (exit 3) rather than
+-- rewritten, exactly like `index.lua` (SPEC.md §19.5).
+
+-- parse_text(text) -> model | nil, reason
+--
+-- `M.parse_file` reads a path; this reads the source, so an edit can validate
+-- before it writes. `loadstring` can panic in gopher-lua on a bad chunk, hence
+-- the `pcall` around the load itself.
+function M.parse_text(text)
+  local loader = loadstring or load
+  local ok, chunk = pcall(loader, text)
+  if not ok or not chunk then
+    return nil, "not valid Lua"
+  end
+  local env = setmetatable({}, {
+    __index = function()
+      return nil
+    end,
+  })
+  setfenv(chunk, env)
+  local ran, mod = pcall(chunk)
+  if not ran then
+    return nil, tostring(mod)
+  end
+  if type(mod) ~= "table" then
+    return nil, "did not return a table"
+  end
+  return mod
+end
+
+-- read_text(root, book) -> text, missing, path
+function M.read_text(root, book)
+  local path = M.model_path(root, book)
+  local text = kwik.fs.read(path)
+  if not text then
+    return "local M = {\n}\nreturn M\n", true, path
+  end
+  return text, false, path
+end
+
+-- The keys `render_entry` knows; anything else on an entry is rendered after
+-- them, so a field this spec does not model is not dropped by an edit.
+local KNOWN_ENTRY_KEYS = { name = true, path = true, sheetInfo = true, links = true }
+
+-- render_value(value) -> Lua source for a scalar or a list of scalars. Only the
+-- shapes a `model.lua` entry carries are rendered; a table the writer does not
+-- understand is skipped rather than emitted wrongly.
+local function render_value(value)
+  local t = type(value)
+  if t == "string" then
+    return '"' .. value:gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
+  end
+  if t == "number" or t == "boolean" then
+    return tostring(value)
+  end
+  if t == "table" then
+    local quoted = {}
+    for _, item in ipairs(value) do
+      local source = render_value(item)
+      if source then
+        quoted[#quoted + 1] = source
+      end
+    end
+    return "{ " .. table.concat(quoted, ", ") .. " }"
+  end
+  return nil
+end
+
+-- extra_entry_keys(entry) -> the entry's keys this writer does not model
+local function extra_entry_keys(entry)
+  local extra = {}
+  for key in pairs(entry) do
+    if not KNOWN_ENTRY_KEYS[key] then
+      extra[#extra + 1] = key
+    end
+  end
+  table.sort(extra)
+  return extra
+end
+
+-- render_entry(entry, indent) -> the entry's source, trailing comma included.
+-- `indent` is the entry's own indentation (the fixture uses four spaces).
+local function render_entry(entry, indent)
+  local pad = indent .. "  "
+  local lines = { indent .. "{" }
+
+  local function field(name, source)
+    lines[#lines + 1] = pad .. name .. " = " .. source .. ","
+  end
+
+  field("name", render_value(entry.name or ""))
+  field("path", render_value(entry.path or ""))
+  if entry.sheetInfo ~= nil then
+    field("sheetInfo", render_value(entry.sheetInfo))
+  end
+
+  local links = entry.links or {}
+  if #links == 0 then
+    field("links", "{}")
+  else
+    lines[#lines + 1] = pad .. "links = {"
+    for _, link in ipairs(links) do
+      local body = "page = " .. render_value(link.page or "")
+      if link.layers and #link.layers > 0 then
+        local quoted = {}
+        for _, name in ipairs(link.layers) do
+          quoted[#quoted + 1] = render_value(name)
+        end
+        body = body .. ", layers = { " .. table.concat(quoted, ", ") .. " }"
+      end
+      lines[#lines + 1] = pad .. "  { " .. body .. " },"
+    end
+    lines[#lines + 1] = pad .. "},"
+  end
+
+  for _, key in ipairs(extra_entry_keys(entry)) do
+    local source = render_value(entry[key])
+    if source then
+      field(key, source)
+    end
+  end
+
+  lines[#lines + 1] = indent .. "},"
+  return table.concat(lines, "\n")
+end
+
+-- render_section(entries) -> `{ … }` including the braces.
+local function render_section(entries)
+  if #entries == 0 then
+    return "{}"
+  end
+  local lines = { "{" }
+  for _, entry in ipairs(entries) do
+    lines[#lines + 1] = render_entry(entry, "    ")
+  end
+  lines[#lines + 1] = "  }"
+  return table.concat(lines, "\n")
+end
+
+-- section_span(text, name) -> open, close | nil
+--
+-- `open`/`close` are the offsets of the section table's braces. Comments are
+-- blanked first (the blanking preserves length), so an offset found on the
+-- clean text is valid on the original.
+local function section_span(text, name)
+  local clean = without_comments(text)
+  -- gopher-lua chokes on `{%s*` (a `{` followed by a quantifier), so the anchor
+  -- ends on the `{`; `find` returns its offset directly.
+  local _, found = clean:find("[%s,{]" .. name .. "%s*=%s*{")
+  if not found or clean:sub(found, found) ~= "{" then
+    return nil
+  end
+  local close = match_brace(clean, found)
+  if not close then
+    return nil
+  end
+  return found, close
+end
+
+-- section_span is useful to tests, which assert a splice leaves the rest of
+-- the file alone.
+M.section_span = section_span
+
+-- splice_section(text, name, entries) -> new text | nil, reason
+--
+-- Replace the section's table with the re-rendered entries, or create the
+-- section at the end of the model table when the file does not have it.
+local function splice_section(text, name, entries)
+  local open, close = section_span(text, name)
+  if open then
+    return text:sub(1, open - 1) .. render_section(entries) .. text:sub(close + 1)
+  end
+
+  local clean = without_comments(text)
+  local _, mopen = clean:find("local%s+M%s*=%s*{")
+  if not mopen then
+    return nil, "no `local M = {` table"
+  end
+  local mclose = match_brace(clean, mopen)
+  if not mclose then
+    return nil, "the model table is not closed"
+  end
+  local head = text:sub(1, mclose - 1):gsub("[ \t\r\n]+$", "")
+  return head .. "\n  " .. name .. " = " .. render_section(entries) .. ",\n" .. text:sub(mclose)
+end
+
+-- find_entry(entries, key) -> entry | nil
+local function find_entry(entries, key)
+  for _, entry in ipairs(entries or {}) do
+    if M.key(entry) == key then
+      return entry
+    end
+  end
+  return nil
+end
+
+-- without_layers(link, layers) -> the link with `layers` dropped, or nil when
+-- it was a layer link and no layer is left.
+local function without_layers(link, layers)
+  if not link.layers or #link.layers == 0 then
+    return link
+  end
+  local kept = {}
+  for _, name in ipairs(link.layers) do
+    local drop = false
+    for _, victim in ipairs(layers or {}) do
+      if name == victim then
+        drop = true
+      end
+    end
+    if not drop then
+      kept[#kept + 1] = name
+    end
+  end
+  if #kept == 0 then
+    return nil
+  end
+  link.layers = kept
+  return link
+end
+
+-- add_link(spec) -> new text | nil, reason
+--
+-- spec = { text, section, key, name, path, sheetInfo, page, layers }
+--
+-- Adds `spec.page`/`spec.layers` to the section's entry for `spec.key`,
+-- creating the entry (and, when the file lacks it, the section), and removes
+-- those layers from every other entry of that section on that page — the
+-- one-asset-per-layer rule (SPEC.md §23.4). `spec.layers` is nil/empty for a
+-- page-level link (audio/sync).
+function M.add_link(spec)
+  local model, reason = M.parse_text(spec.text)
+  if not model then
+    return nil, "assets/model.lua is not a Lua table: " .. tostring(reason)
+  end
+
+  local entries = model[spec.section]
+  if entries == nil then
+    entries = {}
+    model[spec.section] = entries
+  elseif type(entries) ~= "table" then
+    return nil, "model." .. spec.section .. " is not a list of entries"
+  end
+
+  local target = find_entry(entries, spec.key)
+  if not target then
+    target = { name = spec.name, path = spec.path, links = {} }
+    entries[#entries + 1] = target
+  end
+  target.name = spec.name
+  target.path = spec.path
+  if spec.sheetInfo ~= nil then
+    target.sheetInfo = spec.sheetInfo
+  end
+  target.links = target.links or {}
+
+  for _, entry in ipairs(entries) do
+    if entry ~= target then
+      local kept = {}
+      for _, link in ipairs(entry.links or {}) do
+        if link.page == spec.page and spec.layers and #spec.layers > 0 then
+          local next_link = without_layers(link, spec.layers)
+          if next_link then
+            kept[#kept + 1] = next_link
+          end
+        else
+          kept[#kept + 1] = link
+        end
+      end
+      entry.links = kept
+    end
+  end
+
+  local found
+  for _, link in ipairs(target.links) do
+    if link.page == spec.page then
+      found = link
+      break
+    end
+  end
+  if not found then
+    found = { page = spec.page }
+    target.links[#target.links + 1] = found
+  end
+  if spec.layers and #spec.layers > 0 then
+    found.layers = found.layers or {}
+    for _, name in ipairs(spec.layers) do
+      local seen = false
+      for _, existing in ipairs(found.layers) do
+        if existing == name then
+          seen = true
+        end
+      end
+      if not seen then
+        found.layers[#found.layers + 1] = name
+      end
+    end
+  end
+
+  return splice_section(spec.text, spec.section, entries)
+end
+
+-- drop_link(spec) -> new text | nil, reason
+--
+-- The inverse of `add_link`: remove the page/layer link, and drop the entry
+-- once no link remains. A page with no `spec.layers` drops its whole link.
+function M.drop_link(spec)
+  local model, reason = M.parse_text(spec.text)
+  if not model then
+    return nil, "assets/model.lua is not a Lua table: " .. tostring(reason)
+  end
+
+  local entries = model[spec.section]
+  if type(entries) ~= "table" then
+    return nil, "model.lua has no " .. spec.section .. " section"
+  end
+  local target = find_entry(entries, spec.key)
+  if not target then
+    return nil, "model.lua has no " .. spec.key .. " entry in " .. spec.section
+  end
+
+  local kept = {}
+  for _, link in ipairs(target.links or {}) do
+    if link.page ~= spec.page then
+      kept[#kept + 1] = link
+    elseif spec.layers and #spec.layers > 0 then
+      local next_link = without_layers(link, spec.layers)
+      if next_link then
+        kept[#kept + 1] = next_link
+      end
+    end
+  end
+
+  if #kept == 0 then
+    local out = {}
+    for _, entry in ipairs(entries) do
+      if entry ~= target then
+        out[#out + 1] = entry
+      end
+    end
+    entries = out
+  else
+    target.links = kept
+  end
+
+  return splice_section(spec.text, spec.section, entries)
 end
 
 return M

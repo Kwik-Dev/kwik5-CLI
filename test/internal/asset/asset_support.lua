@@ -105,6 +105,43 @@ local function copy_reference()
   kwik.fs.rm_rf(M.root)
   kwik.fs.mkdir(M.root)
   kwik.fs.copy_tree(M.REF, M.root)
+  M.plugin_ready = false
+end
+
+-- Some link tests generate a class file from the plugin's templates, which the
+-- reference book ships without (`BUILD.md` removes `lua_modules`). Find a real
+-- plugin tree and copy its readable `resources/template` in; tests that need it
+-- skip when none is available.
+local function plugin_template()
+  local sb = kwik.env("KWIK_SAMPLE_BOOKS")
+  local candidates = {}
+  if sb and sb ~= "" then
+    candidates[#candidates + 1] = sb .. "/Solar2D/lua_modules/kwiksher/resources/template"
+  end
+  candidates[#candidates + 1] = (kwik.env("PWD") or ".")
+    .. "/test/MyBook/Solar2D/lua_modules/kwiksher/resources/template"
+  for _, path in ipairs(candidates) do
+    if kwik.fs.is_dir(path) then
+      return path
+    end
+  end
+  return nil
+end
+
+-- install_plugin() -> true, or false when no plugin template source is around
+function M.install_plugin()
+  if M.plugin_ready then
+    return true
+  end
+  local src = plugin_template()
+  if not src then
+    return false
+  end
+  local base = M.root .. "/Solar2D/lua_modules/kwiksher/resources"
+  kwik.fs.mkdir(base)
+  kwik.fs.copy_tree(src, base .. "/template")
+  M.plugin_ready = true
+  return true
 end
 
 function M.prepare()
