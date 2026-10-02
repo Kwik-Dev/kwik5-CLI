@@ -23,7 +23,7 @@ stacked on top of them.
   `source = "exporter"`, and the lunatest runner sorts suites (deterministic order; `zz_` last by
   guarantee).
 
-**Test coverage: 487 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
+**Test coverage: 524 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
 **`docs/EDITOR.md`** is the design for `kwik editor`. It was **rewritten (2026-10-01)** after a
 source review of the first draft (which was BLOCKed): the deliverable is an **editor controller** — a
 closed `noun verb` command layer (`lua/lib/editor_controller.lua`), offline-first, reusing the
@@ -55,7 +55,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4) → `chore/polish` (Phase 5), one stack; plus `docs/handoff`. The phase branches **are pushed** (no PRs yet); `chore/polish` is local. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; plus **branch `feat/editor-controller`** (`d9c5680` A.1 + `475c46f` B.1 + `6be1b66` test.helper decoupling, **pushed**) = `kwik/editor/controller/api.lua` + the panel seam. `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **487** with the Phase 2–6 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **524** with the Phase 2–7 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (Phases 0–4 done; Phase 5 polish + Phase 6 `kwik editor` open); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` = per-feature detail |
 
 **This session** — Phase 2, 3 and 4 plus the Phase 5 polish. Implemented Phase 2 (asset library) on `feat/asset`, Phase 3 (`kwik record`,
@@ -220,7 +220,7 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **487 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–6 branches
+`./kwik test` — **524 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–7 branches
 applied; `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` — the real
 Simulator (not in the default scan); the last run on `test/sample-books` was **18 passed / 1 failed**,
 the failure being that scratch project's own missing `book/assets` (its git shows ~160 deleted
@@ -615,10 +615,12 @@ controller is a separate, better path (the plugin no longer depends on `test.hel
 plugin branch `feat/editor-controller` is pushed. IDE integration is out of scope. Read
 **`docs/ROADMAP.md`** before choosing.
 
-**Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
-parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
-approved (native install, with an approval prompt + `--yes`); Q1/Q2/Q3 are resolved in UTILITIES §6.
-Only Windows support (Q5), the command names (Q6) and the prompt's non-TTY default (Q7) remain open.
+**Phase 7 is complete** — `docs/UTILITIES.md` / SPEC §27: **7.1** `kwik font`, **7.2** `kwik.archive.extract` +
+`kwik.fs.sha256`, **7.3** `kwik install`, **7.4** the `new`/`update` wiring, **7.5** `kwik psd` and
+**7.6** the tests. D-E is approved (native install by default; `new` installs without a prompt,
+`update` asks unless `--yes`; Q1/Q2/Q3 are resolved in UTILITIES §6. Remaining: the product items
+Windows support (Q5), the command names (Q6) and the prompt's non-TTY default (Q7), plus Q30
+(`kwik run --editor` setting `httpServer`).
 
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
@@ -641,7 +643,7 @@ to keep few applied stacks and land slices promptly:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 487 (311 on main)
+./kwik test                           # public recipes + internal tests: 524 (311 on main)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
