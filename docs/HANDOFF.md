@@ -54,7 +54,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Open PRs | **#16** `feat/crud-completion` → main (Phase 1: `page`/`book remove`, `book`/`page`/`layer rename`); **#17** `fix/class-render` → main (generator-side valid Lua for `sprite`/`sync`/`canvas`/`scroll`/`joint`) |
 | Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4) → `chore/polish` (Phase 5), one stack; plus `docs/handoff`. The phase branches **are pushed** (no PRs yet); `chore/polish` is local. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; plus **branch `feat/editor-controller`** (`d9c5680` A.1 + `475c46f` B.1, **pushed**) = `kwik/editor/controller/api.lua` + the panel seam. `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
+| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; plus **branch `feat/editor-controller`** (`d9c5680` A.1 + `475c46f` B.1 + `6be1b66` test.helper decoupling, **pushed**) = `kwik/editor/controller/api.lua` + the panel seam. `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
 | Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **487** with the Phase 2–6 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (Phases 0–4 done; Phase 5 polish + Phase 6 `kwik editor` open); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` = per-feature detail |
 
@@ -606,7 +606,9 @@ command layer, offline-first, extracted `*_ops` cores as the single writer) plus
 protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.1–A.6 and B.1 are done** — the
 plugin `controller/api.lua` + the panel seam (real-Simulator reload test passed), the offline
 controller, the live adapter, `kwik editor` + the JSONL session, and the test matrix. Remaining:
-**B.2** (live preview) and the **cross-repo** `Test/helper.lua` migration in `kwik5-sample-books`.
+**B.2** (live preview; needs the §10 Q2 answer — auto-refresh vs on-demand) and the **cross-repo**
+`Test/helper.lua` migration in `kwik5-sample-books` — **partial**: only the selection helpers have an
+api equivalent, so it is a smaller win than the design's "replacement" wording implies.
 The plugin branch `feat/editor-controller` is pushed. IDE integration is out of scope. Read
 **`docs/ROADMAP.md`** before choosing.
 
