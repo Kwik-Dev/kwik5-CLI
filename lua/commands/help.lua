@@ -53,6 +53,8 @@ local LINES = {
   "  screenshot [path]  save a PNG of the running Simulator's screen",
   "  editor [<noun> <verb>]  run one editor command, or --headless for a JSONL session",
   "  record [path]   record the running Simulator to a video (ffmpeg)",
+  "  font [list]     list the pinned Google fonts",
+  "  font fetch      download them into the project (sha256-pinned)",
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
   "  version         print versions",

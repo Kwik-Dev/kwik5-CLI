@@ -110,6 +110,34 @@ sha256 per file); the catalog is data, so a later source change is one file. If 
 source is found, C is the fallback and `kwik font` gains a `python3` optional dependency
 (`doctor` reports it).
 
+**Spike done, implemented 2026-10-01.** Both sources were fetched and verified file by file on
+2026-10-01; the names, urls and digests live in `lua/lib/fonts.lua`:
+
+| files | pinned source | static? |
+|---|---|---|
+| `Roboto-{Regular,Bold,Italic,Medium}.ttf` | `raw.githubusercontent.com/google/fonts/ff11ed91…/apache/roboto/static/` — Roboto **v3.005**, the last statics `google/fonts` published (`4dd6e2b3`, 2023-11-06, removed them and kept only the variable fonts) | yes (no `fvar`) |
+| `NotoSansJP-{Regular,Medium,Bold}.ttf` | `fonts.gstatic.com/s/notosansjp/v56/…` — the TTF form the **Google Fonts Developer API** lists for the family (Noto Sans JP 2.004-H2, 17,103 glyphs) | yes (no `fvar`) |
+
+Two things the spike settled that the design had assumed otherwise:
+
+- the script's **Roboto** path (`apache/roboto/Roboto-Regular.ttf`) last resolved at `google/fonts`
+  commit `724bf98e` (Roboto v2.137); the statics moved to `apache/roboto/static/` afterwards, so
+  the pin is a newer Roboto at a different path, under the same file names;
+- the script's **Noto** path (`ofl/notosansjp/NotoSansJP-Regular.ttf`) **never existed**: that
+  directory's statics were always `.otf` (added `beff1d82`, 2021-07), and the 2022-05 update
+  (`7426c2b9`) replaced them with the variable `NotoSansJP[wght].ttf`. The Noto half of the script
+  was therefore dead from the start, which is why it needs a source other than a commit of that
+  repo. The CSS API's TTF for this family is a 35 KB **subset** (255 glyphs), not the font; the
+  Developer API's `files` URL is the whole one, which is what the catalog pins.
+
+`--font` selects the stem (`Roboto-Regular`); the target is
+`Solar2D/App/<book>/assets/fonts` when a book resolves and `Solar2D/fonts` (with a warning) when it
+does not, and `--target` overrides both. A target whose sha256 already matches is skipped, so a
+second run writes nothing.
+
+The skip check needs the digest of a file already on disk, so the host gained
+**`kwik.fs.sha256(path)`** (SPEC.md §4.1) — the same digest `kwik.http.download` verifies.
+
 ---
 
 ## 2. `kwik install` — port of `update_kwik.sh` / `.bat`

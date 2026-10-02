@@ -107,8 +107,8 @@ go build -o kwik ./cmd/kwik   # produces the `kwik` binary (Go 1.26+ required)
   That is why global flags must precede the subcommand.
 - Most commands require a kwik project (a dir containing `.kwik/project.json`) and
   exit 9 without one; the exceptions are `new`, `doctor`, `help`, `request`, `test`,
-  `version` and `editor`'s live forms (an offline `editor` row still needs a project).
-  The manifest is loaded by `lua/lib/project.lua`.
+  `version`, `font` (`list`, and `fetch --target`), and `editor`'s live forms (an offline
+  `editor` row still needs a project). The manifest is loaded by `lua/lib/project.lua`.
 
 ## Simulator discovery (macOS is primary)
 

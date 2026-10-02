@@ -271,6 +271,31 @@ a reason without it, like the `layer`/`class` specs.
 controller's `data` must equal what `kwik layer get … --json` prints on the same
 project.
 
+## `test/internal/font/`
+
+`kwik font` — the pinned catalog and where `fetch` would put it (SPEC.md §27.3):
+
+```
+font/
+├── font_support.lua   two throwaway projects: one book (target resolves) and two (fallback)
+└── font_spec.lua      list shape, the target rule, --font selection, usage errors, dry run
+```
+
+`list` reads nothing but the catalog, so its specs need no project; every `fetch`
+here is `--dry-run`, so no spec downloads a font and none needs the network
+(`font_spec.lua` asserts that a dry run creates neither the target directory nor
+a file in it).
+
+The download half is `test/go/font_test.go`: an `httptest` stub serves the
+pinned paths and the spec patches `lib.fonts.catalog` so one entry expects the
+stub's digest (the stub cannot serve the real 146 KB font). It asserts that the
+first fetch writes the pinned bytes, the second is `skipped` **without a
+request** (the digest of the file on disk, via `kwik.fs.sha256`), that `--force`
+re-downloads and that bytes the catalog does not pin are exit 4 with no file
+left behind. `KWIK_TEST_FONT_BASE` is **test-only**: it replaces each catalog entry's
+scheme+host, so the stub stands in for the origin while the CLI still asks for
+the pinned path. Nothing in `kwik help` or `README.md` mentions it.
+
 ## `test/specs/interaction/`
 
 Command actions (`kwik command`) on the reference **`interaction`** book, laid out like

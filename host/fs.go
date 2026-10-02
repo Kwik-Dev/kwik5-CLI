@@ -1,6 +1,8 @@
 package host
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"os"
 	"path/filepath"
@@ -33,6 +35,32 @@ func fsReadFn(L *lua.LState) int {
 		return fail(L, "%v", err)
 	}
 	return ok(L, lua.LString(string(data)))
+}
+
+// fsSHA256Fn implements kwik.fs.sha256(path) -> {sha256, bytes} | nil, err.
+//
+// This is the digest of a file already on disk, which is what an installer or
+// a pinned download needs to decide "this copy is already the pinned bytes"
+// without reading it into Lua (a multi-megabyte font would be a Lua string, and
+// Lua 5.1 has no bitwise operators to hash it with anyway). The digest is the
+// same one kwik.http.download reports and verifies.
+func fsSHA256Fn(L *lua.LState) int {
+	f, err := os.Open(L.CheckString(1))
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+	defer f.Close()
+
+	hasher := sha256.New()
+	written, err := io.Copy(hasher, f)
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+
+	result := L.NewTable()
+	result.RawSetString("sha256", lua.LString(hex.EncodeToString(hasher.Sum(nil))))
+	result.RawSetString("bytes", lua.LNumber(written))
+	return ok(L, result)
 }
 
 // fsWriteFn implements kwik.fs.write(path, data) -> true | nil, err.

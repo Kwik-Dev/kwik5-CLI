@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	lua "github.com/yuin/gopher-lua"
 )
 
 func mustWrite(t *testing.T, path, content string) {
@@ -120,5 +122,46 @@ func TestCopyTreePreservesMode(t *testing.T) {
 	}
 	if st.Mode().Perm()&0o100 == 0 {
 		t.Errorf("executable bit lost: mode %v", st.Mode().Perm())
+	}
+}
+
+// TestFSSHA256HashesAFile pins the digest `kwik font fetch` compares a target
+// against: the same sha256 hex string (and byte count) `kwik.http.download`
+// reports and verifies, so a file the CLI downloaded itself is recognised as
+// already matching (SPEC.md §27.3).
+func TestFSSHA256HashesAFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "Roboto-Regular.ttf")
+	mustWrite(t, path, "abc")
+
+	L := newTestState(t)
+	err := L.DoString(`
+		local digest, derr = kwik.fs.sha256(` + luaQuote(path) + `)
+		if not digest then error(derr) end
+		return digest.sha256 .. "|" .. tostring(digest.bytes)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// sha256("abc") — the well-known vectors for "a" and "abc".
+	want := "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad|3"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("kwik.fs.sha256 = %q, want %q", got, want)
+	}
+}
+
+// TestFSSHA256MissingFile: an absent path is (nil, err), the convention every
+// kwik.fs reader follows, so the caller can fall back instead of crashing.
+func TestFSSHA256MissingFile(t *testing.T) {
+	L := newTestState(t)
+	err := L.DoString(`
+		local digest, derr = kwik.fs.sha256(` + luaQuote(filepath.Join(t.TempDir(), "nope.ttf")) + `)
+		return tostring(digest) .. "|" .. tostring(derr ~= nil and derr ~= "")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "nil|true" {
+		t.Errorf("sha256 of a missing file = %q, want %q", got, "nil|true")
 	}
 }

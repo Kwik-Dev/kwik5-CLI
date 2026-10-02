@@ -45,6 +45,7 @@ func Register(L *lua.LState, opts Options) {
 	fsTbl := L.NewTable()
 	set(fsTbl, "exists", fsExistsFn)
 	set(fsTbl, "read", fsReadFn)
+	set(fsTbl, "sha256", fsSHA256Fn)
 	set(fsTbl, "write", fsWriteFn)
 	set(fsTbl, "mkdir", fsMkdirFn)
 	set(fsTbl, "rm_rf", fsRmRFFn)
@@ -62,6 +63,10 @@ func Register(L *lua.LState, opts Options) {
 	imageTbl := L.NewTable()
 	set(imageTbl, "write", imageWriteFn)
 	mod.RawSetString("image", imageTbl)
+
+	archiveTbl := L.NewTable()
+	set(archiveTbl, "extract", archiveExtractFn)
+	mod.RawSetString("archive", archiveTbl)
 
 	L.SetGlobal("kwik", mod)
 }

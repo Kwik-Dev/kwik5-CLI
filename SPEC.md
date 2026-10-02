@@ -133,6 +133,8 @@ adding a `.lua` file.
 | `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers and `run --follow`); `opts.log` tees it into a file; returns `code` |
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
 | `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
+| `kwik.fs.sha256(path)` | `{sha256, bytes}` of a file already on disk — the same digest `kwik.http.download` verifies, so a pinned download can be skipped when the local copy already matches (§27.3) |
+| `kwik.archive.extract(tgz, dest, {strip = N})` | extract a `.tgz` (`archive/tar` + `compress/gzip`, no dependency); rejects absolute/escaping paths and outside symlinks; `{files, bytes, skipped}` (§27.2) |
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
@@ -2677,7 +2679,7 @@ Host addition: **`kwik.archive.extract(tgz, dest, {strip = N})`** (Go `archive/t
 
 ```
 kwik font [list] [--json]                       # the pinned catalog
-kwik font fetch [--font <name>]… [--target <dir>] [--force] [--dry-run] [--json]
+kwik font fetch [--font <name>]… [--target <dir>] [--book <b>] [--force] [--dry-run] [--json]
 ```
 
 The catalog lives in `lua/lib/fonts.lua` as `{name, file, url, sha256}` and keeps the **script's
