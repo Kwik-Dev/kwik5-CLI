@@ -121,4 +121,35 @@ function M.test_no_print_across_a_write_and_a_diagnosed_failure()
   lunatest.assert_equal("", table.concat(out, "\n"), "the controller printed something")
 end
 
+-- An empty page is an empty list, not an error (docs/EDITOR-TESTING.md section 3.1).
+function M.test_an_empty_page_is_an_empty_list()
+  E.reset()
+  kwik.fs.write(E.scene_path("page2"), table.concat({
+    "local scene = {",
+    "  components = { layers = { } },",
+    "  commands = { },",
+    "}",
+    "return scene",
+    "",
+  }, "\n"))
+
+  local res = E.dispatch{ noun = "layer", verb = "list", target = { page = "page2" } }
+  lunatest.assert_equal(0, #res.data.pages[1].layers, "an empty page lists no layers")
+
+  local got = E.dispatch{ noun = "layer", verb = "get", target = { layer = "hero", page = "page2" } }
+  lunatest.assert_equal(false, got.data.pages[1].present, "a layer is absent, not an error")
+end
+
+-- The files a write row produces compile (docs/EDITOR-TESTING.md section 3.2).
+function M.test_the_files_a_write_row_produces_compile()
+  E.reset()
+  E.dispatch{ noun = "layer", verb = "set", target = { layer = "hero", page = "page1" },
+    args = { width = 200 } }
+
+  for _, path in ipairs({ E.layer_path("hero"), E.layer_path("hero_properties") }) do
+    local chunk, err = loadfile(path)
+    lunatest.assert_true(chunk ~= nil, path .. " does not compile: " .. tostring(err))
+  end
+end
+
 return M

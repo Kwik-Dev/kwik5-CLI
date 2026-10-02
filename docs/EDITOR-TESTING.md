@@ -318,7 +318,8 @@ needed here — the controller specs do not share a mutating build the way the a
 Status after A.6 — every box below is either ticked with the test that holds it, or open with the
 reason.
 
-- [x] Every `EDITOR.md` §4.7 catalog row has a happy and a failure test.
+- [x] Every `EDITOR.md` §4.7 catalog row has a happy and a failure test (except `quit`, which has
+      no failure path).
       `matrix_spec.lua`'s `ROWS` is the table (one entry per row, `test_every_row_has_a_happy_result`
       / `test_every_row_has_a_diagnosed_failure`); the six live rows' happy half is the stub server
       in `test/go/editor_live_test.go` (§3.7), and their offline half is exit 4 with the hint. The
@@ -332,7 +333,7 @@ reason.
 - [x] The `--json` goldens of the existing verbs are unchanged after the A.2 extraction
       (`test/go/{layer,command,asset}_golden_test.go` pass against the checked-in goldens).
 - [x] `go test ./...` passes; `./kwik test` passes; both are network-free and Simulator-free
-      (2026-10-01: `go test ./...` ok; `./kwik test` 485 passed, 0 failed, 3 skipped — the three
+      (2026-10-01: `go test ./...` ok; `./kwik test` 487 passed, 0 failed, 3 skipped — the three
       pre-existing interaction skips).
 - [ ] `test/e2e/editor_spec.lua` passes against a real project when explicitly run — **open**: the
       file does not exist yet. It is the L5 smoke gate (§3.9) and needs a Simulator, so it is
