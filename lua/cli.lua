@@ -12,6 +12,7 @@ local M = {}
 local COMMANDS = {
   new = "commands.new",
   update = "commands.update",
+  install = "commands.install",
   run = "commands.run",
   doctor = "commands.doctor",
   book = "commands.book",

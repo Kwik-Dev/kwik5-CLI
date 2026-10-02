@@ -40,6 +40,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 |---|---|
 | `kwik new <name>` | create a project from the template; `--force` merges into an existing directory without overwriting |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
+| `kwik install [path]` | install/refresh the plugin modules and the Simulator skins from a verified release; asks first (`--yes`), and `--tag`/`--plugin`/`--no-modules`/`--no-skins` (SPEC.md §27.2) |
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
@@ -81,6 +82,8 @@ Most commands require a project created by `kwik new` (a directory containing
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
 update  --exporter     --dry-run   --json
+install [path]   --tag <tag>   --plugin <file.tgz>   --no-modules   --no-skins   --yes
+        --force   --dry-run   --json   --installer native|script
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate

@@ -2673,7 +2673,12 @@ reinstalls even when the tag matches. `kwik new` step 4 and `kwik update` call t
 gains `--tag`, `--force` and `--no-skins`. `--installer script` keeps the old shell-out.
 
 Host addition: **`kwik.archive.extract(tgz, dest, {strip = N})`** (Go `archive/tar` +
-`compress/gzip`, no new dependency), which rejects path escapes and returns the file count.
+`compress/gzip`, no new dependency), which rejects path escapes and returns `{files, bytes, skipped}`.
+
+Only the plugin-tree swap (step 3) is atomic. The `lua_modules` copy is **additive — a module
+removed upstream lingers** (the shell script pruned it; this spec does not) — and the skins are
+copied last, so a failure there leaves the new plugin tree in place with the previous manifest; the
+next run reinstalls because the recorded tag/digest no longer matches.
 
 ### 27.3 `kwik font [list | fetch]`
 

@@ -23,6 +23,7 @@ local LINES = {
   "commands:",
   "  new <name>      create a project from the template",
   "  update [path]   update modules, skins and the exporter",
+  "  install [path]  install the plugin modules and the Simulator skins",
   "  run [path]      launch Solar2D/main.lua in the Solar2D Simulator",
   "  book [list]     list the project's books",
   "  book new <b>    create a book, optionally with its first pages",
