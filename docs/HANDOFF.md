@@ -31,7 +31,7 @@ extracted `lua/lib/<noun>_ops.lua` cores as the single writer, plus a JSONL head
 existing live `POST /api/interaction/dispatch` (`SPEC_interaction_endpoint.md` §9) for select/
 screenshot. §9 records every first-draft error with file:line evidence; Appendix A is the control
 surface; Appendix B is the `helper.lua` critique. IDE integration (Phase C) was dropped. ROADMAP
-Phase 6 tasks A.1–A.5 / B.1–B.2 match.
+Phase 6 tasks A.1–A.6 / B.1 match (B.2 dropped, D12).
 
 ---
 
@@ -295,7 +295,7 @@ checks added previously):
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
 | §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). D-E revised/approved (native module installation, approval prompt + `--yes`); font names pinned to the script's; `kwik psd` is a bundled wrapper | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
-| `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. Only B.1–B.2 (panel adoption) remains. IDE integration dropped | EDITOR.md §10 Q1–Q7 |
+| `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done plus B.1**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. B.2 was dropped (D12). IDE integration dropped | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
 
@@ -603,15 +603,16 @@ pipeline) parked. The ones most worth doing:
 (`layer add --target`, `--yes`/`--force`/`--no-skins` product decisions) and **Phase 6 `kwik editor`**.
 The design is settled and rewritten in `docs/EDITOR.md`: an **editor controller** (`noun verb`
 command layer, offline-first, extracted `*_ops` cores as the single writer) plus the JSONL headless
-protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.1–A.6 and B.1 are done** — the
-plugin `controller/api.lua` + the panel seam (real-Simulator reload test passed), the offline
-controller, the live adapter, `kwik editor` + the JSONL session, and the test matrix. Remaining:
-**B.2** (live preview — **on demand** per D12, resolved 2026-10-02; no auto-refresh) is the only open
-Phase 6 item, and it is in flight. **Decision: the `Solar2D/Test` suite and its `helper.lua` are
-preserved as-is** — every test case keeps the original helper, and `kwik editor`'s controller is a
-separate, better path (the plugin no longer depends on `test.helper` at runtime). The plugin branch
-`feat/editor-controller` is pushed. IDE integration is out of scope. Read **`docs/ROADMAP.md`**
-before choosing.
+protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **Phase 6 is complete** —
+A.1–A.6 and B.1: the plugin `controller/api.lua` + the panel seam (real-Simulator reload test
+passed) and the plugin's decoupling from `test.helper`, the offline controller, the live adapter,
+`kwik editor` + the JSONL session, and the test matrix. **B.2 (live preview) is dropped by decision**
+(D12): there is no in-panel preview; a scene/router update needs a Simulator reload (the router
+scene is cached and a real preview would need it rebuilt). **Decision: the `Solar2D/Test` suite and
+its `helper.lua` are preserved as-is** — every test case keeps the original helper, and `kwik editor`'s
+controller is a separate, better path (the plugin no longer depends on `test.helper` at runtime). The
+plugin branch `feat/editor-controller` is pushed. IDE integration is out of scope. Read
+**`docs/ROADMAP.md`** before choosing.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
 parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
