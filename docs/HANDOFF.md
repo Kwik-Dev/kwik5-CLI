@@ -54,7 +54,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Open PRs | **#16** `feat/crud-completion` → main (Phase 1: `page`/`book remove`, `book`/`page`/`layer rename`); **#17** `fix/class-render` → main (generator-side valid Lua for `sprite`/`sync`/`canvas`/`scroll`/`joint`) |
 | Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4) → `chore/polish` (Phase 5), one stack; plus `docs/handoff`. The phase branches **are pushed** (no PRs yet); `chore/polish` is local. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` (**`a1b1485` pushed; the capture-timer fix is local**) — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
+| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` (**`a1b1485` pushed; the capture-timer fix is local**) — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; plus **branch `feat/editor-controller`** (`d9c5680`, local) = the Phase 6 A.1 `kwik/editor/controller/api.lua`. `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
 | Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **487** with the Phase 2–6 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (Phases 0–4 done; Phase 5 polish + Phase 6 `kwik editor` open); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` = per-feature detail |
 
@@ -295,7 +295,7 @@ checks added previously):
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
 | §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). D-E revised/approved (native module installation, approval prompt + `--yes`); font names pinned to the script's; `kwik psd` is a bundled wrapper | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
-| `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. 6.A.1 (`controller/api.lua`) is plugin-side; the CLI half (6.A.2–A.5) is here. IDE integration dropped (ROADMAP Phase 6) | EDITOR.md §10 Q1–Q7 |
+| `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. Only B.1–B.2 (panel adoption) remains. IDE integration dropped | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
 
@@ -603,11 +603,12 @@ pipeline) parked. The ones most worth doing:
 (`layer add --target`, `--yes`/`--force`/`--no-skins` product decisions) and **Phase 6 `kwik editor`**.
 The design is settled and rewritten in `docs/EDITOR.md`: an **editor controller** (`noun verb`
 command layer, offline-first, extracted `*_ops` cores as the single writer) plus the JSONL headless
-protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.2–A.6 are done** — the
+protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.1–A.6 are done** — the
+plugin `controller/api.lua` (adapter over `interactionManager`, real-Simulator smoke passed), the
 offline controller, the live adapter, `kwik editor` + the JSONL session, and the test matrix. The
-remaining Phase 6 work is **A.1/B.1–B.2, the plugin side**, which needs a Simulator-enabled session
-to verify. The live half and the protocol are stub-tested (`test/go/editor_*.go`); a real-Simulator
-pass is outstanding. IDE integration is out of scope. Read **`docs/ROADMAP.md`** before choosing.
+remaining Phase 6 work is **B.1–B.2, the panel adoption** (wire the panel/`runTest` to `api.lua`).
+The plugin branch `feat/editor-controller` is local and unpushed. IDE integration is out of scope.
+Read **`docs/ROADMAP.md`** before choosing.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
 parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
