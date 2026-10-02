@@ -450,7 +450,7 @@ coverage matrix, determinism rules, and the definition of done.
 
 | # | task | repo | notes |
 |---|---|---|---|
-| A.1 | `kwik/editor/controller/api.lua` (the live controller, injected ctx) + `GET /health` probe; repair the interaction-dispatch preconditions if any. | plugin | the panel and `runTest` adopt it; `helper.lua` is deleted or becomes a 20-line adapter |
+| A.1 | **done** — `kwik/editor/controller/api.lua` (plugin branch `feat/editor-controller`): the §4 contract as an adapter over `interactionManager`'s exported `dispatch`/`sequence` (one engine); no new route, no `getTool` repair, no `Test/` edit. Panel adoption is B. | plugin | verified on the real Simulator |
 | A.2 | `lua/lib/{layer,command,asset}_ops.lua` extraction; `commands/<noun>.lua` become wrappers | kwik5-CLI | the "one writer" precondition; `--json` unchanged |
 | A.3 | **Controller core (offline)** — `lua/lib/editor_controller.lua` (`attach`/`dispatch`, target normalization, the ops routing, the result/raise contract) + unit specs | kwik5-CLI | no HTTP, no argv |
 | A.4 | **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` via `lib/http`; the four live failure surfaces mapped; stub-server tests | kwik5-CLI | |

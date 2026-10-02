@@ -127,7 +127,7 @@ dropped.**
 
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
-| A.1 | Plugin live controller — `kwik/editor/controller/api.lua` (injected ctx, the §4 contract), adopted by the panel and `runTest`; `GET /health` probe; no new write route | `~/GitHub/kwik5-plugin` | M | — |
+| A.1 | **done** — `kwik/editor/controller/api.lua` (plugin `feat/editor-controller`): the §4 contract as an adapter over `interactionManager`'s exported engine (no second engine, no new route); `GET /health` already exists. Real-Simulator smoke passed | `~/GitHub/kwik5-plugin` | M | — |
 | A.2 | Extract `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands become argv+presentation wrappers; `--json` byte-identical | `kwik5-CLI` | L | — |
 | A.3 | **Controller core (offline)** — `lua/lib/editor_controller.lua`: `attach`/`dispatch`, target normalization, `state`/`list`/`get`/`add`/`set`/`remove` routed to the `*_ops`, the result/raise contract; unit specs | `kwik5-CLI` | M | A.2 |
 | A.4 | **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` in the controller, via `lib/http` (interaction + screenshot routes), with the four failure surfaces mapped; stub-server tests | `kwik5-CLI` | M | A.3 |
