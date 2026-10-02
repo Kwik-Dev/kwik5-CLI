@@ -23,7 +23,7 @@ stacked on top of them.
   `source = "exporter"`, and the lunatest runner sorts suites (deterministic order; `zz_` last by
   guarantee).
 
-**Test coverage: 397 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
+**Test coverage: 462 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
 **`docs/EDITOR.md`** is the design for `kwik editor`. It was **rewritten (2026-10-01)** after a
 source review of the first draft (which was BLOCKed): the deliverable is an **editor controller** — a
 closed `noun verb` command layer (`lua/lib/editor_controller.lua`), offline-first, reusing the
@@ -55,7 +55,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Local branches | `feat/asset` (Phase 2) → `feat/record` (Phase 3) → `feat/nested-layers` (Phase 4) → `chore/polish` (Phase 5), one stack; plus `docs/handoff`. The phase branches **are pushed** (no PRs yet); `chore/polish` is local. |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` (**`a1b1485` pushed; the capture-timer fix is local**) — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **397** with the Phase 2–6 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **462** with the Phase 2–6 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (Phases 0–4 done; Phase 5 polish + Phase 6 `kwik editor` open); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` = per-feature detail |
 
 **This session** — Phase 2, 3 and 4 plus the Phase 5 polish. Implemented Phase 2 (asset library) on `feat/asset`, Phase 3 (`kwik record`,
@@ -219,7 +219,7 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **397 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–6 branches
+`./kwik test` — **462 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–6 branches
 applied; `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` — the real
 Simulator (not in the default scan); the last run on `test/sample-books` was **18 passed / 1 failed**,
 the failure being that scratch project's own missing `book/assets` (its git shows ~160 deleted
@@ -603,12 +603,11 @@ pipeline) parked. The ones most worth doing:
 (`layer add --target`, `--yes`/`--force`/`--no-skins` product decisions) and **Phase 6 `kwik editor`**.
 The design is settled and rewritten in `docs/EDITOR.md`: an **editor controller** (`noun verb`
 command layer, offline-first, extracted `*_ops` cores as the single writer) plus the JSONL headless
-protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **Start with 6.A.2** (the
-`*_ops` extraction — no plugin release needed), then 6.A.3–A.5. The **test contract is written** in
-`docs/EDITOR-TESTING.md` (task A.5) — a network-free, Simulator-free harness + matrix that includes
-the extraction goldens and the "controller result == CLI report" equality test. Answer the §10
-sign-off questions (live-write scope, `model.lua` ownership) before the live adapter. IDE integration
-is out of scope. Read **`docs/ROADMAP.md`** before choosing.
+protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.2–A.4 are done; next is
+6.A.5** (`lua/commands/editor.lua` + `lua/lib/editor_session.lua`), then 6.A.6 (the test matrix,
+`docs/EDITOR-TESTING.md`) — all network-free and Simulator-free. The live half is tested against a
+stub server (`test/go/editor_live_test.go`); a real-Simulator pass is still outstanding. IDE
+integration is out of scope. Read **`docs/ROADMAP.md`** before choosing.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
 parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
@@ -636,7 +635,7 @@ to keep few applied stacks and land slices promptly:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 397 (311 on main)
+./kwik test                           # public recipes + internal tests: 462 (311 on main)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
@@ -677,7 +676,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design; SPEC §25 is the contract; all three parts implemented and verified) |
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2) |
 | `docs/EDITOR.md` | the `kwik editor` design, **rewritten 2026-10-01**: the editor controller (`noun verb` command layer, offline-first, extracted `*_ops` cores), the JSONL protocol, and the live select/screenshot transport; §9 = corrections from the source review, Appendix A = control surface, Appendix B = `helper.lua` defects |
-| `docs/EDITOR-TESTING.md` | the editor controller **test spec** (Phase 6 task A.5): layer map, fixtures/harness, the per-command coverage matrix, invariants, the CLI-equality test, protocol/live-stub cases, the A.2 extraction goldens, and the definition of done |
+| `docs/EDITOR-TESTING.md` | the editor controller **test spec** (Phase 6 task A.6): layer map, fixtures/harness, the per-command coverage matrix, invariants, the CLI-equality test, protocol/live-stub cases, and the definition of done |
 | `docs/UTILITIES.md` | the **utility commands** design (SPEC §27, ROADMAP Phase 7): `kwik font` (from `fetch_google_fonts.sh`), `kwik install` (from `update_kwik.sh`), `kwik psd` (from `create_layered_psd.py`) — port analysis, the D-E revision, decisions, open questions |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
