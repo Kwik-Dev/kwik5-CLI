@@ -109,34 +109,35 @@ harness's nested `readMe/{en,ja,pt,sp}` cases now build from scratch (SPEC.md §
 - `layer add --target <layer>` for a class that animates another layer; decide whether `--action`
   grows into a general `--property key=value`.
 
-## Phase 6 — `kwik editor` (CLI + plugin; Phase A is the near-term half)
+## Phase 6 — `kwik editor` (the editor controller; CLI is the near-term half)
 
-The design is **`docs/EDITOR.md`** (2026-10-01). `kwik editor` drives the running Simulator's kwik
-server over HTTP — the same `/api/*` surface `kwik interact`/`screenshot` already use (SPEC §22) —
-and offers a **headless** JSON line protocol, so scripts, CI and IDE plugins can navigate
-books/pages and edit class properties and page commands. It reuses `kwik layer get/set` and
-`kwik command get/set` as its one source of truth: no duplicated logic, edits identical to the CLI.
+The design is **`docs/EDITOR.md`** (2026-10-01, revised after a source review). The deliverable is a
+first-class **editor controller**: a closed `noun verb` command layer (inspect/edit offline, live
+select/screenshot), exposed as `kwik editor` and a headless JSONL protocol. It is **offline-first**
+(no Simulator needed to read or write the project) and reuses the existing verbs as the single
+writer via extracted `lua/lib/<noun>_ops.lua` cores. Live navigation reuses the already-specified
+`POST /api/interaction/dispatch` (`channel="select"`, `EDITOR_TABLES`), documented in the plugin's
+`kwik/server/SPEC_interaction_endpoint.md` §9; `kwik interact` already wraps it.
 
-**Phase A is the useful half** (server endpoints + headless CLI); **Phase B is the in-Simulator
-editor panel, written in Solar2D Lua** — and it **already exists** in the plugin (`kwik/editor/`,
-216 Lua files), driven today by the `Solar2D/Test/` lunatest suite (see `docs/EDITOR.md`
-**Appendix A: the editor control surface**). Phase 6.B is exposing/extending it, not greenfield.
-**IDE integration (the former Phase C: VS Code / Sublime / Nova) was dropped** — A.3's headless
-protocol is the extension point; an editor plugin is a separate consumer outside this repo.
+The in-Simulator panel **already exists** in the plugin (`kwik/editor/`, 216 Lua files), driven today
+by `Solar2D/Test/helper.lua` — which is unpolished (globals, `print`, text matching, silent no-ops,
+fixed timers; `docs/EDITOR.md` Appendix B). Phase 6.B replaces that command layer with the same
+controller contract over the injected editor objects. **IDE integration (the former Phase C) was
+dropped.**
 
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
-| A.1 | Editor HTTP surface — extend the **existing** `/<book>`, `/<book>/<page>`, `/<book>/<page>/<layer>[/<class>]` routes (GET/POST/PUT/DELETE) with the state needed for headless editing, or add a thin `/api/editor/*` alias — see `docs/EDITOR.md` **Appendix A**. Do not build a parallel model; `kwik/server/controller/toolManager.lua` + `toolLayerManager.lua` already back these. | `~/GitHub/kwik5-plugin` (`kwik/server/`) | M | — (reuses the interaction/screenshot server) |
-| A.2 | `kwik editor` command — flags `--url --headless --book --page --out --json`, editing mode opens the panel in the running Simulator (register in `lua/cli.lua`/`help.lua`) | `kwik5-CLI` (`lua/commands/editor.lua`) | S | A.1 at runtime |
-| A.3 | Headless I/O — JSON command stream on stdin, response stream on stdout; the exit codes in `EDITOR.md` "Error Handling" | `kwik5-CLI` (`lua/lib/editor_session.lua`) | S | A.2 |
-| A.4 | Tests — endpoint contract (stub server) + round-trip edit (change a property → `layer get` sees it) | `kwik5-CLI` (`test/internal/editor/`, `test/go/editor_test.go`) | M | A.1–A.3 |
-| B.1 | Editor panel — Solar2D Lua UI drawn in the running Simulator (the plugin's `kwik/editor/parts` — book/page/layer tables, class props, toolbar), listing books/pages/layers | `~/GitHub/kwik5-plugin` (Simulator-side Lua UI) | L | A.1 |
-| B.2 | Panel interaction in Lua — selection, property form binding and save, calling the `/api/editor/*` routes (no browser, no HTML/JS) | plugin (Simulator-side Lua) | L | B.1 |
-| B.3 | Live preview — the panel redraws the stage on edit (it is the same Simulator process, so no screenshot polling) | plugin (Simulator-side Lua) | M | B.1 |
+| A.1 | Plugin live controller — `kwik/editor/controller/api.lua` (injected ctx, the §4 contract), adopted by the panel and `runTest`; `GET /health` probe; no new write route | `~/GitHub/kwik5-plugin` | M | — |
+| A.2 | Extract `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands become argv+presentation wrappers; `--json` byte-identical | `kwik5-CLI` | L | — |
+| A.3 | `lua/lib/editor_controller.lua` (offline + HTTP live) and `lua/commands/editor.lua`; register in `lua/cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.2 |
+| A.4 | `lua/lib/editor_session.lua` — JSONL loop, mandatory `id` echo, stop-on-error, `--out` | `kwik5-CLI` | S | A.3 |
+| A.5 | Tests — offline inspect/edit round trips on the fixture (`test/internal/editor/`) + protocol vs a stub server (`test/go/editor_test.go`) | `kwik5-CLI` | M | A.3–A.4 |
+| B.1 | Panel adopts `controller/api.lua` for navigation and property binding (replacing `helper.lua`) | plugin | L | A.1 |
+| B.2 | Live preview — the panel redraws the stage on edit (same Simulator process) | plugin | M | B.1 |
 
-Key ordering fact: **A.1 gates the CLI half only at runtime** — A.2/A.3 can be built and unit-tested
-against a stub server (the `kwik interact` pattern in `test/go/interact_test.go`), so the CLI half is
-not blocked on a plugin release. B waits on the design-review answers below.
+Key ordering fact: **A.2–A.5 need no plugin release** — the offline controller and protocol are
+unit-testable with `newLuaState` and a stub server (the `kwik interact` pattern in
+`test/go/interact_test.go`). A.1 is plugin-side and gates only the live half (B).
 
 ## Branch plan (GitButler)
 
@@ -155,11 +156,11 @@ couple the nouns, so a branch per command would just stack at the lib layer and 
 | `feat/record` | 3.0–3.3 | own stack; the plugin routes (3.1) are already at `a1b1485` |
 | `feat/nested-layers` | 4.1 + 4.2 | own stack; **4.1 done** (the nesting is additive, so no scene-model rework is left for 4.2) |
 | `chore/polish` | 5 | fillers, any time |
-| `feat/editor` | 6.A.2–A.4 | own stack; the plugin `editorController` routes (6.A.1) are a separate plugin branch, like 2.U/3.1 |
+| `feat/editor` | 6.A.2–A.5 | own stack; the plugin `controller/api.lua` (6.A.1) is a separate plugin branch, like 2.U/3.1 |
 
 The plugin repo (`~/GitHub/kwik5-plugin`) mirrors it: one branch for the template fixes
-(#24–#26, #29), one for the recording server routes, and one for the editor routes
-(`editorController`, 6.A.1).
+(#24–#26, #29), one for the recording server routes, and one for the editor controller
+(`controller/api.lua`, 6.A.1).
 
 Rules:
 
@@ -198,10 +199,10 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 4.1 nested layers ──► 4.2 get/diff recursion + command diff
         (move before 2.3 if harness fidelity is the priority)
 
-6.A.1 plugin editorController ──► 6.A.2 editor cmd ──► 6.A.3 headless I/O ──► 6.A.4 tests
-        (the CLI half (A.2–A.4) runs against a stub server; the plugin is needed for a live Simulator)
-        └─────────────────────► 6.B.1–B.3 Solar2D Lua editor panel (already exists; expose/extend)
-        (depends on the §22 HTTP infra: kwik interact/screenshot)
+6.A.2 extract ops ──► 6.A.3 editor controller + command ──► 6.A.4 headless JSONL ──► 6.A.5 tests
+        (the CLI half (A.2–A.5) is offline + stub-testable, no plugin release needed)
+6.A.1 plugin controller/api.lua ──► 6.B.1 panel adopts it ──► 6.B.2 live preview
+        (depends on the §22 HTTP infra: kwik interact/screenshot, and SPEC_interaction_endpoint.md §9)
 ```
 
 ## Repo boundaries
@@ -215,10 +216,11 @@ Two repos, two branches:
   this repo; at runtime it reads the plugin installed *inside a project*
   (`<project>/Solar2D/lua_modules/kwiksher/…`).
 
-Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), **6.A.1** (`editorController`
-routes), and the Kwik editor's asset-panel work in `HANDOFF-asset.md` §6.2 (the in-Simulator editor,
-not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5, 3.2–3.3,
-6.A.2–A.4) are here and depend on a plugin being *installed*, not on editing the plugin repo.
+Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), **6.A.1** (the editor
+`controller/api.lua`), and the Kwik editor's asset-panel work in `HANDOFF-asset.md` §6.2 (the
+in-Simulator editor, not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tasks
+(2.1–2.5, 3.2–3.3, 6.A.2–A.5) are here and depend on a plugin being *installed*, not on editing the
+plugin repo.
 
 ## Decisions needed
 
@@ -232,16 +234,17 @@ not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tas
 4. **Q26** (SPEC §21.6 — which other component kinds name a layer?) gates **1.2** and **4.1**;
    enumerate the kinds before rename.
 
-`kwik editor` design review (`docs/EDITOR.md` "Questions for Design Review"); these gate **Phase 6.B**,
-not Phase 6.A, which is headless-only and needs none of them answered:
+`kwik editor` (`docs/EDITOR.md` §10) has its own sign-off list; the ones that affect 6.A itself are
+the live-write scope (D3) and `model.lua` ownership while a Simulator serves. The panel questions
+gate **Phase 6.B** only:
 
-5. **Editor panel priority** (EDITOR.md Q1) — is the in-Simulator Solar2D Lua panel (Phase B) wanted
-   soon, or is headless enough for CLI/CI users? Default: Phase A first, B deferred.
-6. **Live preview** (Q2) — should the screenshot auto-refresh while editing, or only on demand?
-7. **Persistence** (Q3) — auto-save every edit to disk, or an explicit "save" action?
-8. **Undo/redo** (Q4) — track history in the editor, or rely on git/manual revert?
-9. **Multi-user** (Q5) — how are concurrent edits to the same project reconciled?
-10. **Read-only mode** (Q6) — should `kwik editor --read-only` (preview only) be supported?
+5. **Editor panel priority** — is the in-Simulator Solar2D Lua panel (Phase B) wanted soon, or is
+   headless enough for CLI/CI users? Default: Phase A first, B deferred.
+6. **Live preview** — should the screenshot auto-refresh while editing, or only on demand?
+7. **Persistence** — auto-save every edit to disk, or an explicit "save" action?
+8. **Undo/redo** — track history in the editor, or rely on git/manual revert?
+9. **Multi-user** — how are concurrent edits to the same project reconciled?
+10. **Read-only mode** — should `kwik editor --read-only` (preview only) be supported?
 
 Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recording.md` §10 is
 answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e
@@ -257,6 +260,9 @@ output path, and `--stop` + a `status` route).
 `test/e2e/e2e_support.lua`). **Phase 4 is done** (4.1 nested layers — SPEC.md §26: the scene model,
 `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting
 reproduced; 4.2 — other-side class discovery, `layer … --summary`, and `command diff --against`).
-Next: **Phase 5** (polish) or **Phase 6.A** (`kwik editor` — headless CLI half, buildable against a
-stub server without waiting on the plugin) — plus landing the open PRs #16/#17 and pushing
-`feat/asset` + `feat/record` + `feat/nested-layers`.
+Next: **Phase 6.A** — the editor controller. The design is settled in `docs/EDITOR.md` (offline-first
+controller, `noun verb` catalog, extracted `*_ops` cores, JSONL protocol, live via
+`SPEC_interaction_endpoint.md` §9). Start with **6.A.2** (the `*_ops` extraction, no plugin needed),
+then 6.A.3–A.5. The sign-off questions in `docs/EDITOR.md` §10 (live-write scope, `model.lua`
+ownership) should be answered before 6.A.3 writes the live adapter. Also outstanding: landing the open
+PRs #16/#17 and the pushed Phase 2–5 stack.
