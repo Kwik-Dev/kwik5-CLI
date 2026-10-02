@@ -282,17 +282,22 @@ inside `M.run(ctx)` and only `print`. The design requires **extracting the data-
 each verb:
 
 ```
-lua/commands/layer.lua    → lua/lib/layer_ops.lua     layer_get/layer_set/layer_add/layer_remove
-lua/commands/command.lua  → lua/lib/command_ops.lua   command_list/get/add/set/remove
-lua/commands/asset.lua    → lua/lib/asset_ops.lua     asset_list/show/check/link/unlink/sync
+lua/commands/layer.lua    → lua/lib/layer_ops.lua     list/get/diff/add/set/remove
+lua/commands/command.lua  → lua/lib/command_ops.lua   list/get/add/set/remove
+lua/commands/asset.lua    → lua/lib/asset_ops.lua     list/show/check/link/unlink/sync
 ```
 
-- Each `*_ops` function takes `(root, target, args)` and returns a **report table or raises** —
-  the report `commands/layer.lua:409-500` already builds before printing.
+- Each `*_ops` function takes **`(root, opts)`** and returns a **report table or raises**.
+  `opts` carries the already-parsed values (including the target's `book`/`page`/`layer`/`class`);
+  the ops never touch `lib.args` or a `ctx`, so the controller can call them from JSON without
+  rebuilding argv. *(`layer_ops.lua` is the implemented reference; A.2's first slice — 2026-10-01.)*
 - `commands/<noun>.lua` becomes argv + presentation + exit codes, unchanged externally.
 - `editor_controller` and the headless protocol call the same `*_ops`.
 - Existing `--json` outputs are preserved **byte-for-byte**; the extraction is a refactor, and the
-  Go golden tests (`test/go/asset_test.go`, the `--json` specs) are the guardrail.
+  Go golden tests (`test/go/layer_golden_test.go`, `test/go/asset_test.go`, the `--json` specs) are
+  the guardrail. The one accepted deviation is **error precedence when two inputs are invalid**
+  (e.g. a bad `--x` *and* an unknown book): the usage error now wins, so the exit code is 1 instead
+  of 3. Every such path still fails non-zero and `--json` is untouched.
 
 ---
 

@@ -1,0 +1,1 @@
+{"book":"anim","dry_run":false,"layer":"logo","pages":[{"created":true,"file":"<ROOT>/Solar2D/App/anim/components/page1/layers/logo_properties.lua","keys":[{"action":"set","key":"width","kind":"number","source":"200"},{"action":"set","key":"alpha","kind":"number","source":"0.5"}],"page":"page1"}]}
