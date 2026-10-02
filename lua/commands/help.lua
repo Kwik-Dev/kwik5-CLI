@@ -56,6 +56,8 @@ local LINES = {
   "  record [path]   record the running Simulator to a video (ffmpeg)",
   "  font [list]     list the pinned Google fonts",
   "  font fetch      download them into the project (sha256-pinned)",
+  "  psd [new]       create a layered PSD from a YAML scene spec (python3)",
+  "  psd check       validate the YAML and report out-of-bounds layers",
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
   "  version         print versions",

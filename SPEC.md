@@ -138,6 +138,7 @@ adding a `.lua` file.
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
+| `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` (currently `create_layered_psd.py`); a bundle-relative `name`, returning `content \| nil, err` (§27.4) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -2715,7 +2716,7 @@ kwik psd check <config.yaml> [--json]
 `build.settings` orientation (default **1920×1280** / **1280×1920**, not the script's 1920×1080),
 and report out-of-bounds layers. `new` runs the Python toolchain (`psd-tools`/`Pillow`/`PyYAML`) on
 the **CLI-bundled** copy of `create_layered_psd.py` (embedded under `share/`, extracted with
-`kwik.resource.extract`); `--script <path>` overrides. A missing interpreter/dependency is a
+`kwik.resource.read`); `--script <path>` overrides. A missing interpreter/dependency is a
 diagnosed failure (`doctor` reports it); a Python error is **8**; a bad config is **1**/**3**.
 
 ### 27.5 Errors and flags

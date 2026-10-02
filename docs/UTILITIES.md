@@ -1,6 +1,6 @@
 # Utility commands — `kwik font`, `kwik install`, `kwik psd`
 
-**Status**: Design, 2026-10-01. **Not implemented.** Companion to **SPEC.md §27** (the contract)
+**Status**: Design, 2026-10-01. **Implemented** (ROADMAP Phase 7.1–7.5; 7.6 is the final test pass). Companion to **SPEC.md §27** (the contract)
 and ROADMAP **Phase 7** (the plan). The three commands port three scripts that ship in
 `kwiksher/kwik5-project-template`:
 
@@ -274,7 +274,7 @@ kwik psd check <config.yaml> [--json]
   writes its **bundled copy** of `create_layered_psd.py` (**resolved 2026-10-01, Q3**) to a temp file
   and runs it; `--script <path>` overrides with an external copy. Bundling: a new embedded
   `share/` tree (`//go:embed all:share` in `embed.go`) plus a host
-  `kwik.resource.extract(name, dest)`, so the CLI owns the script and survives a stripped project.
+  `kwik.resource.read(name)`, so the CLI owns the script and survives a stripped project.
   Failures map: no `python3` → a diagnosed tool-missing failure with an install hint; a Python error
   → **8**; a bad config → **1**/**3**.
 - **Corrections the CLI applies** (in `check` and before running): canvas default **1920×1280** /
@@ -319,7 +319,7 @@ kwik psd check <config.yaml> [--json]
 | 7.2 | **`kwik.archive.extract`** host primitive (Go `archive/tar`+`gzip`, `--strip`, path-escape guard) + `host/archive_test.go`. | CLI | S | — |
 | 7.3 | **`kwik install`** — `lua/lib/install.lua`; release resolution with digest + newest-with-asset fallback; **user-approval prompt + `--yes`**; plugin download/verify/swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest. | CLI | L | 7.2 |
 | 7.4 | **Wire `kwik new` / `kwik update`** to the native installer; `--installer script` fallback; `--tag`/`--force`/`--no-skins` on `update`; doctor parity. | CLI | M | 7.3 |
-| 7.5 | **`kwik psd`** — native `check` (validation, bounds, canvas from `build.settings`) + `new` that runs the **CLI-bundled** `share/create_layered_psd.py` via `python3` (`--script` overrides); the `share/` embed + `kwik.resource.extract`; `doctor` check. | CLI | M | — |
+| 7.5 | **`kwik psd`** — native `check` (validation, bounds, canvas from `build.settings`) + `new` that runs the **CLI-bundled** `share/create_layered_psd.py` via `python3` (`--script` overrides); the `share/` embed + `kwik.resource.read`; `doctor` check. | CLI | M | — |
 | 7.6 | **Tests** — per §4; the install path against a stub release API and a locally-built `.tgz`; `psd check` against the reference `*_scene_layers.yaml`; `font` against a stub file server. | CLI | M | 7.1–7.5 |
 | 7.U | **Upstream (optional)** — retire the B1/B2 workarounds in `update_kwik.sh`/`.bat` once the native installer lands. | `$TPL` | S | 7.4 |
 
@@ -338,7 +338,7 @@ Order: **7.1 and 7.2 are independent** and can land in parallel; 7.3→7.4 is th
 2. **`kwik install` vs `kwik update`** — expose `kwik install` as a command; `kwik update` stays the
    facade (manifest + exporter) and delegates the module step.
 3. **Bundled `create_layered_psd.py`** — the CLI ships its own copy under `share/` (embedded +
-   `kwik.resource.extract`); `--script` overrides. The project's `Scripts/` copy is not used.
+   `kwik.resource.read`); `--script` overrides. The project's `Scripts/` copy is not used.
 4. **D-E** — approved: native module installation, with a user-approval prompt (`--yes` accepts);
    `--installer script` remains the fallback. SPEC §17 drops the non-goal.
 

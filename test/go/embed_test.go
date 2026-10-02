@@ -19,7 +19,7 @@ func newLuaState(t *testing.T, args ...string) *lua.LState {
 	L := lua.NewState()
 	t.Cleanup(L.Close)
 
-	host.Register(L, host.Options{Version: "test", Args: args})
+	host.Register(L, host.Options{Version: "test", Args: args, Resources: kwik.ShareFS})
 	if err := kwik.PreloadLua(L, ""); err != nil {
 		t.Fatalf("PreloadLua: %v", err)
 	}

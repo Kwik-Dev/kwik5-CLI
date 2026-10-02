@@ -60,6 +60,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik editor` | drive the editor controller: one `noun [verb]` command, or `--headless` for a JSONL session (**docs/EDITOR.md**) |
 | `kwik record [path]` | record the running Simulator to a video file (SPEC.md §25) |
 | `kwik font [list]` / `kwik font fetch` | list the pinned Google fonts / download them into the project, sha256-verified (SPEC.md §27.3) |
+| `kwik psd [new]` / `kwik psd check` | build a layered PSD from a YAML scene spec with the bundled Python tool / validate the spec and report out-of-bounds layers (**SPEC.md §27.4**) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
@@ -147,6 +148,9 @@ record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --force   --stop   --json   --project <path>
 font      [list]   --json
 font fetch   --font <name>   --target <dir>   --book <b>   --force   --dry-run   --json   --project <path>
+psd       [new] <config.yaml>   --out <scene.psd>   --layers-dir <dir>   --size WxH
+           --script <path>   --dry-run   --json   --project <path>
+psd check <config.yaml>   --size WxH   --json   --project <path>
 editor    [<noun> [<verb>] [<name>] [key=value…]]   --project <path>   --url <base>   --timeout <s>
            --book <b>   --page <p>   --layer/--class/--command/--asset <name>
            --dry-run   --json   --headless   --continue   --out <file>

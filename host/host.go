@@ -6,6 +6,7 @@ package host
 
 import (
 	"fmt"
+	"io/fs"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -16,6 +17,9 @@ type Options struct {
 	Version string
 	// Args is os.Args[1:] as seen by the Lua CLI.
 	Args []string
+	// Resources is the embedded `share/` tree (kwik.ShareFS) that backs
+	// kwik.resource.read. Nil disables the primitive, which then reports miss.
+	Resources fs.FS
 }
 
 // Register installs the `kwik` global and its sub-tables into L.
@@ -67,6 +71,10 @@ func Register(L *lua.LState, opts Options) {
 	archiveTbl := L.NewTable()
 	set(archiveTbl, "extract", archiveExtractFn)
 	mod.RawSetString("archive", archiveTbl)
+
+	resourceTbl := L.NewTable()
+	set(resourceTbl, "read", resourceReadFn(opts.Resources))
+	mod.RawSetString("resource", resourceTbl)
 
 	L.SetGlobal("kwik", mod)
 }

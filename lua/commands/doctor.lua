@@ -78,6 +78,20 @@ function M.run(ctx)
     bad("git is not available on PATH")
   end
 
+  -- `kwik psd new` runs the bundled PSD tool through python3 (SPEC.md §27.4);
+  -- a missing interpreter is a warn, not a failure, since nothing else needs it.
+  start("python3")
+  if shell.run("python3 --version") == 0 then
+    ok("python3 is available (kwik psd new)")
+    if shell.run('python3 -c "import psd_tools, PIL, yaml, numpy"') ~= 0 then
+      warn("python3 is present but the PSD packages are not importable")
+      note("install them: pip3 install psd-tools pillow pyyaml numpy")
+    end
+  else
+    warn("python3 is not available; `kwik psd new` needs it")
+    note("install Python 3 and the PSD packages: pip3 install psd-tools pillow pyyaml numpy")
+  end
+
   start("simulator")
   local simpath, source = sim.resolve({ flag = args.value(ctx, "solar2d") })
   if simpath and kwik.fs.is_file(simpath) then
