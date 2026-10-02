@@ -294,6 +294,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
+| §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). Requires the D-E revision (native module installation) | UTILITIES Q1–Q6 |
 | `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. 6.A.1 (`controller/api.lua`) is plugin-side; the CLI half (6.A.2–A.5) is here. IDE integration dropped (ROADMAP Phase 6) | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
@@ -609,6 +610,10 @@ the extraction goldens and the "controller result == CLI report" equality test. 
 sign-off questions (live-write scope, `model.lua` ownership) before the live adapter. IDE integration
 is out of scope. Read **`docs/ROADMAP.md`** before choosing.
 
+**Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
+parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. 7.3 amends
+**D-E** (native module installation) and needs sign-off (UTILITIES Q4).
+
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
 
@@ -672,6 +677,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2) |
 | `docs/EDITOR.md` | the `kwik editor` design, **rewritten 2026-10-01**: the editor controller (`noun verb` command layer, offline-first, extracted `*_ops` cores), the JSONL protocol, and the live select/screenshot transport; §9 = corrections from the source review, Appendix A = control surface, Appendix B = `helper.lua` defects |
 | `docs/EDITOR-TESTING.md` | the editor controller **test spec** (Phase 6 task A.5): layer map, fixtures/harness, the per-command coverage matrix, invariants, the CLI-equality test, protocol/live-stub cases, the A.2 extraction goldens, and the definition of done |
+| `docs/UTILITIES.md` | the **utility commands** design (SPEC §27, ROADMAP Phase 7): `kwik font` (from `fetch_google_fonts.sh`), `kwik install` (from `update_kwik.sh`), `kwik psd` (from `create_layered_psd.py`) — port analysis, the D-E revision, decisions, open questions |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | the defect list (open Highs = upstream plugin #24–#29; #33 fixed) |
