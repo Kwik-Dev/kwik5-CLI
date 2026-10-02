@@ -134,7 +134,7 @@ dropped.**
 | A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` (flags, exit codes, single-command form) + `lua/lib/editor_session.lua` (JSONL, mandatory `id` echo, stop-on-error, `--out`); register in `cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.3–A.4 |
 | A.6 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 matrix (per-command coverage, invariants, equality, protocol, live stub) | `kwik5-CLI` | M | A.5 |
 | B.1 | **done (seam)** — the editor builds one `controller/api.lua` in `didShow` and exposes it as `editor.api` / `kwikGlobal.editorApi` / `props.api` / `harness.api`, released+closed on destroy; real-Simulator reload test passed. The plugin is also **decoupled from `test.helper`** (`6be1b66`). Panel selector commands are a different layer and stay. **The `Solar2D/Test` suite and its `helper.lua` are preserved as-is by decision** — `kwik editor`'s controller is a separate, better path, not a replacement | plugin | L | A.1 |
-| B.2 | Live preview — **on demand** (D12): the panel redraws the current page when asked, in the same Simulator process; no auto-refresh | plugin | M | B.1 |
+| B.2 | Live preview — **dropped by decision** (D12): no in-panel preview; a scene/router update needs a Simulator reload | plugin | — | — |
 
 Key ordering fact: **A.2–A.6 need no plugin release** — the offline controller and protocol are
 unit-testable with `newLuaState` and a stub server (the `kwik interact` pattern in
@@ -202,7 +202,7 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
 
 6.A.2 extract ops ──► 6.A.3 editor controller + command ──► 6.A.4 headless JSONL ──► 6.A.5 tests
         (the CLI half (A.2–A.5) is offline + stub-testable, no plugin release needed)
-6.A.1 plugin controller/api.lua ──► 6.B.1 panel adopts it ──► 6.B.2 live preview
+6.A.1 plugin controller/api.lua ──► 6.B.1 panel adopts it (6.B.2 live preview dropped, D12)
         (depends on the §22 HTTP infra: kwik interact/screenshot, and SPEC_interaction_endpoint.md §9)
 ```
 
@@ -241,7 +241,8 @@ gate **Phase 6.B** only:
 
 5. **Editor panel priority** — is the in-Simulator Solar2D Lua panel (Phase B) wanted soon, or is
    headless enough for CLI/CI users? Default: Phase A first, B deferred.
-6. **Live preview** — should the screenshot auto-refresh while editing, or only on demand?
+6. **Live preview** — resolved 2026-10-02: **no in-panel preview**; a scene/router update needs a
+   Simulator reload (D12). The panel seam (B.1) is done; B.2 is dropped.
 7. **Persistence** — auto-save every edit to disk, or an explicit "save" action?
 8. **Undo/redo** — track history in the editor, or rely on git/manual revert?
 9. **Multi-user** — how are concurrent edits to the same project reconciled?
