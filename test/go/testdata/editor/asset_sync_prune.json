@@ -1,0 +1,1 @@
+{"book":"asset","broken":[{"key":"videos/ghost.mp4","message":"videos/ghost.mp4 is not under assets/","section":"videos"}],"dryRun":false,"linked":8,"missing":{},"model":"<ROOT>/Solar2D/App/asset/assets/model.lua","modelMissing":false,"prune":true,"registry":{},"stale":{},"wrote":["<ROOT>/Solar2D/App/asset/assets/model.lua"]}

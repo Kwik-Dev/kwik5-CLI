@@ -290,16 +290,19 @@ lua/commands/asset.lua    → lua/lib/asset_ops.lua     list/show/check/link/unl
 - Each `*_ops` function takes **`(root, opts)`** and returns a **report table or raises**.
   `opts` carries the already-parsed values (including the target's `book`/`page`/`layer`/`class`);
   the ops never touch `lib.args` or a `ctx`, so the controller can call them from JSON without
-  rebuilding argv. *(`layer_ops.lua` and `command_ops.lua` are the implemented reference; A.2's
-  first and second slices — 2026-10-01.)*
+  rebuilding argv. *(`layer_ops.lua`, `command_ops.lua` and `asset_ops.lua` are the implemented
+  reference; A.2's three slices — 2026-10-01.)*
 - `commands/<noun>.lua` becomes argv + presentation + exit codes, unchanged externally.
 - `editor_controller` and the headless protocol call the same `*_ops`.
 - Existing `--json` outputs are preserved **byte-for-byte**; the extraction is a refactor, and the
-  Go golden tests (`test/go/layer_golden_test.go`, `test/go/command_golden_test.go`,
-  `test/go/asset_test.go`, the `--json` specs) are the guardrail. The one accepted deviation is
-  **error precedence when two inputs are invalid**
-  (e.g. a bad `--x` *and* an unknown book): the usage error now wins, so the exit code is 1 instead
-  of 3. Every such path still fails non-zero and `--json` is untouched.
+  Go golden tests (`test/go/{layer,command,asset}_golden_test.go`, `test/go/asset_test.go`, the
+  `--json` specs) are the guardrail. Two deviations are accepted:
+  1. **error precedence when two inputs are invalid** (e.g. a bad `--x` *and* an unknown book): the
+     usage error now wins, so the exit code is 1 instead of 3. Every such path still fails non-zero
+     and `--json` is untouched.
+  2. **`asset link|unlink --dry-run --json`** no longer prints the `would write …` plan lines before
+     the document; stdout is the JSON only. This matches the ISSUES #4/#8 convention that `--json`
+     puts nothing but the document on stdout (the exit code and the document are unchanged).
 
 ---
 
