@@ -134,7 +134,7 @@ dropped.**
 | A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` (flags, exit codes, single-command form) + `lua/lib/editor_session.lua` (JSONL, mandatory `id` echo, stop-on-error, `--out`); register in `cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.3–A.4 |
 | A.6 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 matrix (per-command coverage, invariants, equality, protocol, live stub) | `kwik5-CLI` | M | A.5 |
 | B.1 | **done (seam)** — the editor builds one `controller/api.lua` in `didShow` and exposes it as `editor.api` / `kwikGlobal.editorApi` / `props.api` / `harness.api`, released+closed on destroy; real-Simulator reload test passed. The plugin is also **decoupled from `test.helper`** (`6be1b66`). Panel selector commands are a different layer and stay. **The `Solar2D/Test` suite and its `helper.lua` are preserved as-is by decision** — `kwik editor`'s controller is a separate, better path, not a replacement | plugin | L | A.1 |
-| B.2 | Live preview — the panel redraws the stage on edit (same Simulator process) | plugin | M | B.1 |
+| B.2 | Live preview — **on demand** (D12): the panel redraws the current page when asked, in the same Simulator process; no auto-refresh | plugin | M | B.1 |
 
 Key ordering fact: **A.2–A.6 need no plugin release** — the offline controller and protocol are
 unit-testable with `newLuaState` and a stub server (the `kwik interact` pattern in

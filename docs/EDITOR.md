@@ -40,6 +40,7 @@ spec and are listed again in §10.
 | **D9** | **`screenshot` reports a file path**, never inlined base64. | The server buffers whole payloads (SPEC_server defect 13); `kwik screenshot` already writes a fixed path. |
 | **D10** | **The panel calls the plugin controller module directly**, in-process. It does not HTTP to itself. | The working pattern: `doPost` calls `interactionManager.handlePost(...)` directly. |
 | **D11** | **`kwik editor` live operations require `env.props.httpServer = true`** and fail with exit 4 + the existing hint when it is not. SPEC §22.8 **Q30** (a `kwik run --editor` flag that sets it) stays open and is resolved separately. | The template ships `false`; `kwik interact`/`screenshot` already print this hint. |
+| **D12** | **Live preview is *on demand*, never auto-refresh** (resolved 2026-10-02, Q2). The panel redraws the current page only when the user asks (a preview action), so an edit does not trigger a re-render per keystroke/save. | Auto-refresh would fight the editor's own timers/transitions and the file-watcher; on-demand is deterministic and cheap. |
 
 ---
 
@@ -469,7 +470,7 @@ coverage matrix, determinism rules, and the definition of done.
 | A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` + `lua/lib/editor_session.lua`; register in `cli.lua`/`help.lua`/README | kwik5-CLI | |
 | A.6 | **Test framework + complete test spec** — implement `docs/EDITOR-TESTING.md` (harness + L0–L4 matrix, invariants, equality, protocol, live stub) | kwik5-CLI | no live Simulator; network-free |
 | B.1 | **done (seam)** — one `api.lua` instance built in `didShow`, exposed via `editor.api`/`kwikGlobal.editorApi`/`props.api`/`harness.api`, released+closed on destroy (Simulator-verified). Panel selector commands untouched; `Test/helper.lua` migration is cross-repo and open. | plugin | verified on the real Simulator |
-| B.2 | Live preview — the panel redraws the stage on edit (same Simulator process) | plugin | |
+| B.2 | Live preview — **on demand** (D12): the panel redraws the current page when asked, in the same Simulator process; no auto-refresh | plugin | |
 
 ---
 
