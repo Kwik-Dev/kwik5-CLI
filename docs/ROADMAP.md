@@ -129,13 +129,14 @@ dropped.**
 |---|---|---|---|---|
 | A.1 | Plugin live controller — `kwik/editor/controller/api.lua` (injected ctx, the §4 contract), adopted by the panel and `runTest`; `GET /health` probe; no new write route | `~/GitHub/kwik5-plugin` | M | — |
 | A.2 | Extract `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands become argv+presentation wrappers; `--json` byte-identical | `kwik5-CLI` | L | — |
-| A.3 | `lua/lib/editor_controller.lua` (offline + HTTP live) and `lua/commands/editor.lua`; register in `lua/cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.2 |
-| A.4 | `lua/lib/editor_session.lua` — JSONL loop, mandatory `id` echo, stop-on-error, `--out` | `kwik5-CLI` | S | A.3 |
-| A.5 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 specs (per-command matrix, invariants, equality, protocol, live stub, extraction goldens). Network-free and Simulator-free. | `kwik5-CLI` | M | A.3–A.4 |
+| A.3 | **Controller core (offline)** — `lua/lib/editor_controller.lua`: `attach`/`dispatch`, target normalization, `state`/`list`/`get`/`add`/`set`/`remove` routed to the `*_ops`, the result/raise contract; unit specs | `kwik5-CLI` | M | A.2 |
+| A.4 | **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` in the controller, via `lib/http` (interaction + screenshot routes), with the four failure surfaces mapped; stub-server tests | `kwik5-CLI` | M | A.3 |
+| A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` (flags, exit codes, single-command form) + `lua/lib/editor_session.lua` (JSONL, mandatory `id` echo, stop-on-error, `--out`); register in `cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.3–A.4 |
+| A.6 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 matrix (per-command coverage, invariants, equality, protocol, live stub) | `kwik5-CLI` | M | A.5 |
 | B.1 | Panel adopts `controller/api.lua` for navigation and property binding (replacing `helper.lua`) | plugin | L | A.1 |
 | B.2 | Live preview — the panel redraws the stage on edit (same Simulator process) | plugin | M | B.1 |
 
-Key ordering fact: **A.2–A.5 need no plugin release** — the offline controller and protocol are
+Key ordering fact: **A.2–A.6 need no plugin release** — the offline controller and protocol are
 unit-testable with `newLuaState` and a stub server (the `kwik interact` pattern in
 `test/go/interact_test.go`). A.1 is plugin-side and gates only the live half (B).
 
