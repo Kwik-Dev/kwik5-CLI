@@ -603,9 +603,11 @@ pipeline) parked. The ones most worth doing:
 The design is settled and rewritten in `docs/EDITOR.md`: an **editor controller** (`noun verb`
 command layer, offline-first, extracted `*_ops` cores as the single writer) plus the JSONL headless
 protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **Start with 6.A.2** (the
-`*_ops` extraction — no plugin release needed), then 6.A.3–A.5. Answer the §10 sign-off questions
-(live-write scope, `model.lua` ownership) before the live adapter. IDE integration is out of scope.
-Read **`docs/ROADMAP.md`** before choosing.
+`*_ops` extraction — no plugin release needed), then 6.A.3–A.5. The **test contract is written** in
+`docs/EDITOR-TESTING.md` (task A.5) — a network-free, Simulator-free harness + matrix that includes
+the extraction goldens and the "controller result == CLI report" equality test. Answer the §10
+sign-off questions (live-write scope, `model.lua` ownership) before the live adapter. IDE integration
+is out of scope. Read **`docs/ROADMAP.md`** before choosing.
 
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
@@ -669,6 +671,7 @@ python3 ~/GitHub/kwik5-sample-books/Solar2D/Test/verify_interaction_endpoint.py
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design; SPEC §25 is the contract; all three parts implemented and verified) |
 | `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2) |
 | `docs/EDITOR.md` | the `kwik editor` design, **rewritten 2026-10-01**: the editor controller (`noun verb` command layer, offline-first, extracted `*_ops` cores), the JSONL protocol, and the live select/screenshot transport; §9 = corrections from the source review, Appendix A = control surface, Appendix B = `helper.lua` defects |
+| `docs/EDITOR-TESTING.md` | the editor controller **test spec** (Phase 6 task A.5): layer map, fixtures/harness, the per-command coverage matrix, invariants, the CLI-equality test, protocol/live-stub cases, the A.2 extraction goldens, and the definition of done |
 | `test/reference-books/` | the golden fixture for `kwik asset` (book `asset`); `PLAN.md` (why), `BUILD.md` (how) |
 | `SPEC.md` | §19 scaffolding (§19.8.1 the two paths, §19.9 layer kinds/assets), §20 modify/remove, §21 rename, §22 interact/request/screenshot, §2 decisions, §13 exit codes |
 | `ISSUES.md` | the defect list (open Highs = upstream plugin #24–#29; #33 fixed) |
