@@ -81,7 +81,9 @@ Most commands require a project created by `kwik new` (a directory containing
 ```
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
-update  --exporter     --dry-run   --json
+        --installer native|script
+update  --exporter   --dry-run   --json   --tag <tag>   --force   --no-skins
+        --yes   --installer native|script
 install [path]   --tag <tag>   --plugin <file.tgz>   --no-modules   --no-skins   --yes
         --force   --dry-run   --json   --installer native|script
 run     --solar2d <path>   --console   --follow   --log-file <path>
@@ -884,17 +886,18 @@ SPEC.md            locked decisions, verified background, open questions
 
 ## Notes and rough edges
 
-- **`new` writes outside your project.** Module installation runs the template's
-  `update_kwik.sh`, which installs 4 skin files into the global
-  `~/Library/Application Support/Corona/Simulator/Skins`.
+- **`new` installs natively.** Module installation runs `kwik install` (the CLI's own installer:
+a pinned/digest-verified release, `Solar2D/lua_modules`, the 4 global skin files, and the
+recorded `plugin.digest`) — `--installer script` restores the template's `update_kwik.sh`
+fallback. The skins go to `~/Library/Application Support/Corona/Simulator/Skins` either way.
 - **`.kwik/project.json` and the `.ccx` are tracked** in the project's initial commit, so
   `kwik update` reports the manifest as modified. That is accurate — it records the plugin
   tag. `.kwik/logs/` is added to `.gitignore` so runs stay clean.
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--yes` (#7), `--force`/`--no-skins` for
-  `update` (#8, #15), and Windows/Linux support.
+- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--no-skins` (#15) is upstream-gated for the
+  *script* installer (the native installer honours it), and Windows/Linux support.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator

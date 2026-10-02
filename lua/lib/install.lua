@@ -12,9 +12,16 @@
 -- SPEC.md §27.2 — installing also writes into the machine-global skins
 -- directory, which is what makes `--yes` mean something, ISSUES #7).
 --
+-- `kwik install`, `kwik update` and `kwik new` all come through here. The two
+-- pieces of their shared surface live here too, so the three cannot drift:
+-- `check()` refuses the flags one installer cannot honour, and `ask()` is the
+-- approval prompt. A caller that owns its manifest instead of reading the file
+-- passes `opts.manifest` (SPEC.md §27.2 step 6) — see `install()`.
+--
 -- Exit codes are SPEC.md §13's: 1 usage, 4 network or checksum, 5 no usable
 -- release asset, 8 an install step failed, 9 not a kwik project.
 
+local args = require("lib.args")
 local log = require("lib.log")
 local project = require("lib.project")
 local release = require("lib.release")
@@ -24,6 +31,10 @@ local M = {}
 
 M.PLUGIN_DIR = "Solar2D/lua_modules/kwiksher"
 M.MODULES_DIR = "Solar2D/lua_modules"
+
+-- The installers `--installer` accepts: the native one (this module) and the
+-- template's own update_kwik script (the fallback).
+local INSTALLERS = { native = true, script = true }
 
 -- Everything the installer stages lives under here, inside the project, so the
 -- final swap is a same-filesystem move. Both directories are removed on every
@@ -74,6 +85,100 @@ end
 -- JSON document and the manifest.
 local function short(digest)
   return tostring(digest):sub(1, 12)
+end
+
+-- ---------------------------------------------------------------------------
+-- the command surface (`kwik install`, `kwik update`, `kwik new`)
+-- ---------------------------------------------------------------------------
+
+-- check(opts) -> raises exit 1 for a flag combination no installer can honour
+--
+-- The flags that only one installer can honour are refused rather than ignored:
+-- the template's script always takes /releases/latest, always writes the skins
+-- and knows nothing about a local tarball, so asking it for the opposite would
+-- silently do something else. The rule lives here because all three commands
+-- offer the same flags (SPEC.md §27.2); an unknown installer name is refused
+-- too, so a typo cannot silently become the native install.
+--
+-- opts.installer  "native" (the default) | "script"
+-- opts.tag        the release to pin; opts.plugin a local tarball instead
+-- opts.modules / opts.skins   false for --no-modules / --no-skins
+function M.check(opts)
+  local installer = opts.installer or "native"
+  if not INSTALLERS[installer] then
+    log.failure(1, "unknown installer " .. tostring(opts.installer), "usage: --installer native|script")
+  end
+
+  if opts.tag and not opts.tag:match("^[%w][%w%.%-_]*$") then
+    log.failure(1, string.format("%q is not a usable tag", opts.tag), "tags look like 20260518-1743")
+  end
+  if opts.tag and opts.plugin then
+    log.failure(1, "--tag and --plugin name two different sources",
+      "usage: --tag <tag> or --plugin <file.tgz>")
+  end
+
+  if installer == "script" then
+    local conflicts = {
+      { opts.tag, "--tag" },
+      { opts.plugin, "--plugin" },
+      { opts.force, "--force" },
+      { opts.modules == false, "--no-modules" },
+      { opts.skins == false, "--no-skins" },
+    }
+    for _, conflict in ipairs(conflicts) do
+      if conflict[1] then
+        log.failure(1, "the script installer cannot honour " .. conflict[2],
+          "use --installer native, which pins, verifies and can skip either half")
+      end
+    end
+  end
+end
+
+-- ask(ctx, plan) -> bool
+--
+-- Step 0 of SPEC.md §27.2. The prompt names the release (or the local tarball),
+-- the digest, the plugin target and the skins directory. It goes to stderr so
+-- `--json` keeps stdout to the document alone (ISSUES #4), and it is only ever
+-- reached when there is work to do: `install()` skips it for `--dry-run` and
+-- for an install the manifest already records.
+function M.ask(ctx, plan)
+  if args.bool(ctx, "yes") then
+    log.note("--yes: installing without a prompt")
+    return true
+  end
+
+  local what
+  if plan.tag then
+    what = "release " .. plan.tag
+  elseif plan.pluginTarball then
+    what = tostring(plan.pluginTarball)
+  elseif plan.command then
+    what = "the template installer (" .. tostring(plan.command) .. ")"
+  else
+    what = "the template installer"
+  end
+  local lines = {
+    "about to install " .. what,
+    "  digest  " .. (plan.digest and short(plan.digest) or "(none)"),
+    "  plugin  " .. plan.plugin,
+  }
+  if plan.modules then
+    lines[#lines + 1] = "  modules " .. M.modules_dir(plan.project)
+  end
+  if plan.skins then
+    lines[#lines + 1] = "  skins   " .. plan.skinsDir
+  end
+  io.stderr:write(table.concat(lines, "\n") .. "\n")
+  io.stderr:write("install? [y/N] ")
+
+  local answer = io.read("*l")
+  if answer == nil then
+    -- No terminal, or nothing to read: proceed, and say so. It goes to stderr
+    -- with the prompt, so `--json` still reports the assumption.
+    io.stderr:write("\nstdin gave no answer; assuming yes\n")
+    return true
+  end
+  return answer:match("^%s*[yY]") ~= nil
 end
 
 -- ---------------------------------------------------------------------------
@@ -295,13 +400,28 @@ local function stage_and_swap(root, plan, staging)
   return result
 end
 
--- apply_script(root, plan, manifest) -> {files, modules, skins}
+-- save_manifest(root, manifest, opts) — step 6 of SPEC.md §27.2.
+--
+-- A caller that passed `opts.manifest` owns the file and writes it itself: `kwik
+-- update` rewrites it after the install (and must not lose the digest recorded
+-- here, ISSUES #23), and `kwik new` has not written one yet — it is still being
+-- built — so the record goes into the table and nothing is written twice.
+local function save_manifest(root, manifest, opts)
+  if opts.manifest then
+    return
+  end
+  project.save(root, manifest)
+  log.ok("recorded %s in %s", manifest.plugin.digest and short(manifest.plugin.digest)
+    or "the install", project.FILE)
+end
+
+-- apply_script(root, plan, opts, manifest) -> {files, modules, skins}
 --
 -- The fallback: the template's own script, exactly as `kwik new`/`kwik update`
 -- ran it before (SPEC.md §27.2). It always installs everything, so the plan's
 -- `--no-modules`/`--no-skins` are refused before this point, and it knows
 -- nothing about digests.
-local function apply_script(root, plan, manifest)
+local function apply_script(root, plan, opts, manifest)
   log.step("running %s", plan.command)
   local code = shell.stream(plan.command, { cwd = root })
   if code ~= 0 then
@@ -327,7 +447,7 @@ local function apply_script(root, plan, manifest)
   manifest.plugin.digest = nil
   manifest.plugin.installedAt = project.stamp()
   manifest.updatedAt = project.stamp()
-  project.save(root, manifest)
+  save_manifest(root, manifest, opts)
 
   return { files = nil, modules = nil, skins = nil, saved = true }
 end
@@ -345,7 +465,7 @@ end
 -- apply(root, plan, opts, manifest) -> the step counts
 local function apply(root, plan, opts, manifest)
   if plan.installer == "script" then
-    return apply_script(root, plan, manifest)
+    return apply_script(root, plan, opts, manifest)
   end
 
   cleanup(root)          -- a leftover from an interrupted run is ours by construction
@@ -367,8 +487,7 @@ local function apply(root, plan, opts, manifest)
   manifest.plugin.digest = plan.digest
   manifest.plugin.installedAt = project.stamp()
   manifest.updatedAt = project.stamp()
-  project.save(root, manifest)
-  log.ok("recorded %s in %s", plan.digest and short(plan.digest) or "the install", project.FILE)
+  save_manifest(root, manifest, opts)
 
   result.saved = true
   return result
@@ -384,9 +503,16 @@ end
 -- is work to do and it is not a dry run; a false answer cancels the install
 -- (which is a success — nothing failed, and the plan is what the prompt showed).
 -- The plan comes back too, so a command can report what a dry run would do.
+--
+-- opts.manifest is the caller's own manifest table: it replaces the manifest the
+-- file holds, and the installer records plugin.tag/digest/installedAt in it
+-- (step 6) without writing the file. `kwik new` installs into a fresh checkout
+-- before it has written one, and `kwik update` rewrites the file itself; without
+-- this, install() reads the project's manifest (exit 9 when there is none) and
+-- writes the file back.
 function M.install(root, opts)
   opts = opts or {}
-  local manifest = project.require_project(root) -- 9
+  local manifest = opts.manifest or project.require_project(root) -- 9
   local plan = M.plan(root, opts, manifest)
 
   local report = {

@@ -198,7 +198,9 @@ must be a `kwik` project (D-I).
 3. Strip: .git  .github/  img/  UXP/kwik-exporter/                    (D-D)
 4. git init && git add -A && git commit -m "kwik: new project <name>"
    (--git=keep keeps template history; --git=none removes and does not re-init)
-5. Install modules: run update_kwik.sh | update_kwik.bat with cwd=<dir>   (D-E)
+5. Install modules: the native installer (§27.2) without an approval prompt —
+   `kwik new` is the request — or `update_kwik.sh` | `update_kwik.bat` with
+   `--installer script`. Records `plugin.tag`/`plugin.digest` (ISSUES #23)
 6. Download the exporter .ccx into <dir>/UXP/                         (D-H) unless --no-exporter
 7. Write <dir>/.kwik/project.json                                     (§11)
 8. Print next steps: kwik run <dir>, where to find the .ccx, how to open the exporter
@@ -214,6 +216,7 @@ Flags:
 | `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
 | `--no-modules` | off | Skip step 5 |
 | `--no-exporter` | off | Skip step 6 |
+| `--installer <name>` | `native` | `native` (sha256-verified, §27.2) or `script` (template's update_kwik) |
 | `--force` | off | Allow a non-empty target; merges without overwriting (§6.1) |
 | `--yes` | off | Non-interactive; assume yes |
 | `--json` | off | Machine-readable result on stdout |
@@ -250,14 +253,18 @@ Consequences worth knowing:
 ## 7. `kwik update [path]`
 
 1. Verify the project (manifest present → else exit 9).
-2. Re-run `update_kwik.sh`/`.bat` with cwd = project root (refreshes
-   `Solar2D/lua_modules/**` and the Simulator skins).
+2. Install the modules and the skins: the native installer by default (§27.2) —
+   which verifies the asset's sha256 and records `plugin.digest` (ISSUES #23) — or
+   the template's `update_kwik.sh`/`.bat` with `--installer script`. Either way
+   `Solar2D/lua_modules/**` and the Simulator skins are refreshed.
 3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
 4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
 
-Flags: `--force`, `--exporter`, `--no-skins`* , `--yes`, `--json`, `--dry-run`.
-\* `--no-skins` can only be honoured if the scripts are fixed to support it (§14 Q1);
-otherwise the CLI documents that skins are always installed globally (B5).
+Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--installer native|script`,
+`--yes`, `--json`, `--dry-run`. `--tag`, `--force` and `--no-skins` are the native
+installer's (§27.2); `--installer script` refuses them (exit 1) rather than
+ignoring them. `--dry-run` writes nothing and resolves nothing — `kwik install
+--dry-run` is the preview that looks the release up and shows its digest.
 
 ## 8. `kwik run [path]`
 

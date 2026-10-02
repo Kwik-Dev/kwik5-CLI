@@ -15,7 +15,6 @@ local M = {}
 
 M.REPO = "kwiksher/kwik5-project-template"
 M.API = "https://api.github.com"
-M.API_LATEST = M.API .. "/repos/" .. M.REPO .. "/releases/latest"
 M.EXPORTER_NAME = "com.kwiksher.kwik5.exporter_PS.ccx"
 M.EXPORTER_URL = "https://github.com/" .. M.REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
 
@@ -33,23 +32,6 @@ M.BASE_ENV = "KWIK_TEST_RELEASE_API"
 
 M.TEMPLATE_URL = "https://github.com/" .. M.REPO .. ".git"
 M.TEMPLATE_REF = "develop"
-
--- latest() -> { tag, has_plugin } | nil, err
-function M.latest()
-  local code, body = shell.run("curl -fsSL --max-time 15 " .. shell.quote(M.API_LATEST))
-  if code ~= 0 then
-    return nil, "cannot reach the GitHub API for " .. M.REPO
-  end
-
-  local tag = body:match('"tag_name"%s*:%s*"([^"]+)"')
-  local has_plugin = body:find("kwik5%-plugin%.tgz") ~= nil
-
-  return { tag = tag, has_plugin = has_plugin }
-end
-
--- ---------------------------------------------------------------------------
--- resolve() — the native installer's release lookup (SPEC.md §27.2 step 1)
--- ---------------------------------------------------------------------------
 
 -- api(path) -> the API base (the test override, or api.github.com) + path
 local function api(path)
@@ -81,6 +63,37 @@ local function asset_of(release)
   end
   return nil
 end
+
+-- latest() -> { tag, has_plugin, digest } | nil, err
+--
+-- `digest` is the sha256 the release publishes for `kwik5-plugin.tgz`, when it
+-- publishes one: `doctor` compares it with the manifest's recorded digest, so a
+-- re-uploaded asset under the same tag is visible (ISSUES #23). `has_plugin`
+-- stays the plain name check — the fallback script installer verifies no digest,
+-- so a release without one is still installable by it.
+function M.latest()
+  local code, body = shell.run("curl -fsSL --max-time 15 "
+    .. shell.quote(api("/repos/" .. M.REPO .. "/releases/latest")))
+  if code ~= 0 then
+    return nil, "cannot reach the GitHub API for " .. M.REPO
+  end
+
+  local tag = body:match('"tag_name"%s*:%s*"([^"]+)"')
+  local has_plugin = body:find("kwik5%-plugin%.tgz") ~= nil
+
+  local digest = nil
+  local release = kwik.json_decode(body)
+  if release then
+    local asset = asset_of(release)
+    digest = asset and asset.digest or nil
+  end
+
+  return { tag = tag, has_plugin = has_plugin, digest = digest }
+end
+
+-- ---------------------------------------------------------------------------
+-- resolve() — the native installer's release lookup (SPEC.md §27.2 step 1)
+-- ---------------------------------------------------------------------------
 
 -- get(path, what) -> decoded | nil, message, hint, code
 --

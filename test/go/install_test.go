@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -105,6 +106,16 @@ func (s *installStub) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.HasSuffix(r.URL.Path, "/releases/latest") {
+		// `release.latest()` reads the same API — `doctor` and `kwik new
+		// --no-modules` go through it — so it serves the stub's newest release.
+		if len(s.releases) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		writeStubJSON(w, s.releaseJSON(s.releases[0]))
+		return
+	}
 	if strings.HasSuffix(r.URL.Path, "/releases") {
 		list := []map[string]any{}
 		for _, rel := range s.releases {
@@ -275,9 +286,9 @@ type installReport struct {
 	SkinCount   int    `json:"skinCount"`
 }
 
-// installRun is one `kwik install` in a fresh Lua state: the exit code, the
-// `--json` document, everything written to stderr (the approval prompt), and how
-// many times the command read stdin.
+// installRun is one command in a fresh Lua state: the exit code, the `--json`
+// document, everything written to stderr (the approval prompt), and how many
+// times the command read stdin.
 type installRun struct {
 	code  int
 	out   string
@@ -298,7 +309,9 @@ func (r installRun) report(t *testing.T) installReport {
 // `lib.install.skins_dir` points at the fixture's own skins directory (never the
 // user's ~/Library/…/Skins), `print` collects the JSON document, `io.stderr`
 // collects the prompt, and `io.read` answers with `answer` — nil means EOF,
-// which is what a non-interactive stdin does (SPEC.md §27.2 step 0).
+// which is what a non-interactive stdin does (SPEC.md §27.2 step 0). Despite the
+// name it drives any command; the wiring specs below use it for `kwik update`
+// and `kwik new` too, because both install through `lib.install`.
 func runInstall(t *testing.T, skins string, answer *string, args ...string) installRun {
 	t.Helper()
 	L := newLuaState(t, args...)
@@ -925,5 +938,577 @@ func TestInstallUsageErrors(t *testing.T) {
 				t.Error("a usage error said nothing on stderr")
 			}
 		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// `kwik update`: the module step is the native installer (ROADMAP 7.4)
+// ---------------------------------------------------------------------------
+
+// updateReport is the `--json` document `kwik update` prints (SPEC.md §7).
+type updateReport struct {
+	Project  string `json:"project"`
+	DryRun   bool   `json:"dryRun"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+	Updated  bool   `json:"updated"`
+	Exporter bool   `json:"exporter"`
+}
+
+func (r installRun) updateReport(t *testing.T) updateReport {
+	t.Helper()
+	var report updateReport
+	if err := json.Unmarshal([]byte(r.out), &report); err != nil {
+		t.Fatalf("update output is not the report JSON: %v (%q, stderr %q)", err, r.out, r.err)
+	}
+	return report
+}
+
+// updateProject writes a project whose manifest already records a plugin tag, so
+// the before/after report has something to compare, and whose plugin tree is the
+// old one, so a replacement is visible.
+func updateProject(t *testing.T, tag string) string {
+	t.Helper()
+	root := installProject(t, map[string]string{"kwik.lua": "return { version = \"old\" }\n"})
+	mustWriteLua(t, filepath.Join(root, ".kwik/project.json"), fmt.Sprintf(
+		`{"manifestVersion":1,"project":"update","plugin":{"source":"kwiksher/kwik5-project-template","tag":%q}}`,
+		tag))
+	return root
+}
+
+// TestUpdateInstallsNativelyAndRecordsTheDigest: `kwik update`'s module step is
+// `lib.install` (SPEC.md §27.2, ROADMAP 7.4), so the manifest gains the release
+// tag, the verified digest and the install time while the report keeps its
+// before/after contract.
+func TestUpdateInstallsNativelyAndRecordsTheDigest(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := updateProject(t, "20260410-1200")
+	skins := filepath.Join(t.TempDir(), "Skins")
+
+	run := runInstall(t, skins, nil, "update", root, "--yes", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+
+	report := run.updateReport(t)
+	if report.Before != "20260410-1200" || report.After != "20260518-1743" || !report.Updated {
+		t.Errorf("report = %+v, want 20260410-1200 -> 20260518-1743", report)
+	}
+	if report.DryRun || report.Exporter {
+		t.Errorf("report = %+v, want a real, exporter-free update", report)
+	}
+	if run.reads != 0 {
+		t.Errorf("--yes read stdin %d time(s)", run.reads)
+	}
+
+	manifest := manifestOf(t, root)
+	if got := pluginField(manifest, "tag"); got != "20260518-1743" {
+		t.Errorf("plugin.tag = %q, want the installed tag", got)
+	}
+	if got := pluginField(manifest, "digest"); got != sha256Hex(plugin) {
+		t.Errorf("plugin.digest = %q, want the asset digest", got)
+	}
+	if got := pluginField(manifest, "installedAt"); got == "" {
+		t.Error("plugin.installedAt was not recorded")
+	}
+	if got, _ := manifest["updatedAt"].(string); got == "" {
+		t.Error("updatedAt was not rewritten")
+	}
+
+	// the plugin tree, the release's third-party modules and the skins landed
+	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, `"new"`) {
+		t.Errorf("plugin kwik.lua = %q, want the installed tarball's", got)
+	}
+	if !fileExists(filepath.Join(root, "Solar2D/lua_modules/btree/init.lua")) {
+		t.Error("lua_modules/btree was not copied from the release source tarball")
+	}
+	for _, name := range []string{
+		"kwikEditorLandscape.lua", "kwikEditorLandscape2x.lua",
+		"kwikEditorPortrait.lua", "kwikEditorPortrait2x.lua",
+	} {
+		if !fileExists(filepath.Join(skins, name)) {
+			t.Errorf("skin %s is missing from %s", name, skins)
+		}
+	}
+	if fileExists(filepath.Join(root, ".kwik/tmp")) {
+		t.Error("the staging directory was left behind")
+	}
+}
+
+// TestUpdatePromptDeclinesAndWritesNothing: the installer's approval prompt
+// (step 0) is reached through `update` too — it is not the bare `kwik install`
+// that asks, it is the install — and a decline changes neither the plugin tree
+// nor the manifest.
+func TestUpdatePromptDeclinesAndWritesNothing(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := updateProject(t, "20260410-1200")
+	manifestBefore := mustRead(t, filepath.Join(root, ".kwik/project.json"))
+	skins := filepath.Join(t.TempDir(), "Skins")
+
+	answer := "n\n"
+	run := runInstall(t, skins, &answer, "update", root, "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if report := run.updateReport(t); report.Updated || report.After != report.Before {
+		t.Errorf("report = %+v, want nothing updated", report)
+	}
+	if run.reads != 1 {
+		t.Errorf("the prompt read stdin %d time(s), want 1", run.reads)
+	}
+	if !strings.Contains(run.err, "20260518-1743") {
+		t.Errorf("the prompt does not name the release: %q", run.err)
+	}
+	if got := mustRead(t, filepath.Join(root, ".kwik/project.json")); got != manifestBefore {
+		t.Error("a declined update rewrote the manifest")
+	}
+	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, "old") {
+		t.Error("a declined update replaced the plugin tree")
+	}
+	if isDir(skins) {
+		t.Error("a declined update created the Skins directory")
+	}
+}
+
+// TestUpdateNoSkinsLeavesTheSkinsAlone: `--no-skins` skips the machine-global
+// half while the plugin tree, the modules and the manifest still refresh — the
+// flag the template's script could never honour (ISSUES #15, SPEC.md §7).
+func TestUpdateNoSkinsLeavesTheSkinsAlone(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := updateProject(t, "20260410-1200")
+	skins := filepath.Join(t.TempDir(), "Skins")
+
+	run := runInstall(t, skins, nil, "update", root, "--yes", "--no-skins", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if isDir(skins) {
+		t.Error("--no-skins created the Skins directory")
+	}
+	if !fileExists(filepath.Join(root, "Solar2D/lua_modules/btree/init.lua")) {
+		t.Error("--no-skins skipped the modules; only the skins are optional")
+	}
+	if got := pluginField(manifestOf(t, root), "digest"); got != sha256Hex(plugin) {
+		t.Errorf("plugin.digest = %q, want the asset digest", got)
+	}
+}
+
+// TestUpdateIsUpToDateUnlessForced: a second update for the recorded tag and
+// digest downloads nothing, and the digest survives the manifest rewrite; a
+// changed asset under the same tag (a different digest) or `--force` reinstalls
+// (ISSUES #23, SPEC.md §7).
+func TestUpdateIsUpToDateUnlessForced(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := updateProject(t, "20260410-1200")
+	skins := filepath.Join(t.TempDir(), "Skins")
+	args := []string{"update", root, "--yes", "--json", "--no-skins"}
+
+	if run := runInstall(t, skins, nil, args...); run.code != 0 {
+		t.Fatalf("first update exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 1 {
+		t.Fatalf("the first update made %d plugin downloads, want 1", got)
+	}
+
+	run := runInstall(t, skins, nil, args...)
+	if run.code != 0 {
+		t.Fatalf("second update exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if report := run.updateReport(t); report.Updated || report.After != report.Before {
+		t.Errorf("report = %+v, want an up-to-date update", report)
+	}
+	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 1 {
+		t.Errorf("an up-to-date update downloaded the plugin %d time(s) in total, want 1", got)
+	}
+	if got := pluginField(manifestOf(t, root), "digest"); got != sha256Hex(plugin) {
+		t.Errorf("plugin.digest = %q, want the recorded digest to survive the rewrite", got)
+	}
+
+	run = runInstall(t, skins, nil, "update", root, "--yes", "--json", "--no-skins", "--force")
+	if run.code != 0 {
+		t.Fatalf("forced update exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 2 {
+		t.Errorf("plugin downloads = %d, want 2 (the first update and the forced one)", got)
+	}
+}
+
+// TestUpdateTagPinsTheRelease: `--tag` installs that release, not the newest
+// (SPEC.md §7).
+func TestUpdateTagPinsTheRelease(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{
+		{tag: "20260701-0001", asset: true},
+		{tag: "20260518-1743", asset: true},
+	}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := updateProject(t, "20260410-1200")
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"update", root, "--yes", "--json", "--no-skins", "--tag", "20260518-1743")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if report := run.updateReport(t); report.After != "20260518-1743" {
+		t.Errorf("report = %+v, want the pinned tag", report)
+	}
+	if got := pluginField(manifestOf(t, root), "tag"); got != "20260518-1743" {
+		t.Errorf("plugin.tag = %q, want the pinned tag", got)
+	}
+	if !stub.askedFor("/releases/tags/20260518-1743") {
+		t.Errorf("--tag did not read the pinned release: %v", stub.requests())
+	}
+}
+
+// TestUpdateDryRunResolvesNothing: `--dry-run` writes nothing *and* resolves
+// nothing, so the preview works offline. `kwik install --dry-run` is the preview
+// that looks the release up and shows the digest it would install.
+func TestUpdateDryRunResolvesNothing(t *testing.T) {
+	// port 1 is never listening: an update that resolved the release would fail
+	// with exit 4 instead of reporting the plan
+	t.Setenv("KWIK_TEST_RELEASE_API", "http://127.0.0.1:1")
+
+	root := updateProject(t, "20260410-1200")
+	manifestBefore := mustRead(t, filepath.Join(root, ".kwik/project.json"))
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil, "update", root, "--dry-run", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	report := run.updateReport(t)
+	if !report.DryRun || report.Updated {
+		t.Errorf("report = %+v, want a plan", report)
+	}
+	if report.After != report.Before {
+		t.Errorf("report = %+v, want before/after unchanged on a dry run", report)
+	}
+	if run.reads != 0 {
+		t.Errorf("a dry run read stdin %d time(s); it must never prompt", run.reads)
+	}
+	if got := mustRead(t, filepath.Join(root, ".kwik/project.json")); got != manifestBefore {
+		t.Error("a dry run modified the manifest")
+	}
+	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, "old") {
+		t.Error("a dry run replaced the plugin tree")
+	}
+}
+
+// TestUpdateInstallerScriptAndUsageErrors: `--installer script` keeps the
+// template's own installer (reported, not run, by a dry run — and never needing
+// the release API), and the flags it cannot honour are refused rather than
+// ignored (SPEC.md §27.2).
+func TestUpdateInstallerScriptAndUsageErrors(t *testing.T) {
+	root := updateProject(t, "20260410-1200")
+	manifestBefore := mustRead(t, filepath.Join(root, ".kwik/project.json"))
+
+	// port 1 is never listening, so a script dry run that resolved the release
+	// would fail with exit 4
+	t.Setenv("KWIK_TEST_RELEASE_API", "http://127.0.0.1:1")
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"update", root, "--installer", "script", "--dry-run", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if !run.updateReport(t).DryRun {
+		t.Error("the script dry run did not report a plan")
+	}
+	if got := mustRead(t, filepath.Join(root, ".kwik/project.json")); got != manifestBefore {
+		t.Error("a script dry run modified the manifest")
+	}
+
+	for _, argv := range [][]string{
+		{"update", root, "--installer", "script", "--tag", "20260518-1743"},
+		{"update", root, "--installer", "script", "--no-skins"},
+		{"update", root, "--installer", "wat"},
+	} {
+		if run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil, argv...); run.code != 1 {
+			t.Errorf("%v: exit code = %d, want 1 (stderr %q)", argv, run.code, run.err)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// `kwik new`: step 4 is the native installer (ROADMAP 7.4)
+// ---------------------------------------------------------------------------
+
+// localTemplateRepo builds a throwaway template repository: `kwik new` clones it
+// exactly as it clones the real one, so the module step, the strip and the
+// manifest can be exercised without the network. It has a `develop` branch (the
+// CLI's default ref), a `.github/` entry, which step 3 strips, and an
+// `update_kwik.sh` that installs the plugin the way the template's does — so
+// `--installer script` has a script to run.
+func localTemplateRepo(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	repo := t.TempDir()
+	mustWriteLua(t, filepath.Join(repo, "Solar2D/main.lua"), "return {}\n")
+	mustWriteLua(t, filepath.Join(repo, ".github/ci.yml"), "on: push\n")
+	mustWriteLua(t, filepath.Join(repo, "update_kwik.sh"), `#!/bin/sh
+mkdir -p Solar2D/lua_modules/kwiksher
+echo 'return { version = "script" }' > Solar2D/lua_modules/kwiksher/kwik.lua
+`)
+
+	runGit(t, repo, "init", "-q", "-b", "develop")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "-c", "user.name=kwik", "-c", "user.email=kwik@localhost",
+		"commit", "-q", "-m", "template")
+	return repo
+}
+
+func runGit(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %s: %v (%s)", strings.Join(args, " "), err, out)
+	}
+	return string(out)
+}
+
+// TestNewInstallsNativelyFromALocalTemplate: `kwik new` step 4 is the native
+// installer (SPEC.md §27.2, ROADMAP 7.4) — no shell-out to update_kwik — and it
+// installs without the approval prompt, because `kwik new` *is* the request. The
+// manifest records the tag, the verified digest and the install time (ISSUES
+// #23), and `--json` prints that same manifest.
+func TestNewInstallsNativelyFromALocalTemplate(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	root := filepath.Join(t.TempDir(), "Demo")
+	skins := filepath.Join(t.TempDir(), "Skins")
+
+	run := runInstall(t, skins, nil,
+		"new", "Demo", "--dir", root, "--template", template, "--no-exporter", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if run.reads != 0 {
+		t.Errorf("kwik new read stdin %d time(s); it installs without a prompt", run.reads)
+	}
+
+	manifest := manifestOf(t, root)
+	if got, _ := manifest["project"].(string); got != "Demo" {
+		t.Errorf("project = %q, want Demo", got)
+	}
+	if got := pluginField(manifest, "tag"); got != "20260518-1743" {
+		t.Errorf("plugin.tag = %q, want the installed tag", got)
+	}
+	if got := pluginField(manifest, "digest"); got != sha256Hex(plugin) {
+		t.Errorf("plugin.digest = %q, want the asset digest", got)
+	}
+	if got := pluginField(manifest, "installedAt"); got == "" {
+		t.Error("plugin.installedAt was not recorded")
+	}
+
+	var printed map[string]any
+	if err := json.Unmarshal([]byte(run.out), &printed); err != nil {
+		t.Fatalf("kwik new --json is not JSON: %v (%q)", err, run.out)
+	}
+	if got := pluginField(printed, "digest"); got != sha256Hex(plugin) {
+		t.Errorf("the printed manifest digest = %q, want %q", got, sha256Hex(plugin))
+	}
+
+	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, `"new"`) {
+		t.Errorf("plugin kwik.lua = %q, want the installed tarball's", got)
+	}
+	if !fileExists(filepath.Join(root, "Solar2D/lua_modules/btree/init.lua")) {
+		t.Error("lua_modules/btree was not copied from the release source tarball")
+	}
+	for _, name := range []string{"kwikEditorLandscape.lua", "kwikEditorPortrait2x.lua"} {
+		if !fileExists(filepath.Join(skins, name)) {
+			t.Errorf("skin %s is missing from %s", name, skins)
+		}
+	}
+	if fileExists(filepath.Join(root, ".github")) {
+		t.Error("the stripped .github survived")
+	}
+	if !isDir(filepath.Join(root, ".git")) {
+		t.Error("the initial git repository was not created")
+	}
+	if got := strings.TrimSpace(runGit(t, root, "rev-list", "--count", "HEAD")); got != "1" {
+		t.Errorf("git rev-list --count HEAD = %q, want one initial commit", got)
+	}
+}
+
+// TestNewNoModulesUsesTheReleaseTagAlone: `--no-modules` skips step 4 entirely,
+// so the manifest still names the release channel's tag (as it always did) but
+// records no digest — there is no install to verify (ISSUES #23).
+func TestNewNoModulesUsesTheReleaseTagAlone(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	root := filepath.Join(t.TempDir(), "NoModules")
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"new", "NoModules", "--dir", root, "--template", template, "--no-exporter", "--no-modules", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+
+	manifest := manifestOf(t, root)
+	if got := pluginField(manifest, "tag"); got != "20260518-1743" {
+		t.Errorf("plugin.tag = %q, want the release channel's tag", got)
+	}
+	if got := pluginField(manifest, "digest"); got != "" {
+		t.Errorf("plugin.digest = %q, want nothing recorded with --no-modules", got)
+	}
+	if isDir(filepath.Join(root, "Solar2D/lua_modules/kwiksher")) {
+		t.Error("--no-modules installed the plugin")
+	}
+	if !stub.askedFor("/releases/latest") {
+		t.Error("the release channel did not go through the test override")
+	}
+	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 0 {
+		t.Error("--no-modules downloaded the plugin")
+	}
+}
+
+// TestNewInstallerScriptKeepsTheTemplateScript: `--installer script` runs the
+// template's own update_kwik exactly as before (SPEC.md D-E as revised), and
+// records the release channel's tag without a digest — the script verifies
+// nothing, so there is no provenance to claim (ISSUES #23).
+func TestNewInstallerScriptKeepsTheTemplateScript(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	root := filepath.Join(t.TempDir(), "Scripted")
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"new", "Scripted", "--dir", root, "--template", template,
+		"--installer", "script", "--no-exporter", "--json")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+
+	manifest := manifestOf(t, root)
+	if got := pluginField(manifest, "tag"); got != "20260518-1743" {
+		t.Errorf("plugin.tag = %q, want the release channel's tag", got)
+	}
+	if got := pluginField(manifest, "digest"); got != "" {
+		t.Errorf("plugin.digest = %q, want nothing recorded by the script installer", got)
+	}
+	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, "script") {
+		t.Errorf("the template's update_kwik did not install the plugin: %q", got)
+	}
+	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 0 {
+		t.Error("the script installer downloaded the plugin through the CLI")
+	}
+}
+
+// TestNewInstallFailureKeepsTheCheckoutHint: a failed module step keeps the
+// installer's own exit code and diagnosis (5 here: no usable release asset) and
+// adds the only next step there is — the checkout is kept, so fix the cause and
+// run `kwik update` on it.
+func TestNewInstallFailureKeepsTheCheckoutHint(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260701-0001", asset: false}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	root := filepath.Join(t.TempDir(), "Broken")
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"new", "Broken", "--dir", root, "--template", template, "--no-exporter")
+	if run.code != 5 {
+		t.Fatalf("exit code = %d, want 5 (stderr %q)", run.code, run.err)
+	}
+	if !strings.Contains(run.err, "kwik update "+root) {
+		t.Errorf("the failure does not point at `kwik update %s`: %q", root, run.err)
+	}
+	if !isDir(root) {
+		t.Error("the checkout was removed by a failed install")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// `kwik doctor`: the recorded digest (ROADMAP 7.4)
+// ---------------------------------------------------------------------------
+
+// doctorCheck is one entry of `doctor --json`'s check list. `notes` is an empty
+// object when a check has none, so it is decoded raw (the way `doctor --json`'s
+// own test does).
+type doctorCheck struct {
+	Name    string          `json:"name"`
+	Status  string          `json:"status"`
+	Message string          `json:"message"`
+	Notes   json.RawMessage `json:"notes"`
+}
+
+// doctorCheckOf runs `kwik doctor --json` and returns the named check. The other
+// checks are environment-dependent, so only the named one is asserted.
+func doctorCheckOf(t *testing.T, root, name string) doctorCheck {
+	t.Helper()
+	_, out := runCLI(t, "doctor", root, "--json")
+
+	var got struct {
+		Checks []doctorCheck `json:"checks"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("doctor --json is not JSON: %v (%q)", err, out)
+	}
+	for _, check := range got.Checks {
+		if check.Name == name {
+			return check
+		}
+	}
+	t.Fatalf("doctor reported no %q check (got %+v)", name, got.Checks)
+	return doctorCheck{}
+}
+
+// writeManifest records the tag and digest an install leaves behind, for a
+// project whose modules are in place.
+func writeManifest(t *testing.T, root, digest string) {
+	t.Helper()
+	mustWriteLua(t, filepath.Join(root, ".kwik/project.json"), fmt.Sprintf(
+		`{"manifestVersion":1,"project":"doctor","plugin":{"source":"kwiksher/kwik5-project-template",`+
+			`"tag":"20260518-1743","digest":%q}}`, digest))
+}
+
+// TestDoctorWarnsWhenTheRecordedDigestChanged: the recorded digest catches a
+// re-uploaded asset under the same tag (ISSUES #23) — a warn, never a failure,
+// so doctor's exit-code contract (2 on failure) is untouched.
+func TestDoctorWarnsWhenTheRecordedDigestChanged(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	// the plugin tree is in place, so the modules check itself passes
+	root := installProject(t, map[string]string{"kwik.lua": "return {}\n"})
+
+	writeManifest(t, root, strings.Repeat("a", 64))
+	check := doctorCheckOf(t, root, "release")
+	if check.Status != "warn" {
+		t.Errorf("release status = %q, want warn (message %q, notes %v)", check.Status, check.Message, check.Notes)
+	}
+	if text := check.Message + string(check.Notes); !strings.Contains(text, "digest") {
+		t.Errorf("the release check does not mention the digest: %q", text)
+	}
+
+	// the digest the release publishes is not a mismatch
+	writeManifest(t, root, sha256Hex(plugin))
+	if check := doctorCheckOf(t, root, "release"); check.Status != "ok" {
+		t.Errorf("release status = %q, want ok (message %q, notes %v)", check.Status, check.Message, check.Notes)
 	}
 }

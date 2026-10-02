@@ -166,6 +166,18 @@ function M.run(ctx)
         warn("modules are at %s, latest is %s", installed, tostring(latest.tag))
         note("run: kwik update %s", root)
       end
+
+      -- The recorded digest catches a re-uploaded asset under the same tag
+      -- (ISSUES #23). A mismatch is a warn, not a failure: the fix is the same
+      -- `kwik update`, and the modules check above is what fails when nothing is
+      -- installed at all. A manifest written by the script installer records no
+      -- digest, so there is nothing to compare there.
+      local digest = manifest.plugin.digest
+      if digest and latest.digest and digest ~= latest.digest then
+        warn("the installed plugin digest %s does not match release %s's %s",
+          tostring(digest):sub(1, 12), tostring(latest.tag), tostring(latest.digest):sub(1, 12))
+        note("the same tag was re-uploaded; run: kwik update %s", root)
+      end
     end
   end
 
