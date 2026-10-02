@@ -606,11 +606,12 @@ command layer, offline-first, extracted `*_ops` cores as the single writer) plus
 protocol; live navigation reuses `POST /api/interaction/dispatch` (§9). **A.1–A.6 and B.1 are done** — the
 plugin `controller/api.lua` + the panel seam (real-Simulator reload test passed), the offline
 controller, the live adapter, `kwik editor` + the JSONL session, and the test matrix. Remaining:
-**B.2** (live preview; needs the §10 Q2 answer — auto-refresh vs on-demand) is the only open Phase 6
-item. **Decision: the `Solar2D/Test` suite and its `helper.lua` are preserved as-is** — every test
-case keeps the original helper, and `kwik editor`'s controller is a separate, better path (the plugin
-no longer depends on `test.helper` at runtime). The plugin branch `feat/editor-controller` is pushed.
-IDE integration is out of scope. Read **`docs/ROADMAP.md`** before choosing.
+**B.2** (live preview — **on demand** per D12, resolved 2026-10-02; no auto-refresh) is the only open
+Phase 6 item, and it is in flight. **Decision: the `Solar2D/Test` suite and its `helper.lua` are
+preserved as-is** — every test case keeps the original helper, and `kwik editor`'s controller is a
+separate, better path (the plugin no longer depends on `test.helper` at runtime). The plugin branch
+`feat/editor-controller` is pushed. IDE integration is out of scope. Read **`docs/ROADMAP.md`**
+before choosing.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
 parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
