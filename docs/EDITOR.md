@@ -272,6 +272,12 @@ the UI, and anything that only exists as a rendered widget. Those stay panel-onl
 Rules the mapping enforces: **no `obj.text` matching**, **no silent miss**, **no `print`**,
 **no bare sleep**, **no module state**.
 
+The **shipped** plugin `api.lua` (A.1) implements the **selection rows only** — `select*`,
+`selectBook`, `selectPage`, `rightClick`, `interact`, `sequence`, `get`/`find`, `screenshot`. The
+write/`setProp`/`clickButton`/`clickIcon`/`selectTool` rows above have **no** api method: they write
+or drive rendered widgets, which D3/§4.7 keep panel-only. Migrating `Test/helper.lua` is therefore a
+**partial** change (the selection helpers only), not a full replacement.
+
 ### 4.9 The two implementations
 
 - **This repo** — `lua/lib/editor_controller.lua`, offline + HTTP live. Testable with
