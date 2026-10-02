@@ -50,6 +50,27 @@ the properties `helper.lua` lacked (`EDITOR.md` Appendix B). L2 drives the same 
 No scratch project is committed. A spec that builds one registers `_G.KWIK_TEST_CLEANUP`, as the
 existing support modules do; `KWIK_TEST_PROJECT` opts out of cleanup.
 
+### 2.4 Fixture health gate (required before any editor spec reads the reference)
+
+`test/reference-books/` is hand-authored, so nothing else would notice it rotting. Before an editor
+spec depends on it, **`test/internal/reference/health_spec.lua` must be green** (it is in the default
+`kwik test` scan, network-free and Simulator-free):
+
+| assertion | what it proves |
+|---|---|
+| `.kwik/project.json` + `Solar2D/main.lua` exist | it is still a kwik project |
+| every `.lua` under `Solar2D/` compiles (53 files) | no syntax rot anywhere in the fixture |
+| all nine `asset` page scenes compile | a broken scene cannot silently drop a page |
+| `lib.scaffold.list_pages` returns all nine pages | the CLI's own reader agrees |
+| `kwik asset check --book asset` exits 0 | the golden is internally consistent |
+
+The **Simulator half** of "runs fine" cannot run in `kwik test` and is an opt-in gate: symlink an
+installed plugin tree to `Solar2D/lua_modules` (the fixture ships without it), `kwik run
+test/reference-books`, and assert `ERROR` never appears in `.kwik/logs/simulator.log`; remove the
+symlink afterwards (never commit `lua_modules`). **Verified 2026-10-01**: `asset/video` booted,
+`video.lua:onInit` ran, the asset scan completed, no `ERROR` (the only lines were the known
+`turnOffNativeVideo` notes and a `GotoLastSelection` warning).
+
 ### 2.2 `test/internal/editor/editor_support.lua`
 
 ```lua
@@ -252,6 +273,8 @@ needed here — the controller specs do not share a mutating build the way the a
 - [ ] The `--json` goldens of the existing verbs are unchanged after the A.2 extraction.
 - [ ] `go test ./...` passes; `./kwik test` passes; both are network-free and Simulator-free.
 - [ ] `test/e2e/editor_spec.lua` passes against a real project when explicitly run.
+- [ ] `test/internal/reference/health_spec.lua` is green (§2.4) before any editor spec reads the
+      reference fixture, and stays green.
 - [ ] `test/README.md` gains an `editor/` section pointing at this document.
 
 ---
