@@ -131,7 +131,7 @@ dropped.**
 | A.2 | Extract `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands become argv+presentation wrappers; `--json` byte-identical | `kwik5-CLI` | L | — |
 | A.3 | `lua/lib/editor_controller.lua` (offline + HTTP live) and `lua/commands/editor.lua`; register in `lua/cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.2 |
 | A.4 | `lua/lib/editor_session.lua` — JSONL loop, mandatory `id` echo, stop-on-error, `--out` | `kwik5-CLI` | S | A.3 |
-| A.5 | Tests — offline inspect/edit round trips on the fixture (`test/internal/editor/`) + protocol vs a stub server (`test/go/editor_test.go`) | `kwik5-CLI` | M | A.3–A.4 |
+| A.5 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 specs (per-command matrix, invariants, equality, protocol, live stub, extraction goldens). Network-free and Simulator-free. | `kwik5-CLI` | M | A.3–A.4 |
 | B.1 | Panel adopts `controller/api.lua` for navigation and property binding (replacing `helper.lua`) | plugin | L | A.1 |
 | B.2 | Live preview — the panel redraws the stage on edit (same Simulator process) | plugin | M | B.1 |
 

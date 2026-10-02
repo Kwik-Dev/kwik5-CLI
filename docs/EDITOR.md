@@ -423,14 +423,17 @@ Not used by `kwik editor`: `POST /hprint` (unauthenticated `loadstring`), `POST 
 
 ## 11. Tasks (ROADMAP Phase 6)
 
+The complete test contract is **`docs/EDITOR-TESTING.md`** (task A.5): layer map, fixtures, harness,
+coverage matrix, determinism rules, and the definition of done.
+
 | # | task | repo | notes |
 |---|---|---|---|
 | A.1 | `kwik/editor/controller/api.lua` (the live controller, injected ctx) + `GET /health` probe; repair the interaction-dispatch preconditions if any. | plugin | the panel and `runTest` adopt it; `helper.lua` is deleted or becomes a 20-line adapter |
 | A.2 | `lua/lib/{layer,command,asset}_ops.lua` extraction; `commands/<noun>.lua` become wrappers | kwik5-CLI | the "one writer" precondition; `--json` unchanged |
 | A.3 | `lua/lib/editor_controller.lua` (offline + HTTP live) and `lua/commands/editor.lua`; register in `cli.lua`/`help.lua`/README | kwik5-CLI | |
 | A.4 | `lua/lib/editor_session.lua` — JSONL loop, `id` echo, stop-on-error, `--out` | kwik5-CLI | |
-| A.5 | Tests: `test/internal/editor/` specs (offline inspect/edit round trips on the fixture) + `test/go/editor_test.go` (protocol vs a stub server) | kwik5-CLI | no live Simulator needed |
-| B.1–B.3 | Panel adoption: navigate/edit through `controller/api.lua`; live preview reuses the same process | plugin | not greenfield |
+| A.5 | **Test framework + complete test spec** — implement `docs/EDITOR-TESTING.md` (harness + L0–L4 matrix, invariants, equality, protocol, live stub, extraction goldens) | kwik5-CLI | no live Simulator; network-free |
+| B.1–B.2 | Panel adoption: navigate/edit through `controller/api.lua`; live preview reuses the same process | plugin | not greenfield |
 
 ---
 
