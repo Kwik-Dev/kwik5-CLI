@@ -196,8 +196,8 @@ ed:close()                         -> nil             -- releases the live sessi
 
 -- inspect (offline; data-returning)
 ed:state()                         -> result          -- books, pages, current selection
-ed:list(noun, target)              -> result          -- "book"|"page"|"layer"|"class"|"command"|"asset"
-ed:get(target, opts)               -> result          -- one layer/class/command/asset, with files/actions/props
+ed:list(noun, target)              -> result          -- "book"|"page"|"layer"|"command"|"asset"
+ed:get(target, opts)               -> result          -- one layer/class/asset, with files/actions/props
 
 -- edit (offline; the CLI verbs)
 ed:add(target, args)               -> result
@@ -213,7 +213,16 @@ ed:await(handle)                   -> result
 
 -- escape hatch
 ed:dispatch(cmd)                   -> result          -- {noun, verb, target, args, flags}
+ed:find(target)                    -> result | nil, err  -- the one non-raising ask
+ed:close()                         -> nil             -- releases the live session, if any
 ```
+
+Notes: `get` resolves a layer, a class (the `--summary` values) or, for an asset, the **whole
+`model.lua`** (`asset show`) — there is no per-asset reader in the CLI yet, so an asset address
+selects the model, not one entry. `find` is the non-raising form of `get`: it returns
+the dispatch result, or `nil` plus `{code, message}` when the layer/class/command is not there.
+A missing address field on a row that needs one is a usage error (exit 1), never a nil
+concatenation.
 
 ### 4.7 Command catalog (closed)
 
@@ -224,14 +233,14 @@ Each row maps to existing code; nothing here is a new writer. `offline` = no Sim
 |---|---|---|
 | `state` | inspect | `lib/scene`, `lib/project`, `lib/scaffold` |
 | `book list` / `page list` | inspect | `lib/scaffold` (`list_pages`, `books`) |
-| `layer list` / `layer get` | inspect | the report builder extracted from `commands/layer.lua` |
-| `class get` | inspect | `lib/classes`, `lib/binding` (semantic `--summary` values) |
-| `command list` / `command get` | inspect | the report extracted from `commands/command.lua` |
+| `layer list` / `layer get` / `layer diff` | inspect | `lib/layer_ops.lua` |
+| `class get` | inspect | `layer get --class` + `--summary` (`lib/layer_ops`) |
+| `command list` / `command diff` | inspect | `lib/command_ops.lua` (the CLI has no `command get`; `command list` names them and `diff` compares the files) |
 | `asset list` / `asset show` / `asset check` | inspect | `lib/asset` + the `asset show/check` reports |
-| `layer add` / `layer set` / `layer remove` | edit | `commands/layer.lua` (extracted) |
+| `layer add` / `layer set` / `layer remove` | edit | `lib/layer_ops.lua` |
 | `class set` | edit | `layer set --class`'s `M.properties` writer |
-| `command add` / `command set` / `command remove` | edit | `commands/command.lua` (extracted) |
-| `asset link` / `asset unlink` / `asset sync` | edit | `commands/asset.lua` (extracted), incl. `model.lua` |
+| `command add` / `command set` / `command remove` | edit | `lib/command_ops.lua` |
+| `asset link` / `asset unlink` / `asset sync` | edit | `lib/asset_ops.lua`, incl. `model.lua` |
 | `select` / `select-book` / `select-page` | live | `POST /api/interaction/dispatch` (`SPEC_interaction_endpoint.md` §9) |
 | `right-click` | live | same, `channel="rightClick"` |
 | `interact` | live | same, raw payload / sequence |
