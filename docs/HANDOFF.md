@@ -294,7 +294,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
-| §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). Requires the D-E revision (native module installation) | UTILITIES Q1–Q6 |
+| §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). D-E revised/approved (native module installation, approval prompt + `--yes`); font names pinned to the script's; `kwik psd` is a bundled wrapper | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
 | `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. 6.A.1 (`controller/api.lua`) is plugin-side; the CLI half (6.A.2–A.5) is here. IDE integration dropped (ROADMAP Phase 6) | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
@@ -611,8 +611,9 @@ sign-off questions (live-write scope, `model.lua` ownership) before the live ada
 is out of scope. Read **`docs/ROADMAP.md`** before choosing.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and can run in
-parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. 7.3 amends
-**D-E** (native module installation) and needs sign-off (UTILITIES Q4).
+parallel: **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies. D-E is
+approved (native install, with an approval prompt + `--yes`); Q1/Q2/Q3 are resolved in UTILITIES §6.
+Only Windows support (Q5), the command names (Q6) and the prompt's non-TTY default (Q7) remain open.
 
 Housekeeping first — the workspace holds one 3-deep stack plus `docs/handoff`, and the roadmap warns
 to keep few applied stacks and land slices promptly:
