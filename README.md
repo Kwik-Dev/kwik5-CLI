@@ -56,7 +56,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
-| `kwik editor` | *(planned, docs/EDITOR.md)* drive the running Simulator's editor — browse books/pages and edit class properties and page actions (headless JSON I/O) |
+| `kwik editor` | drive the editor controller: one `noun [verb]` command, or `--headless` for a JSONL session (**docs/EDITOR.md**) |
 | `kwik record [path]` | record the running Simulator to a video file (SPEC.md §25) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
@@ -71,7 +71,8 @@ Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `inter
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
-`request`, `test` and `version`.
+`request`, `test` and `version`, plus `editor`'s live forms (bare and a live command; an offline
+`editor` row still needs a project).
 
 ### Flags
 
@@ -138,7 +139,9 @@ screenshot [path]   --out <file>   --url <base>   --book <b>   --page <p>
 record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --fps <n>   --seconds <s> | --frames <n>   --keep-frames   --timeout <s>
            --force   --stop   --json   --project <path>
-editor    --url <base>   --headless   --book <b>   --page <p>   --out <file>   --json
+editor    [<noun> [<verb>] [<name>] [key=value…]]   --project <path>   --url <base>   --timeout <s>
+           --book <b>   --page <p>   --layer/--class/--command/--asset <name>
+           --dry-run   --json   --headless   --continue   --out <file>
 version --json
 help      [topic]   bare `kwik help` is the usage page; the §24 topics are commands,
            command <class.verb>, classes, class <name>

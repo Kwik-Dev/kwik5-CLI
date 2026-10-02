@@ -242,6 +242,30 @@ body (exit 3), a silent dispatch (`--expect-events`, exit 3) and an unreachable
 one (exit 4). `host/http_test.go` covers the `kwik.http.request` binding
 directly.
 
+## `test/internal/editor/`
+
+`kwik editor` — the editor controller (`lua/lib/editor_controller.lua`), the
+headless JSONL session (`lua/lib/editor_session.lua`) and the command
+(`lua/commands/editor.lua`). The design is `../docs/EDITOR.md`; the test contract
+is `../docs/EDITOR-TESTING.md`.
+
+```
+editor/
+├── editor_support.lua   builds a throwaway project (no reference checkout needed)
+├── controller_spec.lua  attach/dispatch, target normalization, the catalog, writes
+├── equality_spec.lua    controller data == the real `kwik <noun> --json` document
+├── required_spec.lua    a missing address is a usage error; find/close
+├── cli_spec.lua         cli.main: `kwik editor …`, exit codes, the equality case
+└── …
+```
+
+The live adapter (select/right-click/interact/screenshot) is stubbed in the **Go**
+tests — `test/go/editor_live_test.go` (httptest) and the protocol in
+`test/go/editor_test.go` — so `./kwik test` stays network- and Simulator-free.
+`equality_spec.lua` and `cli_spec.lua` are the "one writer" guardrail: the
+controller's `data` must equal what `kwik layer get … --json` prints on the same
+project.
+
 ## `test/specs/interaction/`
 
 Command actions (`kwik command`) on the reference **`interaction`** book, laid out like

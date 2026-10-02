@@ -680,7 +680,7 @@ HANDLERS["layer.add"] = function(root, cmd, addr)
   opts.y = number_field(cmd, "y")
   opts.rotation = number_field(cmd, "rotation")
   opts.actions = actions_map(cmd)
-  opts.asset = string_field(cmd, "asset")
+  opts.asset = string_field(cmd, "asset") or addr.asset
   opts.folder = string_field(cmd, "folder")
   -- the CLI's `--layer <file>` (copy an existing layer and its class siblings)
   opts.source_spec = string_field(cmd, "source")
