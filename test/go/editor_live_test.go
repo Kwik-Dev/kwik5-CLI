@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -570,5 +571,56 @@ func TestEditorLiveScreenshotWritesTheFixedPath(t *testing.T) {
 	}
 	if string(written) != string(pngBytes) {
 		t.Errorf("file = %q, want the server's bytes", written)
+	}
+}
+
+// TestEditorLiveResponseIsPassedThroughUnchanged: `data` is the endpoint body as
+// it arrived — every key, nested, unknown and empty ones included — so the
+// protocol never invents a third dialect (docs/EDITOR.md §7, §8). The body's own
+// `warnings` are lifted into the result, and the normalized `target` is a field
+// of the *response*, not something the controller adds to the body.
+func TestEditorLiveResponseIsPassedThroughUnchanged(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+	body := `{"success":true,"channel":"select","route":"editor:row.touch",` +
+		`"editorState":{"isSelected":true,"currentLayer":"kwkwitch","depth":{"level":2}},` +
+		`"appEvents":[{"name":"a"}],"sceneEvents":["actWitch"],` +
+		`"warnings":["kwkwitch is not in the page's layers"],"unknownField":42}`
+	stub.respond = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}
+
+	got := runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"layer":"kwkwitch","page":"page1"},"flags":{}}`)
+	if got.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
+	}
+
+	var want map[string]any
+	if err := json.Unmarshal([]byte(body), &want); err != nil {
+		t.Fatalf("the stub's body is not JSON: %v", err)
+	}
+	data := liveData(t, got)
+	if !reflect.DeepEqual(data, want) {
+		t.Errorf("data = %#v, want the body unchanged %#v", data, want)
+	}
+	if _, injected := data["target"]; injected {
+		t.Errorf("data gained a target the endpoint did not send: %#v", data["target"])
+	}
+
+	warnings, ok := got.result["warnings"].([]any)
+	if !ok || len(warnings) != 1 {
+		t.Fatalf("result.warnings = %#v, want the body's one warning", got.result["warnings"])
+	}
+	if warnings[0] != "kwkwitch is not in the page's layers" {
+		t.Errorf("warning = %v, want the endpoint's own string", warnings[0])
+	}
+
+	target, ok := got.result["target"].(map[string]any)
+	if !ok {
+		t.Fatalf("result.target = %#v, want the normalized address", got.result["target"])
+	}
+	if target["layer"] != "kwkwitch" || target["book"] != "B" {
+		t.Errorf("target = %v, want layer kwkwitch in book B", target)
 	}
 }

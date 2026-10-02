@@ -253,15 +253,20 @@ is `../docs/EDITOR-TESTING.md`.
 editor/
 ├── editor_support.lua   builds a throwaway project (no reference checkout needed)
 ├── controller_spec.lua  attach/dispatch, target normalization, the catalog, writes
-├── equality_spec.lua    controller data == the real `kwik <noun> --json` document
 ├── required_spec.lua    a missing address is a usage error; find/close
-├── cli_spec.lua         cli.main: `kwik editor …`, exit codes, the equality case
-└── …
+├── matrix_spec.lua      the §4.7 matrix: one happy + one diagnosed failure per row
+├── invariants_spec.lua  no fixed timers, result-or-raise, no print
+├── equality_spec.lua    controller data == the real `kwik <noun> --json` document
+└── cli_spec.lua         cli.main: `kwik editor …`, exit codes, the equality case
 ```
 
 The live adapter (select/right-click/interact/screenshot) is stubbed in the **Go**
 tests — `test/go/editor_live_test.go` (httptest) and the protocol in
-`test/go/editor_test.go` — so `./kwik test` stays network- and Simulator-free.
+`test/go/editor_test.go` — so `./kwik test` stays network- and Simulator-free. The
+argv layer of the headless session (`--out`, `--continue`, `--dry-run`, the bare
+`kwik editor` form) is `test/go/editor_cli_test.go`. `matrix_spec.lua`'s three
+rendered rows need the plugin template tree from `KWIK_SAMPLE_BOOKS` and skip with
+a reason without it, like the `layer`/`class` specs.
 `equality_spec.lua` and `cli_spec.lua` are the "one writer" guardrail: the
 controller's `data` must equal what `kwik layer get … --json` prints on the same
 project.
