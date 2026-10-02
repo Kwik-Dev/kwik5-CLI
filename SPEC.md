@@ -29,7 +29,7 @@ It replaces this manual sequence:
 | D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
 | D-C | `kwik doctor` checks that the Simulator is actually available. |
 | D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
-| D-E | Module installation **shells out** to the template's `update_kwik.sh` / `update_kwik.bat`. The CLI does not reimplement it. |
+| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. The template's `update_kwik.sh` / `update_kwik.bat` are a supported **fallback** (`--installer script`). *(Revised 2026-10-01; previously "the CLI does not reimplement it".)* |
 | D-F | `kwik5-plugin_build` is untouched and out of scope. |
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
@@ -175,6 +175,9 @@ kwik interact sequence [flags]      Dispatch an ordered list of events          
 kwik request <method> <url> [flags] Send one HTTP request and print the response      (§22)
 kwik screenshot [path] [flags]      Save a PNG of the running Simulator's screen      (§22.7)
 kwik record [path] [flags]          Record the running Simulator to a video file       (§25)
+kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
+kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
+kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
@@ -466,10 +469,12 @@ GoReleaser on tag → GitHub Releases (macOS first); Homebrew tap; `install.sh`.
 ## 17. Non-goals (v1)
 
 - Installing the `.ccx` (download only — D-H).
-- Reimplementing module installation in Go (D-E).
-- `create_book`-style scaffolding, PSD authoring, exporter UI automation.
+- `create_book`-style scaffolding and exporter UI automation.
 - Building device binaries (Solar2D's own pipeline).
 - Adopting pre-existing/hand-made clones (D-I).
+
+*(Amended 2026-10-01: native module installation is now in scope — D-E revised, §27; PSD
+authoring is a wrapper over the template's Python tool — D-K, §27.)*
 
 ## 18. Implementation status (2026-09-28)
 
@@ -2618,3 +2623,81 @@ children) and `interaction/components/button/layers/readMe/` (`en.lua`, `en_butt
 - **Q39 — one level or many?** The reference nests one level. `lib.scene` parses a child list at any
   depth and `find` accepts `a/b/c`, but `layer add --parent` takes a **top-level** parent only; a
   deeper tree is read and edited, not created.
+
+## 27. Utility commands (`kwik font`, `kwik install`, `kwik psd`)
+
+The detailed design is **`docs/UTILITIES.md`**; this section is the contract. The three commands
+port three scripts that ship in `kwiksher/kwik5-project-template`:
+
+| source | command |
+|---|---|
+| `Scripts/fetch_google_fonts.sh` | `kwik font` |
+| `update_kwik.sh` / `.bat` | `kwik install` |
+| `Scripts/create_layered_psd.py` | `kwik psd` |
+
+### 27.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-E (revised)** | Module installation is **natively implemented** by the CLI (`kwik install`): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. The template's `update_kwik.sh`/`.bat` remain a supported **fallback** (`--installer script`). This supersedes "the CLI does not reimplement it". |
+| **D-K** | A **wrapped external tool** is allowed when a native port would expand the thin host (PSD writing, TTF rasterizing): `kwik psd` wraps `python3`, the way `kwik record` wraps `ffmpeg`. `doctor` checks the tool. |
+| **D-L** | Every external download is **pinned and sha256-verified** (the plugin asset, the fonts). A mismatch is exit 4, never a silent file. |
+| **§17 (amended)** | Non-goals lose "reimplementing module installation" and "PSD authoring"; PSD authoring is a wrapper (D-K), and module installation is native (D-E revised). |
+
+### 27.2 `kwik install [path]`
+
+```
+kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules] [--no-skins]
+                    [--force] [--dry-run] [--json]
+```
+
+1. Resolve the release: `--tag` pins it, otherwise the **newest release that publishes
+   `kwik5-plugin.tgz`** (the B2 guard, walking `/releases`, not `/releases/latest`). None → **5**.
+2. Download the asset to a temp file with its `digest` as `sha256` → **4** on mismatch.
+3. Extract to a temporary tree, then replace `Solar2D/lua_modules/kwiksher` (all-or-nothing; a
+   failed extraction leaves the old tree intact).
+4. Copy the release source tarball's `Solar2D/lua_modules` (everything except `kwiksher`), unless
+   `--no-modules`.
+5. Install the 4 `Scripts/kwikEditor*_mac.lua` skins into `kwik.skins_dir()`, unless `--no-skins`
+   (**fixes the `--no-skins` gap, ISSUES #15**).
+6. Record `plugin.tag`, **`plugin.digest`** and `plugin.installedAt` in the manifest (ISSUES #23).
+
+`--plugin <file.tgz>` installs a local tarball and skips steps 1–2 (offline/dev). `--force`
+reinstalls even when the tag matches. `kwik new` step 4 and `kwik update` call this; `kwik update`
+gains `--tag`, `--force` and `--no-skins`. `--installer script` keeps the old shell-out.
+
+Host addition: **`kwik.archive.extract(tgz, dest, {strip = N})`** (Go `archive/tar` +
+`compress/gzip`, no new dependency), which rejects path escapes and returns the file count.
+
+### 27.3 `kwik font [list | fetch]`
+
+```
+kwik font [list] [--json]                       # the pinned catalog
+kwik font fetch [--font <name>]… [--target <dir>] [--force] [--dry-run] [--json]
+```
+
+The catalog lives in `lua/lib/fonts.lua` as `{name, file, url, sha256}`. `fetch` downloads through
+`kwik.http.download` with `sha256`; a file already matching is `skipped`; `--font` is repeatable;
+the default target is `Solar2D/App/<book>/assets/fonts` when a book resolves, else `Solar2D/fonts`
+(script parity, with a warning). `list` works offline. The current `fetch_google_fonts.sh` URLs are
+**404 (verified)**; the catalog source is the one open spike (§UTILITIES.md Q1).
+
+### 27.4 `kwik psd [new | check]`
+
+```
+kwik psd [new] <config.yaml> [--out <scene.psd>] [--layers-dir <dir>]
+                    [--size WxH] [--script <path>] [--dry-run] [--json]
+kwik psd check <config.yaml> [--json]
+```
+
+`check` is native: parse the YAML layer list, validate the schema, resolve the canvas from
+`build.settings` orientation (default **1920×1280** / **1280×1920**, not the script's 1920×1080),
+and report out-of-bounds layers. `new` runs the Python toolchain (`psd-tools`/`Pillow`/`PyYAML`)
+via `--script`, else the project's `Scripts/create_layered_psd.py`. A missing interpreter/dependency
+is a diagnosed failure (`doctor` reports it); a Python error is **8**; a bad config is **1**/**3**.
+
+### 27.5 Errors and flags
+
+SPEC §13's taxonomy, unchanged: **1** usage, **3** conflict (target exists without `--force`),
+**4** network/API/checksum, **5** no usable release asset, **8** install/tool failure, **9** not a
+project. All three commands take `--dry-run` and `--json`; `--force` where they overwrite.

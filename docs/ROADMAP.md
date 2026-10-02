@@ -140,6 +140,28 @@ Key ordering fact: **A.2–A.6 need no plugin release** — the offline controll
 unit-testable with `newLuaState` and a stub server (the `kwik interact` pattern in
 `test/go/interact_test.go`). A.1 is plugin-side and gates only the live half (B).
 
+## Phase 7 — utility commands (port the three template scripts)
+
+The design is **`docs/UTILITIES.md`**; the contract is **SPEC §27** (which also records the D-E
+revision and the amended §17 non-goals). Three commands replace scripts a created project currently
+carries by hand: `kwik font` (from `fetch_google_fonts.sh`), `kwik install` (from `update_kwik.sh`),
+`kwik psd` (from `create_layered_psd.py`). The font script's URLs are **404 today (verified)**, the
+installer's B1–B6 defects are documented, and the PSD tool needs a Python toolchain the thin host
+should not absorb — hence a catalog, a native installer, and a wrapper.
+
+| # | Task | Repo | Effort | Depends on |
+|---|---|---|---|---|
+| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` (pinned url+sha256), `list`/`fetch`, target resolution, idempotent downloads, `doctor` check (includes the source spike, UTILITIES Q1) | `kwik5-CLI` | M | — |
+| 7.2 | **`kwik.archive.extract`** host primitive — Go `archive/tar` + `compress/gzip`, `{strip}`, path-escape guard; `host/archive_test.go` | `kwik5-CLI` | S | — |
+| 7.3 | **`kwik install`** — `lua/lib/install.lua`; release resolution with digest + newest-with-asset fallback; plugin download/verify/temp-swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest | `kwik5-CLI` | L | 7.2 |
+| 7.4 | **Wire `kwik new` / `kwik update`** to the native installer; `--installer script` fallback; `--tag`/`--force`/`--no-skins` on `update`; doctor parity | `kwik5-CLI` | M | 7.3 |
+| 7.5 | **`kwik psd`** — native `check` (schema, canvas from `build.settings`, bounds) + `new` (Python wrapper, located interpreter, error mapping); `doctor` dependency check | `kwik5-CLI` | M | — |
+| 7.6 | **Tests** — unit (Lua/Go), a stub release API + a locally-built `.tgz` for install, `psd check` against the reference `*_scene_layers.yaml`, a stub file server for `font` | `kwik5-CLI` | M | 7.1–7.5 |
+| 7.U | **Upstream (optional)** — retire the B1/B2 workarounds in `update_kwik.sh`/`.bat` once the native installer lands | `$TPL` | S | 7.4 |
+
+Order: **7.1 and 7.2 are independent** (land in parallel); 7.3 → 7.4 is the installer chain; 7.5 is
+independent; 7.6 last. All CLI-side except the optional 7.U. Branch: `feat/utilities`.
+
 ## Branch plan (GitButler)
 
 Virtual branches should follow **coherent, mergeable change slices**, not CLI command names. A
@@ -158,6 +180,7 @@ couple the nouns, so a branch per command would just stack at the lib layer and 
 | `feat/nested-layers` | 4.1 + 4.2 | own stack; **4.1 done** (the nesting is additive, so no scene-model rework is left for 4.2) |
 | `chore/polish` | 5 | fillers, any time |
 | `feat/editor` | 6.A.2–A.5 | own stack; the plugin `controller/api.lua` (6.A.1) is a separate plugin branch, like 2.U/3.1 |
+| `feat/utilities` | 7.1–7.6 | own stack; CLI-only (the optional 7.U is a template branch) |
 
 The plugin repo (`~/GitHub/kwik5-plugin`) mirrors it: one branch for the template fixes
 (#24–#26, #29), one for the recording server routes, and one for the editor controller
@@ -204,6 +227,11 @@ Commands: `but commit -b <branch>` (creates it), `but move <child> --above <pare
         (the CLI half (A.2–A.5) is offline + stub-testable, no plugin release needed)
 6.A.1 plugin controller/api.lua ──► 6.B.1 panel adopts it (6.B.2 live preview dropped, D12)
         (depends on the §22 HTTP infra: kwik interact/screenshot, and SPEC_interaction_endpoint.md §9)
+
+7.1 font catalog ──► kwik font            (independent)
+7.2 archive.extract ──► 7.3 kwik install ──► 7.4 new/update wiring ──► 7.U template cleanup
+7.5 kwik psd (check native, new wraps python)   (independent; D-K)
+7.1–7.5 ──► 7.6 tests
 ```
 
 ## Repo boundaries
@@ -218,10 +246,11 @@ Two repos, two branches:
   (`<project>/Solar2D/lua_modules/kwiksher/…`).
 
 Plugin-repo tasks: **2.U** (#24–#26, #29), **3.1** (recording routes), **6.A.1** (the editor
-`controller/api.lua`), and the Kwik editor's asset-panel work in `HANDOFF-asset.md` §6.2 (the
-in-Simulator editor, not `kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tasks
-(2.1–2.5, 3.2–3.3, 6.A.2–A.5) are here and depend on a plugin being *installed*, not on editing the
-plugin repo.
+`controller/api.lua`), **7.U** (the optional `update_kwik` retirement in the template repo), and the
+Kwik editor's asset-panel work in `HANDOFF-asset.md` §6.2 (the in-Simulator editor, not
+`kwik editor`) — a separate branch, batched (Phase −1). The CLI-side tasks (2.1–2.5, 3.2–3.3,
+6.A.2–A.5, 7.1–7.6) are here and depend on a plugin being *installed*, not on editing the plugin
+repo.
 
 ## Decisions needed
 
@@ -266,5 +295,9 @@ Next: **Phase 6.A** — the editor controller. The design is settled in `docs/ED
 controller, `noun verb` catalog, extracted `*_ops` cores, JSONL protocol, live via
 `SPEC_interaction_endpoint.md` §9). Start with **6.A.2** (the `*_ops` extraction, no plugin needed),
 then 6.A.3–A.5. The sign-off questions in `docs/EDITOR.md` §10 (live-write scope, `model.lua`
-ownership) should be answered before 6.A.3 writes the live adapter. Also outstanding: landing the open
-PRs #16/#17 and the pushed Phase 2–5 stack.
+ownership) should be answered before 6.A.3 writes the live adapter.
+
+**Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and parallelizable:
+**7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies, so they can start at any
+time. 7.3 amends **D-E** (native module installation) and needs the owner's sign-off (UTILITIES Q4)
+before it lands. Also outstanding: landing the open PRs #16/#17 and the pushed Phase 2–5 stack.
