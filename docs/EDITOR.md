@@ -391,6 +391,9 @@ Failure surfaces to handle (the first draft collapsed them into one false one):
 4. **deferred response** — `interactionManager` answers later from a `timer`; hold the socket and
    honour `--timeout`.
 
+`screenshot` keeps the codes of the verb it mirrors (`kwik screenshot`): a non-PNG body is **3**
+(the route answered, the capture failed) and an unreachable server is **4** — see `LIVE["screenshot"]`.
+
 Not used by `kwik editor`: `POST /hprint` (unauthenticated `loadstring`), `POST /api/layout`, and
 `POST /<book>/<page>/<layer>/<class>` (broken, §9 C4). The write verbs are offline (D3).
 

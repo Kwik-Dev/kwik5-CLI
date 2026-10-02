@@ -207,6 +207,7 @@ goldens **unchanged**. A behaviour-preserving refactor that is not behaviour-pre
 | `right-click` / `alt` / `control` | the channel is set and `target` is injected (or omitted with the opt-out) |
 | unreachable | **4**, hint names the URL and `httpServer = true` |
 | non-JSON / non-2xx | **4** |
+| non-PNG screenshot body / non-2xx on `screenshot` | **3** (keeps `kwik screenshot`'s codes; unreachable is still 4 — docs/EDITOR.md §8) |
 | `{success=false,error="…"}` | **3**, message is the server's string |
 | literal `null` body | **3** with "initialize the page first" (`GET /<book>/<page>`) |
 | deferred body | honored within `--timeout`; a timeout is **4** |
@@ -242,7 +243,8 @@ test/internal/editor/
 ├── equality_spec.lua          §3.5
 └── cli_spec.lua               L2: argv, flags, --json, exit codes
 test/go/
-├── editor_test.go             L1 protocol + live stub + goldens (§3.4, §3.6, §3.7)
+├── editor_test.go             L1 protocol + goldens (§3.4, §3.6)
+├── editor_live_test.go        L1 live adapter (§3.7; same stub pattern)
 └── testdata/editor/*.json     L3/L4 goldens
 test/e2e/editor_spec.lua       L5 (opt-in, real Simulator)
 ```

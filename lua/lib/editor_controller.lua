@@ -3,8 +3,9 @@
 -- One entry point, `ed:dispatch(cmd)`, over the extracted operation cores
 -- (`lib.layer_ops`, `lib.command_ops`, `lib.asset_ops`) — the same code the
 -- `kwik layer`/`command`/`asset` verbs call, so the editor and the CLI cannot
--- write differently (docs/EDITOR.md §5, D5). Offline only: the live adapter
--- (select / right-click / interact / screenshot) is A.4, and `lua/commands/`
+-- write differently (docs/EDITOR.md §5, D5). The live rows (select,
+-- select-book, select-page, right-click, interact, screenshot) talk to the
+-- running Simulator's HTTP server instead of the tree (§4.5, §8); `lua/commands/`
 -- plus the JSONL session are A.5.
 --
 -- The contract (docs/EDITOR.md §4.2):
@@ -40,11 +41,13 @@
 --     `propsFile`, `prune`, `orphans`, `page`, `noAttach`, `noReplace`); a
 --     kebab-case alias (`dry-run`, `props-file`, …) is accepted too.
 --
--- Every row of the catalog (docs/EDITOR.md §4.7) is routed to an operation core;
--- `command get` is deliberately absent, because no `command_ops.get` exists yet.
+-- Every row of the catalog (docs/EDITOR.md §4.7) is routed to an operation core
+-- or to the live adapter; `command get` is deliberately absent, because no
+-- `command_ops.get` exists yet.
 
 local asset_ops = require("lib.asset_ops")
 local command_ops = require("lib.command_ops")
+local http = require("lib.http")
 local layer_ops = require("lib.layer_ops")
 local log = require("lib.log")
 local project = require("lib.project")
@@ -75,6 +78,15 @@ local ROUTES = {
   asset = { default = "list", verbs = {
     list = true, show = true, check = true, link = true, unlink = true, sync = true,
   } },
+
+  -- live rows (docs/EDITOR.md §4.7): each is a bare noun, because it names a
+  -- transport, not a verb, and each needs `ctx.live`
+  select = { verbs = {} },
+  ["select-book"] = { verbs = {} },
+  ["select-page"] = { verbs = {} },
+  ["right-click"] = { verbs = {} },
+  interact = { verbs = {} },
+  screenshot = { verbs = {} },
 }
 
 -- The rows that write. Everything else is a read, and `changed` is false.
@@ -809,6 +821,319 @@ HANDLERS["asset.sync"] = function(root, cmd, addr)
 end
 
 -- ---------------------------------------------------------------------------
+-- the live adapter (docs/EDITOR.md §4.5, §8)
+-- ---------------------------------------------------------------------------
+--
+-- The live rows talk to the running Simulator's HTTP server instead of the
+-- tree: select / select-book / select-page / right-click / interact post one
+-- event to `POST /api/interaction/dispatch`, and screenshot reads
+-- `GET /api/screenshot`. The URL, the routes and the request body are the ones
+-- `lua/commands/interact.lua` and `lua/commands/screenshot.lua` already use, so
+-- the server keeps one dialect (§8, C1).
+--
+-- `ctx.live = { url = <base>, timeout = <s> }`; without it a live row is exit 4
+-- with the `--url` / `httpServer = true` hint, never a nil URL.
+--
+-- The four failure surfaces of §8 are kept apart:
+--   1. a literal `null` body           -> 3, "initialize the page first"
+--   2. {success = false, error = "…"}  -> 3, with the server's own string
+--   3. non-JSON / non-2xx response     -> 4
+--   4. a deferred response             -> the request's own timeout; a timeout is 4
+-- An unreachable server is 4 with the URL and the httpServer hint.
+--
+-- The channel and table sets are SPEC_interaction_endpoint.md §1.1 and §9.0.
+-- They are spelled out here rather than imported: `commands/interact.lua` keeps
+-- its copies local (they are its argv validation), and A.4 does not touch
+-- `lua/commands/`. The members are the same.
+
+local DEFAULT_URL = "http://127.0.0.1:9090"
+local DISPATCH_PATH = "/api/interaction/dispatch"
+local SCREENSHOT_PATH = "/api/screenshot"
+local DEFAULT_TIMEOUT = 30
+local PNG_MAGIC = "\137PNG\r\n\26\n"
+
+local CHANNELS = {
+  tap = true, touch = true, swipe = true, accelerometer = true, release = true,
+  select = true, alt = true, control = true, rightClick = true,
+}
+
+local EDITOR_CHANNELS = {
+  select = true, alt = true, control = true, rightClick = true,
+}
+
+local EDITOR_TABLES = {
+  layerTable = true, bookTable = true, pageTable = true, assetTable = true,
+  variableTable = true, timerTable = true, groupTable = true, actionTable = true,
+  commandbox = true, actionCommandPropsTable = true,
+}
+
+local function sorted_names(set)
+  local names = {}
+  for name in pairs(set) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  return table.concat(names, ", ")
+end
+
+-- live_config(instance) -> { url, timeout } | raises 4
+--
+-- The plugin answers from a `timer` when a request needs `settleMs` or a page
+-- switch, so the socket is held rather than polled (§8 "deferred response").
+-- The HTTP client is synchronous, so `timeout` is the request's own bound.
+local function live_config(instance)
+  local config = instance.live
+  if type(config) ~= "table" then
+    log.failure(4, "this command needs the running Simulator's HTTP server",
+      "run with --url <base> (default " .. DEFAULT_URL
+      .. "), and set env.props.httpServer = true in main.lua")
+  end
+  local url = tostring(config.url or "")
+  if url == "" then
+    url = DEFAULT_URL
+  end
+  url = url:gsub("/+$", "")
+  local timeout = tonumber(config.timeout) or tonumber(instance.timeout) or DEFAULT_TIMEOUT
+  return { url = url, timeout = timeout }
+end
+
+-- live_failure(url, timeout, err) — raise 4 for a request that never answered.
+local function live_failure(url, timeout, err)
+  local text = tostring(err):lower()
+  if text:find("timeout", 1, true) or text:find("deadline", 1, true) then
+    log.failure(4, string.format("%s did not answer within %gs: %s", url, timeout, tostring(err)),
+      "the endpoint answers from a timer; raise --timeout for a deferred response")
+  end
+  log.failure(4, "cannot reach " .. url .. ": " .. tostring(err),
+    "start the simulator's HTTP server (main.lua: env.props.httpServer = true) or point --url at a stub")
+end
+
+-- live_response(url, response) -> the decoded body | raises
+--
+-- The four surfaces of docs/EDITOR.md §8, in order: a non-2xx is 4; a literal
+-- `null` (the router's write for a handler that returned nothing, C3 — most
+-- often a cold editor) is 3; a body that is not a JSON object is 4; and
+-- `{success = false, error = …}` is 3 with the server's own string.
+local function live_response(url, response)
+  if not response.ok then
+    log.failure(4, string.format("%s returned HTTP %d", url, response.status),
+      "response body: " .. tostring(response.body):sub(1, 200))
+  end
+
+  local text = tostring(response.body or "")
+  local trimmed = text:gsub("^%s+", ""):gsub("%s+$", "")
+  if trimmed == "null" then
+    log.failure(3, "the interaction endpoint returned no body: the page is not initialized",
+      "initialize the page first: GET /<book>/<page>")
+  end
+
+  local decoded, derr = kwik.json_decode(text)
+  if type(decoded) ~= "table" then
+    log.failure(4, "the interaction endpoint did not return a JSON object: "
+      .. tostring(derr or decoded), "response body: " .. text:sub(1, 200))
+  end
+  if decoded.success == false then
+    log.failure(3, "the endpoint rejected the request: " .. tostring(decoded.error or "unknown error"),
+      "the interaction endpoint at " .. url)
+  end
+  return decoded
+end
+
+local function dispatch_request(instance, body)
+  local config = live_config(instance)
+  local url = config.url .. DISPATCH_PATH
+  local response, err = http.post_json(url, body, { timeout = config.timeout })
+  if not response then
+    live_failure(url, config.timeout, err)
+  end
+  return live_response(url, response)
+end
+
+-- select_channel(cmd) -> the editor channel a select row names: the `alt` and
+-- `control` modifiers §4.5 lists, `channel` for any other editor channel, and
+-- `select` by default.
+local function select_channel(cmd)
+  local alt = bool_field(cmd, "alt")
+  local control = bool_field(cmd, "control")
+  if alt and control then
+    log.failure(1, "select takes alt or control, not both",
+      "ed:select(target, { alt = true }) or ed:select(target, { control = true })")
+  end
+  if alt then
+    return "alt"
+  end
+  if control then
+    return "control"
+  end
+  return string_flag(cmd, "channel") or "select"
+end
+
+-- dispatch_body(cmd, addr, channel, editor_table) -> the request body
+--
+-- The fields and their defaults mirror `lua/commands/interact.lua`'s
+-- `payload_for` (SPEC_interaction_endpoint.md §3.2): layer, channel, book, page,
+-- class, table, and the channel's own fields, plus `target` (injected unless the
+-- option opts out). `editor_table` is the row's own table — layerTable for select
+-- and right-click, bookTable/pageTable for the two selection rows — and the
+-- `table` option overrides it.
+local function dispatch_body(cmd, addr, channel, editor_table)
+  if not EDITOR_CHANNELS[channel] then
+    log.failure(1, "unknown editor channel " .. tostring(channel),
+      "one of: " .. sorted_names(EDITOR_CHANNELS))
+  end
+
+  local body = { layer = addr.layer, channel = channel }
+  if addr.book then body.book = addr.book end
+  if addr.page then body.page = addr.page end
+  if addr.class then body.class = addr.class end
+
+  local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or editor_table
+  if table_name then
+    if not EDITOR_TABLES[table_name] then
+      log.failure(1, "unknown table " .. tostring(table_name),
+        "one of: " .. sorted_names(EDITOR_TABLES))
+    end
+    body.table = table_name
+  end
+
+  -- A tap must carry numTaps: the button class filters on it (SPEC §2.1).
+  local num_taps = number_field(cmd, "numTaps") or number_field(cmd, "num-taps")
+  if num_taps == nil and channel == "tap" then
+    num_taps = 1
+  end
+  if num_taps ~= nil then body.numTaps = num_taps end
+
+  local phase = string_field(cmd, "phase")
+  if phase then body.phase = phase end
+
+  local x, y = number_field(cmd, "x"), number_field(cmd, "y")
+  if x ~= nil then body.x = x end
+  if y ~= nil then body.y = y end
+
+  local dx = number_field(cmd, "deltaX") or number_field(cmd, "delta-x")
+  local dy = number_field(cmd, "deltaY") or number_field(cmd, "delta-y")
+  if dx ~= nil then body.deltaX = dx end
+  if dy ~= nil then body.deltaY = dy end
+
+  local direction = string_field(cmd, "direction")
+  if direction then body.direction = direction end
+
+  local id = number_field(cmd, "id")
+  if id ~= nil then body.id = id end
+
+  body.target = not bool_field(cmd, "noTarget", "no-target")
+
+  local settle = number_field(cmd, "settleMs") or number_field(cmd, "settle-ms")
+  if settle ~= nil then body.settleMs = settle end
+
+  return body
+end
+
+-- The live handlers return `target, data`, the way an offline handler returns
+-- `data`: the address the row names and the endpoint body passed through.
+local LIVE = {}
+
+LIVE["select"] = function(instance, root, cmd)
+  local addr = address(root, cmd)
+  if not addr.layer then
+    log.failure(1, "select needs the layer (or row) to select", 'ed:select{ layer = "readMe/en" }')
+  end
+  local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or "layerTable"
+  return addr, dispatch_request(instance, dispatch_body(cmd, addr, select_channel(cmd), table_name))
+end
+
+LIVE["right-click"] = function(instance, root, cmd)
+  local addr = address(root, cmd)
+  if not addr.layer then
+    log.failure(1, "right-click needs the layer (or row) to right-click",
+      'ed:rightClick{ layer = "bg" }')
+  end
+  local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or "layerTable"
+  return addr, dispatch_request(instance, dispatch_body(cmd, addr, "rightClick", table_name))
+end
+
+-- `select-book` / `select-page` select the store (SPEC §9.6): the payload names
+-- the row to match and the book/page to switch to, so the endpoint performs the
+-- ordering precondition itself (§3.4). The channel is `select`, not the §9.6
+-- example's `tap`: `interactionManager.dispatchEditor` resolves the row method by
+-- capability for every non-`rightClick` editor channel ("select/alt/control/tap
+-- are one stimulus"), so `select` -> `row:tap` is the same call today. This
+-- depends on that capability resolution; if §3.3's "fixed call" ever lands,
+-- these two rows must switch to `tap`. A request carrying `book`/`page` is also
+-- refused with `{success=false, error="app not selected..."}` (exit 3) while
+-- `editor.bookStore` is empty.
+LIVE["select-book"] = function(instance, root, cmd)
+  local addr = address(root, cmd)
+  if not addr.book then
+    log.failure(1, "select-book needs a book in the target", 'ed:select-book{ book = "MyBook" }')
+  end
+  local row = { book = addr.book, layer = addr.book }
+  return row, dispatch_request(instance, dispatch_body(cmd, row, "select", "bookTable"))
+end
+
+LIVE["select-page"] = function(instance, root, cmd)
+  local addr = address(root, cmd)
+  if not addr.page then
+    log.failure(1, "select-page needs a page in the target", 'ed:select-page{ page = "landscape" }')
+  end
+  local row = { book = addr.book, page = addr.page, layer = addr.page }
+  return row, dispatch_request(instance, dispatch_body(cmd, row, "select", "pageTable"))
+end
+
+-- `interact` is the raw passthrough: the payload is the request body, unchanged
+-- (no `target`/`numTaps` defaults are injected). Only the channel and the table
+-- are validated, because they decide which route the server takes.
+LIVE["interact"] = function(instance, root, cmd)
+  local payload = cmd.args
+  if type(payload) ~= "table" then
+    log.failure(1, "interact needs a request payload", 'ed:interact{ layer = "bg", channel = "tap" }')
+  end
+  local channel = payload.channel
+  if channel == nil or not CHANNELS[channel] then
+    log.failure(1, "unknown channel " .. tostring(channel), "one of: " .. sorted_names(CHANNELS))
+  end
+  if payload.table ~= nil and not EDITOR_TABLES[payload.table] then
+    log.failure(1, "unknown table " .. tostring(payload.table),
+      "one of: " .. sorted_names(EDITOR_TABLES))
+  end
+  local target = {
+    book = payload.book,
+    page = payload.page,
+    layer = payload.layer,
+    class = payload.class,
+  }
+  return target, dispatch_request(instance, payload)
+end
+
+-- `screenshot` mirrors `commands/screenshot.lua`: the capture lands at the same
+-- fixed path and the route's own answers keep that verb's codes (a non-2xx or a
+-- non-PNG body is 3, an unwritable file is 10). The result is the path, never
+-- the bytes.
+LIVE["screenshot"] = function(instance, root, cmd)
+  local config = live_config(instance)
+  local url = config.url .. SCREENSHOT_PATH
+  local response, err = http.request("GET", url, { timeout = config.timeout })
+  if not response then
+    live_failure(url, config.timeout, err)
+  end
+  if not response.ok then
+    log.failure(3, string.format("screenshot failed: HTTP %d", response.status),
+      "response body: " .. tostring(response.body):sub(1, 200))
+  end
+  local body = tostring(response.body or "")
+  if body:sub(1, #PNG_MAGIC) ~= PNG_MAGIC then
+    log.failure(3, "the server did not return a PNG", "response body: " .. body:sub(1, 200))
+  end
+
+  local out = string_flag(cmd, "out") or (root .. "/.kwik/logs/screenshot.png")
+  local _, werr = kwik.fs.write(out, body)
+  if werr then
+    log.failure(10, "cannot write " .. out .. ": " .. tostring(werr))
+  end
+  return address(root, cmd), { path = out, bytes = #body, url = url }
+end
+
+-- ---------------------------------------------------------------------------
 -- dispatch (docs/EDITOR.md §4.1)
 -- ---------------------------------------------------------------------------
 
@@ -825,8 +1150,10 @@ local function route(cmd)
     verb = found.default
   end
   if verb ~= nil and not found.verbs[verb] then
-    log.failure(1, "unknown editor command " .. noun .. "." .. tostring(verb),
-      "known: " .. table.concat(verb_names(noun), ", "))
+    local names = verb_names(noun)
+    local hint = #names > 0 and ("known: " .. table.concat(names, ", "))
+      or ("`" .. noun .. "` takes no verb")
+    log.failure(1, "unknown editor command " .. noun .. "." .. tostring(verb), hint)
   end
   return verb
 end
@@ -843,6 +1170,27 @@ function Instance:dispatch(cmd)
 
   local verb = route(cmd)
   local key = verb and (cmd.noun .. "." .. verb) or cmd.noun
+
+  -- The live rows read the server, not the tree: they need `ctx.live`, not a
+  -- project (docs/EDITOR.md §6 — the project root is the offline commands'
+  -- precondition; screenshot still writes under it).
+  local live = LIVE[key]
+  if live then
+    local target, data = live(self, self.root, cmd)
+    local warnings = {}
+    for _, message in ipairs(data.warnings or {}) do
+      warnings[#warnings + 1] = message
+    end
+    return {
+      ok = true,
+      cmd = key,
+      changed = false,
+      target = target,
+      data = data,
+      warnings = warnings,
+    }
+  end
+
   local handler = HANDLERS[key]
   if not handler then
     log.failure(1, "unknown editor command " .. key, "this row has no operation core yet")
@@ -894,8 +1242,9 @@ end
 -- lifecycle and sugar (docs/EDITOR.md §4.6)
 -- ---------------------------------------------------------------------------
 
--- attach(ctx) -> editor. `ctx = { project = <root>, live?, timeout? }`; the
--- instance holds the context and nothing else is shared (docs/EDITOR.md §4.2.1).
+-- attach(ctx) -> editor. `ctx = { project = <root>, live?, timeout? }` with
+-- `live = { url = <base>, timeout = <s> }` for the live rows; the instance holds
+-- the context and nothing else is shared (docs/EDITOR.md §4.2.1).
 function M.attach(ctx)
   if type(ctx) ~= "table" then
     log.failure(1, "Editor.attach needs a context", 'Editor.attach{ project = "<root>" }')
@@ -959,6 +1308,44 @@ function Instance:remove(target, opts)
   return self:dispatch{ noun = noun, verb = "remove", target = target, flags = opts }
 end
 
+-- select(target, opts) -> result — the live select (docs/EDITOR.md §4.5/§4.6).
+-- `opts.alt` / `opts.control` choose the modifier channel, `opts.channel` any
+-- editor channel, `opts.table` the editor table (`layerTable` by default).
+-- `select-book` / `select-page` are the same dispatch with the table fixed.
+function Instance:select(target, opts)
+  return self:dispatch{ noun = "select", target = target, flags = opts }
+end
+
+-- rightClick(target, opts) -> result — the same dispatch, channel `rightClick`.
+function Instance:rightClick(target, opts)
+  return self:dispatch{ noun = "right-click", target = target, flags = opts }
+end
+
+-- interact(payload) -> result — the raw /api/interaction/dispatch passthrough.
+function Instance:interact(payload)
+  return self:dispatch{ noun = "interact", args = payload }
+end
+
+-- screenshot(opts) -> result — `{ path = "<root>/.kwik/logs/screenshot.png",
+-- bytes, url }`; `opts.out` overrides the fixed path. Never the bytes.
+function Instance:screenshot(opts)
+  return self:dispatch{ noun = "screenshot", flags = opts }
+end
+
+-- await(handle) -> result
+--
+-- The HTTP client is synchronous, so a live row's handle *is* its result
+-- (docs/EDITOR.md §4.5): there is nothing to settle and no bare sleep. The
+-- method accepts either spelling so a caller can write `ed:await(ed:select(…))`
+-- and the same call site works when the plugin side goes asynchronous.
+function Instance:await(handle)
+  if type(handle) ~= "table" then
+    log.failure(1, "await needs the handle select/right-click returned",
+      "await is not a sleep: the live rows return their result")
+  end
+  return handle
+end
+
 -- find(target) -> result | nil, err
 --
 -- The one non-raising *ask* (docs/EDITOR.md §4.2.3): it resolves the read the
@@ -1016,8 +1403,9 @@ function Instance:find(target)
   return res
 end
 
--- close() — release the live session. Offline there is nothing to release; the
--- live adapter (A.4) gives this something to do (docs/EDITOR.md §4.6).
+-- close() — release the live session. The HTTP client is synchronous, so there
+-- is no socket to hold; dropping `ctx.live` makes a following live row exit 4,
+-- which is the honest answer once the session is closed (docs/EDITOR.md §4.6).
 function Instance:close()
   self.live = nil
 end
