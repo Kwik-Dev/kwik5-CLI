@@ -25,9 +25,11 @@ dependency on scripts the CLI cannot control.
 Two **locked decisions are contradicted** and need the owner's approval (§2):
 
 - **D-E** — "Module installation shells out to the template's `update_kwik.sh`; the CLI does not
-  reimplement it." A native `kwik install` reimplements it.
+  reimplement it." A native `kwik install` reimplements it. **Approved 2026-10-01: yes, install
+  natively, and ask the user for approval before doing it (`--yes` accepts).**
 - **§17 non-goals** — "Reimplementing module installation" and "PSD authoring" are listed as
-  out of scope.
+  out of scope. **Approved 2026-10-01: both leave the non-goal list**; PSD authoring becomes a
+  bundled-wrapper (D-K), module installation native (D-E revised).
 
 ---
 
@@ -58,11 +60,18 @@ would ship a command that 404s.
 
 ### 1.3 Design
 
+**Resolved (2026-10-01): the catalog keeps the script's exact file names** —
+`Roboto-Regular.ttf`, `Roboto-Bold.ttf`, `Roboto-Italic.ttf`, `Roboto-Medium.ttf` and the three
+`NotoSansJP-*.ttf` — because those names are **pinned by the script** and are the contract the
+project's `config.lua`/Solar2D code references. The selectable name is the file stem
+(`--font Roboto-Regular`), so it includes `Roboto` explicitly. The catalog source must therefore
+serve those **static** files; see §1.4.
+
 A data-driven catalog in `lua/lib/fonts.lua`:
 
 ```lua
-{ name = "Roboto",   file = "Roboto-Regular.ttf", url = "<pinned>", sha256 = "<…>" }
-{ name = "NotoSansJP", file = "NotoSansJP-Regular.ttf", url = "<pinned>", sha256 = "<…>" }
+{ name = "Roboto-Regular", file = "Roboto-Regular.ttf", url = "<pinned>", sha256 = "<…>" }
+{ name = "NotoSansJP-Regular", file = "NotoSansJP-Regular.ttf", url = "<pinned>", sha256 = "<…>" }
 ```
 
 ```
@@ -75,8 +84,9 @@ kwik font fetch [--font <name>]… [--target <dir>] [--force] [--dry-run] [--jso
   `Solar2D/fonts` (script parity) and a warning. `--target <dir>` overrides.
 - **Downloads** go through `kwik.http.download` with **`sha256`** (the host already verifies it and
   returns `{sha256, bytes}`); a mismatch is **4**, not a silently truncated font.
-- **`--font`** accepts a catalog name; repeated `--font` collects a list (the repo's flag rule);
-  default is every entry. An unknown name is **1** listing the catalog.
+- **`--font`** accepts a catalog name (the file stem, e.g. `Roboto-Regular`); repeated `--font`
+  collects a list (the repo's flag rule); default is every entry. An unknown name is **1** listing
+  the catalog.
 - **Idempotent**: a file whose sha256 matches is `skipped`; `--force` re-downloads. `changed=false`
   when nothing was written.
 - **Offline/no project**: `font list` works anywhere; `font fetch` needs no project if `--target`
@@ -84,20 +94,21 @@ kwik font fetch [--font <name>]… [--target <dir>] [--force] [--dry-run] [--jso
 - **Doctor** gains an optional check: the catalog is reachable and (for a project) the target is
   writable.
 
-### 1.4 The source decision (open, Q1)
+### 1.4 The source decision (resolved: script names, pinned static source)
 
-Roboto/Noto Sans JP are now variable. Options:
+Roboto/Noto Sans JP are now **variable** in `google/fonts`. The command keeps the script's static
+file names (above), so the catalog must pin a source that still serves them. Options:
 
 | option | pro | con |
 |---|---|---|
-| **A. fetch the variable font, name it `<Family>-Regular.ttf`** | the URL resolves today; one file per family | the name lies; Solar2D's handling of variable fonts is unverified; "Bold"/"Medium" collapse to one file |
-| **B. pin a pre-migration `google/fonts` commit that still has the static files** | keeps the exact 4 + 3 static files the script wanted | a commit-pinned raw URL is a maintenance burden; the branch may be rewritten |
-| **C. fetch the variable font and instance statics with `fonttools varLib.instancer`** | produces real static Regular/Bold/Medium | adds a Python dependency to a command that currently needs none |
-| **D. bundle the 4 Roboto statics in the CLI, fetch only Noto Sans JP** | Roboto is small (≈170 KB ×4) and the CLI repo already has them under `test/Roboto/static/` (untracked) | "ships no binary assets" (a stated host principle for images); Noto CJK is 9 MB and stays remote |
+| **A. fetch the variable font and write it under `<Family>-Regular.ttf`** | the URL resolves today | the name lies; Bold/Medium collapse; rejected by the “names are pinned” decision |
+| **B. pin a pre-migration `google/fonts` commit (or a mirror) that still has the static files** | keeps the exact 4 + 3 static files and names | a commit-pinned raw URL must be chosen and kept |
+| **C. fetch the variable font and instance statics with `fonttools varLib.instancer`** | produces real static Regular/Bold/Medium | adds a Python dependency to a command that needs none |
 
-**Recommendation: B when a stable commit is found, else A with the family name kept honest
-(`Roboto[wdth,wght].ttf`) and a `warn`.** Q1 is a short spike in Phase 7.1, not a blocker for the
-command shape.
+**Resolved: B.** Task 7.1 includes the short spike to find and verify the pinned ref (and its
+sha256 per file); the catalog is data, so a later source change is one file. If no stable static
+source is found, C is the fallback and `kwik font` gains a `python3` optional dependency
+(`doctor` reports it).
 
 ---
 
@@ -135,8 +146,16 @@ start over. The plugin tarball has **no wrapper directory** (`kwik.lua`, `metada
 
 ```
 kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules] [--no-skins]
-                    [--force] [--dry-run] [--json]
+                    [--yes] [--force] [--dry-run] [--json]
 ```
+
+**Ask for approval first (approved 2026-10-01).** Installing touches the project and the machine-global
+skins directory, so `kwik install` asks before it writes — which finally gives `--yes` a meaning
+(ISSUES #7). The prompt names the tag, the digest's first 8 bytes, the target `lua_modules` and the
+skins dir; the default answer is **no**. `--yes` accepts non-interactively, `--dry-run` never prompts,
+and a non-TTY without `--yes` proceeds (so `kwik new`/CI keep working) while logging that it assumed
+yes. `--no-skins` skips the global half and the prompt's global line. `kwik new`/`kwik update` pass
+their own flags through.
 
 Steps (all-or-nothing where it matters):
 
@@ -172,8 +191,9 @@ verb. The overlap is deliberate and documented (SPEC §27.2).
 
 ### 2.4 Decision impact
 
-- **D-E becomes:** "Module installation is **natively implemented** (`kwik install`); the template's
-  `update_kwik.sh`/`.bat` remain a supported fallback (`--installer script`)."
+- **D-E becomes (approved 2026-10-01):** "Module installation is **natively implemented**
+  (`kwik install`), with user approval before it writes; the template's `update_kwik.sh`/`.bat`
+  remain a supported fallback (`--installer script`)."
 - SPEC §17 drops "Reimplementing module installation in Go".
 - SPEC §7 (`kwik update`) gains `--tag`, `--force`, `--no-skins`.
 - `env.lua`'s own installer prompt is unaffected (modules already present after `kwik new`).
@@ -223,10 +243,12 @@ kwik psd check <config.yaml> [--json]
   from the project's `build.settings` orientation (or `--size`), and report each layer's bounds
   (`out-of-bounds` findings) **without** Python. This is real, testable, and useful on its own.
 - **`kwik psd new`** runs the Python toolchain: `python3` + `Pillow`/`psd-tools`/`PyYAML`. The CLI
-  locates the interpreter, resolves the script (`--script`, else the project's
-  `Scripts/create_layered_psd.py`, else a bundled copy — Q3), passes the validated config, and maps
-  failures: no `python3` → **7**-style tool-missing with an install hint (or **1** if we treat it as
-  usage); a Python error → **8**; a bad config → **3**/**1**.
+  writes its **bundled copy** of `create_layered_psd.py` (**resolved 2026-10-01, Q3**) to a temp file
+  and runs it; `--script <path>` overrides with an external copy. Bundling: a new embedded
+  `share/` tree (`//go:embed all:share` in `embed.go`) plus a host
+  `kwik.resource.extract(name, dest)`, so the CLI owns the script and survives a stripped project.
+  Failures map: no `python3` → a diagnosed tool-missing failure with an install hint; a Python error
+  → **8**; a bad config → **1**/**3**.
 - **Corrections the CLI applies** (in `check` and before running): canvas default **1920×1280** /
   **1280×1920** from `build.settings`; `x`/`y` are design coords (the PSD space the exporter reads);
   `z_index`/`visible`/`opacity` in the reference YAML (unused by the current script) are accepted
@@ -235,10 +257,11 @@ kwik psd check <config.yaml> [--json]
 
 ### 3.4 Decision impact
 
-- SPEC §17 replaces "PSD authoring" with "PSD authoring is a **wrapper** over the template's Python
-  tool, not a native implementation" (D-L).
-- The config schema becomes the CLI's contract (a `docs/UTILITIES.md` §3.5 to be filled from
-  `kwik psd check`'s validator + the sample `*_scene_layers.yaml`).
+- **PSD authoring is a bundled wrapper** (D-K): the CLI ships `create_layered_psd.py` under `share/`,
+  `kwik psd check` is native, `kwik psd new` runs the bundled script through `python3`. SPEC §17
+  replaces the "PSD authoring" non-goal accordingly.
+- The config schema becomes the CLI's contract (the validator in `kwik psd check` + the sample
+  `*_scene_layers.yaml` in `~/GitHub/kwik5-sample-books`).
 
 ---
 
@@ -264,11 +287,11 @@ kwik psd check <config.yaml> [--json]
 
 | # | task | repo | effort | depends |
 |---|---|---|---|---|
-| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` (pinned url+sha256), `list`/`fetch`, target resolution, idempotent, `doctor` check. Includes the Q1 source spike. | CLI | M | — |
+| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` with the script's exact file names (`Roboto-Regular.ttf`, …) and a pinned static source + sha256; `list`/`fetch`, target resolution, idempotent `doctor` check; includes the pinned-source spike. | CLI | M | — |
 | 7.2 | **`kwik.archive.extract`** host primitive (Go `archive/tar`+`gzip`, `--strip`, path-escape guard) + `host/archive_test.go`. | CLI | S | — |
-| 7.3 | **`kwik install`** — `lua/lib/install.lua`; release resolution with digest + newest-with-asset fallback; plugin download/verify/swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest. | CLI | L | 7.2 |
+| 7.3 | **`kwik install`** — `lua/lib/install.lua`; release resolution with digest + newest-with-asset fallback; **user-approval prompt + `--yes`**; plugin download/verify/swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest. | CLI | L | 7.2 |
 | 7.4 | **Wire `kwik new` / `kwik update`** to the native installer; `--installer script` fallback; `--tag`/`--force`/`--no-skins` on `update`; doctor parity. | CLI | M | 7.3 |
-| 7.5 | **`kwik psd`** — `check` (native validation, bounds, canvas from `build.settings`) + `new` (Python wrapper, located interpreter, error mapping); `doctor` dependency check. | CLI | M | — |
+| 7.5 | **`kwik psd`** — native `check` (validation, bounds, canvas from `build.settings`) + `new` that runs the **CLI-bundled** `share/create_layered_psd.py` via `python3` (`--script` overrides); the `share/` embed + `kwik.resource.extract`; `doctor` check. | CLI | M | — |
 | 7.6 | **Tests** — per §4; the install path against a stub release API and a locally-built `.tgz`; `psd check` against the reference `*_scene_layers.yaml`; `font` against a stub file server. | CLI | M | 7.1–7.5 |
 | 7.U | **Upstream (optional)** — retire the B1/B2 workarounds in `update_kwik.sh`/`.bat` once the native installer lands. | `$TPL` | S | 7.4 |
 
@@ -277,19 +300,25 @@ Order: **7.1 and 7.2 are independent** and can land in parallel; 7.3→7.4 is th
 
 ---
 
-## 6. Open questions
+## 6. Resolutions and open questions
 
-1. **Font sources** (§1.4): variable fonts, a pinned pre-migration commit, instanced statics, or a
-   bundled Roboto? Recommendation: spike, then B-else-A.
-2. **`kwik install` vs `kwik update`**: is a separate `install` verb wanted, or should `update` grow
-   the flags and `install` stay internal? Recommendation: expose `install` (a project may need the
-   module step alone, without touching the manifest/exporter) and keep `update` as the facade.
-3. **Bundled `create_layered_psd.py`**: run the project's `Scripts/` copy (simplest, template-owned)
-   or embed a CLI copy (self-contained, survives a stripped project)? Recommendation: project copy
-   first, `--script` override, bundled copy only if the project is stripped.
-4. **`kwik install` default and D-E**: confirm the decision change (§2.4) — otherwise `install`
-   must be deleted and only the diagnostics remain.
-5. **Windows**: native `archive.extract` makes the `.bat` unnecessary; is that in scope for 7.3, or
+**Resolved 2026-10-01:**
+
+1. **Font source** — keep the script's exact file names (`Roboto-Regular.ttf`, …; the names are
+   pinned for the script); `--font` selects the file stem (includes `Roboto`). Pin a source that
+   still serves the **static** files (option B); Task 7.1 finds and verifies it. C is the fallback.
+2. **`kwik install` vs `kwik update`** — expose `kwik install` as a command; `kwik update` stays the
+   facade (manifest + exporter) and delegates the module step.
+3. **Bundled `create_layered_psd.py`** — the CLI ships its own copy under `share/` (embedded +
+   `kwik.resource.extract`); `--script` overrides. The project's `Scripts/` copy is not used.
+4. **D-E** — approved: native module installation, with a user-approval prompt (`--yes` accepts);
+   `--installer script` remains the fallback. SPEC §17 drops the non-goal.
+
+**Open:**
+
+5. **Windows** — native `archive.extract` makes the `.bat` unnecessary; is that in scope for 7.3, or
    does Windows keep the script fallback until its paths are exercised (SPEC §12, Q3)?
-6. **Name**: `kwik psd` vs `kwik scene`; `kwik font` (noun) vs `kwik fonts`. Recommendation: `psd`
-   and `font` (singular, matching `book`/`page`/`layer`).
+6. **Command names** — `kwik psd` vs `kwik scene`; `kwik font` (noun) vs `kwik fonts`.
+   Recommendation: `psd` and `font` (singular, matching `book`/`page`/`layer`).
+7. **Approval prompt default** — the spec assumes "non-TTY without `--yes` proceeds" so `kwik new`
+   and CI keep working. Confirm that, or make `--yes` mandatory for automation.

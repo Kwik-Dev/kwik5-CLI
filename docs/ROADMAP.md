@@ -147,15 +147,19 @@ revision and the amended §17 non-goals). Three commands replace scripts a creat
 carries by hand: `kwik font` (from `fetch_google_fonts.sh`), `kwik install` (from `update_kwik.sh`),
 `kwik psd` (from `create_layered_psd.py`). The font script's URLs are **404 today (verified)**, the
 installer's B1–B6 defects are documented, and the PSD tool needs a Python toolchain the thin host
-should not absorb — hence a catalog, a native installer, and a wrapper.
+should not absorb — hence a catalog, a native installer, and a bundled wrapper. **Resolved
+2026-10-01:** D-E approved (native install, with a user-approval prompt + `--yes`); the font names
+stay the script's exact filenames with a pinned static source; `kwik psd new` runs a CLI-bundled
+script; `kwik install` is exposed.
 
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
-| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` (pinned url+sha256), `list`/`fetch`, target resolution, idempotent downloads, `doctor` check (includes the source spike, UTILITIES Q1) | `kwik5-CLI` | M | — |
+|---|---|---|---|---|
+| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` with the script's exact filenames (`Roboto-Regular.ttf`, …) + pinned static source/sha256, `list`/`fetch`, target resolution, idempotent downloads, `doctor` check (includes the pinned-source spike) | `kwik5-CLI` | M | — |
 | 7.2 | **`kwik.archive.extract`** host primitive — Go `archive/tar` + `compress/gzip`, `{strip}`, path-escape guard; `host/archive_test.go` | `kwik5-CLI` | S | — |
-| 7.3 | **`kwik install`** — `lua/lib/install.lua`; release resolution with digest + newest-with-asset fallback; plugin download/verify/temp-swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest | `kwik5-CLI` | L | 7.2 |
+| 7.3 | **`kwik install`** — `lua/lib/install.lua`; **approval prompt + `--yes`**; release resolution with digest + newest-with-asset fallback; plugin download/verify/temp-swap; `lua_modules` copy; skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest | `kwik5-CLI` | L | 7.2 |
 | 7.4 | **Wire `kwik new` / `kwik update`** to the native installer; `--installer script` fallback; `--tag`/`--force`/`--no-skins` on `update`; doctor parity | `kwik5-CLI` | M | 7.3 |
-| 7.5 | **`kwik psd`** — native `check` (schema, canvas from `build.settings`, bounds) + `new` (Python wrapper, located interpreter, error mapping); `doctor` dependency check | `kwik5-CLI` | M | — |
+| 7.5 | **`kwik psd`** — native `check` (schema, canvas from `build.settings`, bounds) + `new` running the **CLI-bundled** `share/create_layered_psd.py` via `python3` (`--script` overrides); `share/` embed + `kwik.resource.extract`; `doctor` dependency check | `kwik5-CLI` | M | — |
 | 7.6 | **Tests** — unit (Lua/Go), a stub release API + a locally-built `.tgz` for install, `psd check` against the reference `*_scene_layers.yaml`, a stub file server for `font` | `kwik5-CLI` | M | 7.1–7.5 |
 | 7.U | **Upstream (optional)** — retire the B1/B2 workarounds in `update_kwik.sh`/`.bat` once the native installer lands | `$TPL` | S | 7.4 |
 
@@ -299,5 +303,6 @@ ownership) should be answered before 6.A.3 writes the live adapter.
 
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and parallelizable:
 **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies, so they can start at any
-time. 7.3 amends **D-E** (native module installation) and needs the owner's sign-off (UTILITIES Q4)
-before it lands. Also outstanding: landing the open PRs #16/#17 and the pushed Phase 2–5 stack.
+time. **D-E is approved** (native install, with an approval prompt + `--yes`), and Q1/Q2/Q3 are
+resolved in UTILITIES §6; only Windows (Q5), the names (Q6) and the prompt's non-TTY default (Q7)
+remain open. Also outstanding: landing the open PRs #16/#17 and the pushed Phase 2–5 stack.
