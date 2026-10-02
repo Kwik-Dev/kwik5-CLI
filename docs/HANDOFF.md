@@ -294,7 +294,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
-| §27 | **spec'd, not implemented**: `kwik font`, `kwik install`, `kwik psd` (ROADMAP Phase 7; design in `docs/UTILITIES.md`). D-E revised/approved (native module installation, approval prompt + `--yes`); font names pinned to the script's; `kwik psd` is a bundled wrapper | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
+| §27 | **partially implemented**: **7.1 `kwik font` and 7.2 `kwik.archive.extract` are done**; 7.3 `kwik install`, 7.4 wiring, 7.5 `kwik psd`, 7.6 tests remain (ROADMAP Phase 7; design in `docs/UTILITIES.md`). D-E revised/approved (native module installation, approval prompt + `--yes`); font names pinned to the script's, sources pinned + sha256-verified; `kwik psd` is a bundled wrapper. `doctor`'s font check is deferred into 7.4 | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
 | `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done plus B.1**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. B.2 was dropped (D12). IDE integration dropped | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
