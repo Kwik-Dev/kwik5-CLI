@@ -270,13 +270,19 @@ the UI, and anything that only exists as a rendered widget. Those stay panel-onl
 | `print` diagnostics | `result.warnings` |
 
 Rules the mapping enforces: **no `obj.text` matching**, **no silent miss**, **no `print`**,
-**no bare sleep**, **no module state**.
+**no bare sleep**, **no module state**. The mapping is the *design intent*; the `Test/helper.lua`
+migration itself is **out of scope by decision** (see the note after the table).
 
 The **shipped** plugin `api.lua` (A.1) implements the **selection rows only** — `select*`,
 `selectBook`, `selectPage`, `rightClick`, `interact`, `sequence`, `get`/`find`, `screenshot`. The
 write/`setProp`/`clickButton`/`clickIcon`/`selectTool` rows above have **no** api method: they write
-or drive rendered widgets, which D3/§4.7 keep panel-only. Migrating `Test/helper.lua` is therefore a
-**partial** change (the selection helpers only), not a full replacement.
+or drive rendered widgets, which D3/§4.7 keep panel-only.
+
+**Decision (2026-10-02): the `Solar2D/Test` suite and its `helper.lua` are preserved as-is.** Every
+test case in `kwik5-sample-books/Solar2D/Test` keeps the original helper; the table above is *not* a
+migration plan. `kwik editor`'s controller is a **separate, better path** to the same operations
+(one engine, structural addressing, result-or-raise) — the Test suite continues to run on its own
+path, and the plugin no longer depends on `test.helper` at runtime.
 
 ### 4.9 The two implementations
 
