@@ -74,7 +74,7 @@ local LINES = {
   "  --yes           assume yes for prompts",
   "  --dry-run       print the plan, change nothing",
   "  --installer <native|script>  install the modules natively (default) or with the",
-  "                               template's update_kwik script",
+  "                               template's update_kwik script (transitional fallback)",
   "",
   "exit codes:",
   "  0 ok            1 usage         2 doctor found a problem",

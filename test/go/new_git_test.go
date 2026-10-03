@@ -77,3 +77,39 @@ func TestNewGitignoresTheExporterBundle(t *testing.T) {
 		t.Errorf("git status is dirty after the bundle appeared: %q", got)
 	}
 }
+
+// TestNewForceSurvivesAStaleInstallerScript pins ISSUES #22: the default install
+// path is native and never executes update_kwik.sh, so merging into a project
+// whose script is stale (the old asset name) no longer breaks module install.
+// The stale script is kept, since a merge is additive.
+func TestNewForceSurvivesAStaleInstallerScript(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	target := t.TempDir()
+
+	// A project from before the asset-name fix: the script would fail if run.
+	mustWriteLua(t, filepath.Join(target, "README.md"), "mine\n")
+	stale := "#!/bin/sh\necho 'stale installer' >&2\nexit 1\n"
+	mustWriteLua(t, filepath.Join(target, "update_kwik.sh"), stale)
+	mustWriteLua(t, filepath.Join(target, "update_kwik.bat"), stale)
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"new", "Merged", "--dir", target, "--force", "--template", template,
+		"--no-exporter")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+
+	if got := mustRead(t, filepath.Join(target, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, `"new"`) {
+		t.Errorf("the plugin was not installed natively: %q", got)
+	}
+	if got := mustRead(t, filepath.Join(target, "update_kwik.sh")); got != stale {
+		t.Errorf("the merge overwrote the user's stale script: %q", got)
+	}
+	if got := mustRead(t, filepath.Join(target, "README.md")); got != "mine\n" {
+		t.Errorf("the merge overwrote the user's README: %q", got)
+	}
+}

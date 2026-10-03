@@ -29,7 +29,7 @@ It replaces this manual sequence:
 | D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
 | D-C | `kwik doctor` checks that the Simulator is actually available. |
 | D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
-| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). The template's `update_kwik.sh` / `update_kwik.bat` are a supported **fallback** (`--installer script`). *(Revised and approved 2026-10-01; previously "the CLI does not reimplement it".)* |
+| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). The template's `update_kwik.sh` / `update_kwik.bat` are a supported **fallback** (`--installer script`) — transitional: they are slated to be removed from the template now that the CLI installs and updates on its own, at which point `--installer script` goes with them. *(Revised and approved 2026-10-01; previously "the CLI does not reimplement it".)* |
 | D-F | `kwik5-plugin_build` is untouched and out of scope. |
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
@@ -246,9 +246,11 @@ Guarantees — a merge can never destroy the user's work:
 
 Consequences worth knowing:
 
-- `--force` cannot replace an existing file — including a stale template script. Repairing a
-  project whose `update_kwik.sh` predates a template fix therefore needs the file removed by
-  hand (ISSUES.md #22).
+- `--force` cannot replace an existing file — including a stale template script. That is no
+  longer a repair problem: the default install path is the **native installer** (§27.2), which
+  never executes `update_kwik.sh`, so a stale script is inert (ISSUES #22 resolved; pinned by
+  `TestNewForceSurvivesAStaleInstallerScript`). Only the transitional `--installer script`
+  fallback still runs it.
 - The manifest records the freshly cloned template commit even when older template files were
   kept, so it can overstate what is on disk after a merge.
 

@@ -12,8 +12,8 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#16**, **#21** and **#23** are fixed, **#12** is
-partial, and issue
+**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#16**, **#21** and **#23** are fixed,
+**#22** is resolved (the native installer removed its failure mode), **#12** is partial, and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
@@ -58,7 +58,22 @@ Also fixed in the same change: the rejection hint no longer implies `--force` ov
 
 Tracked separately as **#22**: `--force` cannot *replace* a file.
 
-## #22 — `--force` cannot repair a project whose `update_kwik.sh` is stale  [Medium] [verified]  *(follow-on to #2)*
+## #22 — `--force` cannot repair a project whose `update_kwik.sh` is stale  [Medium] [RESOLVED]
+
+**Resolved — no longer an issue.** This was a follow-on to #2 and assumed the install path was
+the template's `update_kwik.sh`. Since Phase 7 the default `kwik new`/`kwik update` install is
+**native** (`lib.install`, SPEC §27.2): it resolves and verifies the release itself and never
+executes `update_kwik.sh`. A stale script is therefore inert — `kwik new <name> --force` on an old
+project installs cleanly, the merge keeps the stale file untouched, and no hand deletion is
+needed. `TestNewForceSurvivesAStaleInstallerScript` pins exactly that.
+
+The only remaining exposure is the transitional `--installer script` fallback, which still runs
+the script by definition; that path is slated to disappear with the template's scripts (SPEC D-E).
+The merge/commit-provenance note below still stands: the manifest records the freshly cloned
+template commit even when older template files were kept, so it can overstate what is on disk —
+minor, and not the repair problem this issue described.
+
+The original report follows for reference.
 
 Because a merge is additive, a project created before the asset-name fix keeps its stale
 `update_kwik.sh` / `.bat`. Module installation then fails again — with the *correct* diagnosis,
@@ -92,10 +107,8 @@ kwik new <name> --force
 machinery, not the user's content) with an explicit log line, or add a separate flag
 (`--refresh-scripts`) so plain `--force` stays purely additive.
 
-**When to revisit:** the next time an old project needs repairing, or when a template change
-makes earlier projects unrepairable by the CLI. Related: after a merge the manifest records the
-freshly cloned template commit even when older template files were kept, so it can overstate
-what is on disk.
+**When to revisit:** only if the `--installer script` fallback is kept and an old project must
+use it; otherwise this is closed by the native installer.
 
 ## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [FIXED]
 
