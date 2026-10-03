@@ -15,7 +15,7 @@ working, runnable Solar2D project with the Kwik modules installed, and keeps it 
 It replaces this manual sequence:
 
 1. Clone `kwiksher/kwik5-project-template`, delete its history.
-2. Run `./update_kwik.sh` (macOS) / `update_kwik.bat` (Windows) to populate
+2. Install the modules with the CLI's native installer (`kwik install`, §27.2) to populate
    `Solar2D/lua_modules/`.
 3. Install the 4 simulator **skin** files into the user-global Simulator skins directory.
 4. Optionally install the Photoshop exporter `.ccx`.
@@ -29,7 +29,7 @@ It replaces this manual sequence:
 | D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
 | D-C | `kwik doctor` checks that the Simulator is actually available. |
 | D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
-| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). The template's `update_kwik.sh` remains a supported **fallback** (`--installer script`) on macOS/Linux — transitional: it is slated to be removed from the template now that the CLI installs and updates on its own, at which point `--installer script` goes with it. Windows has no fallback: `update_kwik.bat` was removed (Q5) and `--installer script` is refused there. *(Revised and approved 2026-10-01; previously "the CLI does not reimplement it".)* |
+| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). There is **no script path**: the template's `update_kwik.sh` / `.bat` are retired, so `--installer` is gone and passing it is a usage error. *(Revised and approved 2026-10-01; the fallback was removed with the script, Q5.)* |
 | D-F | `kwik5-plugin_build` is untouched and out of scope. |
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
@@ -201,8 +201,7 @@ must be a `kwik` project (D-I).
    (--git=keep keeps template history and renames its `origin` to `template`, so a push cannot
    target the template — ISSUES #9; --git=none removes and does not re-init)
 5. Install modules: the native installer (§27.2) without an approval prompt —
-   `kwik new` is the request — or `update_kwik.sh` | `update_kwik.bat` with
-   `--installer script`. Records `plugin.tag`/`plugin.digest` (ISSUES #23)
+   `kwik new` is the request. Records `plugin.tag`/`plugin.digest` (ISSUES #23)
 6. Download the exporter .ccx into <dir>/UXP/                         (D-H) unless --no-exporter
 7. Write <dir>/.kwik/project.json                                     (§11)
 8. Print next steps: kwik run <dir>, where to find the .ccx, how to open the exporter
@@ -218,7 +217,7 @@ Flags:
 | `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
 | `--no-modules` | off | Skip step 5 |
 | `--no-exporter` | off | Skip step 6 |
-| `--installer <name>` | `native` | `native` (sha256-verified, §27.2) or `script` (template's update_kwik) |
+| `--tag <tag>` | — | Pin one release (native installer, §27.2) |
 | `--force` | off | Allow a non-empty target; merges without overwriting (§6.1) |
 | `--yes` | off | Non-interactive; assume yes |
 | `--json` | off | Machine-readable result on stdout |
@@ -249,26 +248,23 @@ Consequences worth knowing:
 - `--force` cannot replace an existing file — including a stale template script. That is no
   longer a repair problem: the default install path is the **native installer** (§27.2), which
   never executes `update_kwik.sh`, so a stale script is inert (ISSUES #22 resolved; pinned by
-  `TestNewForceSurvivesAStaleInstallerScript`). Only the transitional `--installer script`
-  fallback still runs it.
+  `TestNewForceSurvivesAStaleInstallerScript`).
 - The manifest records the freshly cloned template commit even when older template files were
   kept, so it can overstate what is on disk after a merge.
 
 ## 7. `kwik update [path]`
 
 1. Verify the project (manifest present → else exit 9).
-2. Install the modules and the skins: the native installer by default (§27.2) —
-   which verifies the asset's sha256 and records `plugin.digest` (ISSUES #23) — or
-   the template's `update_kwik.sh`/`.bat` with `--installer script`. Either way
-   `Solar2D/lua_modules/**` and the Simulator skins are refreshed.
+2. Install the modules and the skins with the native installer (§27.2), which verifies the
+   asset's sha256 and records `plugin.digest` (ISSUES #23). `Solar2D/lua_modules/**` and the
+   Simulator skins are refreshed.
 3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
 4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
 
-Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--installer native|script`,
-`--yes`, `--json`, `--dry-run`. `--tag`, `--force` and `--no-skins` are the native
-installer's (§27.2); `--installer script` refuses them (exit 1) rather than
-ignoring them. `--dry-run` writes nothing and resolves nothing — `kwik install
---dry-run` is the preview that looks the release up and shows its digest.
+Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`.
+`--tag`, `--force` and `--no-skins` are the native installer's (§27.2). `--dry-run` writes
+nothing and resolves nothing — `kwik install --dry-run` is the preview that looks the release
+up and shows its digest. The removed `--installer` is a usage error, not ignored.
 
 ## 8. `kwik run [path]`
 
@@ -410,7 +406,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | Platform | v1 |
 |---|---|
 | macOS (arm64/amd64) | primary, tested — Simulator at `/Applications/Corona/` |
-| Windows | native installer (§27.2) only — the template's `update_kwik.bat` is gone (Q5, `--installer script` is refused there); paths/skins differ. Status: §14 Q3 |
+| Windows | native installer (§27.2) only — the template's `update_kwik.bat` is gone and `--installer` was removed (Q5); paths/skins differ. Status: §14 Q3 |
 | Linux | not supported (no Simulator) |
 
 ## 13. Error taxonomy
@@ -425,7 +421,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 5 | upstream release has no usable plugin asset (B1/B2) |
 | 6 | `git` missing or clone failed |
 | 7 | Simulator not found |
-| 8 | module install failed (`update_kwik.*` returned non-zero) |
+| 8 | module install failed (a download, extract or swap step) |
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
 
@@ -2644,14 +2640,14 @@ port three scripts that ship in `kwiksher/kwik5-project-template`:
 | source | command |
 |---|---|
 | `Scripts/fetch_google_fonts.sh` | `kwik font` |
-| `update_kwik.sh` / `.bat` | `kwik install` |
+| `update_kwik.sh` / `.bat` (retired) | `kwik install` |
 | `Scripts/create_layered_psd.py` | `kwik psd` |
 
 ### 27.1 Decision changes
 
 | # | decision |
 |---|---|
-| **D-E (revised, approved 2026-10-01)** | Module installation is **natively implemented** by the CLI (`kwik install`): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. The CLI **asks for approval** before it writes (`--yes` accepts). The template's `update_kwik.sh`/`.bat` remain a supported **fallback** (`--installer script`). This supersedes "the CLI does not reimplement it". |
+| **D-E (revised, approved 2026-10-01)** | Module installation is **natively implemented** by the CLI (`kwik install`): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. The CLI **asks for approval** before it writes (`--yes` accepts). There is **no script path**: the template's `update_kwik.sh`/`.bat` were retired (Q5), `--installer` was removed, and passing it is a usage error. This supersedes "the CLI does not reimplement it". |
 | **D-K** | A **wrapped external tool** is allowed when a native port would expand the thin host (PSD writing, TTF rasterizing): `kwik psd` wraps `python3`, the way `kwik record` wraps `ffmpeg`. `doctor` checks the tool. |
 | **D-L** | Every external download is **pinned and sha256-verified** (the plugin asset, the fonts). A mismatch is exit 4, never a silent file. |
 | **§17 (amended)** | Non-goals lose "reimplementing module installation" and "PSD authoring"; PSD authoring is a wrapper (D-K), and module installation is native (D-E revised). |
@@ -2680,7 +2676,7 @@ kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules] [--no-ski
 
 `--plugin <file.tgz>` installs a local tarball and skips steps 1–2 (offline/dev). `--force`
 reinstalls even when the tag matches. `kwik new` step 4 and `kwik update` call this; `kwik update`
-gains `--tag`, `--force` and `--no-skins`. `--installer script` keeps the old shell-out.
+gains `--tag`, `--force` and `--no-skins`. There is no script installer: the flag is gone.
 
 Host addition: **`kwik.archive.extract(tgz, dest, {strip = N})`** (Go `archive/tar` +
 `compress/gzip`, no new dependency), which rejects path escapes and returns `{files, bytes, skipped}`.
