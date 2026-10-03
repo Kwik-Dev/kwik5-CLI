@@ -3,6 +3,7 @@ package host
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -250,8 +251,8 @@ func assertNoFile(t *testing.T, path string) {
 	}
 }
 
-// assertNoTempFiles guards the atomic-write contract: the `.kwik-download-*`
-// scratch file is renamed on success and removed on failure.
+// assertNoTempFiles guards the atomic-write contract: no `.kwik-download-*`
+// scratch file and no leftover `.partial`.
 func assertNoTempFiles(t *testing.T, dir string) {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
@@ -259,8 +260,155 @@ func assertNoTempFiles(t *testing.T, dir string) {
 		t.Fatalf("read %s: %v", dir, err)
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".kwik-download-") {
+		if strings.HasPrefix(e.Name(), ".kwik-download-") || strings.HasSuffix(e.Name(), ".partial") {
 			t.Errorf("temporary file %s left behind", e.Name())
 		}
 	}
+}
+
+// TestHTTPDownloadResumesFromAPartial covers ISSUES #12: a `.partial` left by a
+// failed run is continued with a Range request instead of starting over.
+func TestHTTPDownloadResumesFromAPartial(t *testing.T) {
+	body := "0123456789abcdefghijklmnopqrstuvwxyz"
+	const cut = 12
+
+	var gotRange string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rng := r.Header.Get("Range"); rng != "" {
+			gotRange = rng
+			w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", cut, len(body)-1, len(body)))
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, body[cut:])
+			return
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "file.bin")
+	if err := os.WriteFile(dest+".partial", []byte(body[:cut]), 0o644); err != nil {
+		t.Fatalf("seed partial: %v", err)
+	}
+
+	L := newTestState(t)
+	err := L.DoString(`
+		local r, err = kwik.http.download(` + luaQuote(srv.URL) + `, ` + luaQuote(dest) + `, { progress = false })
+		if not r then error(err) end
+		return tostring(r.bytes) .. "|" .. tostring(r.resumed)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	want := strconv.Itoa(len(body)) + "|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("(bytes|resumed) = %q, want %q", got, want)
+	}
+	if gotRange != fmt.Sprintf("bytes=%d-", cut) {
+		t.Errorf("Range header = %q, want bytes=%d-", gotRange, cut)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != body {
+		t.Errorf("dest = %q (err %v), want the whole body", data, err)
+	}
+	assertNoTempFiles(t, dir)
+}
+
+// TestHTTPDownloadServerIgnoringRangeRestarts: a server that answers 200 (not
+// 206) to a Range request must not append the full body to the partial.
+func TestHTTPDownloadServerIgnoringRangeRestarts(t *testing.T) {
+	body := "the whole file"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, body) // ignores Range, always 200
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "file.bin")
+	if err := os.WriteFile(dest+".partial", []byte("stale garbage"), 0o644); err != nil {
+		t.Fatalf("seed partial: %v", err)
+	}
+
+	L := newTestState(t)
+	err := L.DoString(`
+		local r, err = kwik.http.download(` + luaQuote(srv.URL) + `, ` + luaQuote(dest) + `, { progress = false })
+		if not r then error(err) end
+		return tostring(r.resumed)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "false" {
+		t.Errorf("resumed = %q, want false when the server ignored the range", got)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != body {
+		t.Errorf("dest = %q (err %v), want %q", data, err, body)
+	}
+	assertNoTempFiles(t, dir)
+}
+
+// TestHTTPDownloadResumeFalseStartsOver: opts.resume = false ignores a partial.
+func TestHTTPDownloadResumeFalseStartsOver(t *testing.T) {
+	body := "fresh"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") != "" {
+			t.Errorf("resume=false still sent a Range header")
+		}
+		_, _ = io.WriteString(w, body)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "file.bin")
+	if err := os.WriteFile(dest+".partial", []byte("stale garbage"), 0o644); err != nil {
+		t.Fatalf("seed partial: %v", err)
+	}
+
+	L := newTestState(t)
+	err := L.DoString(`
+		local r, err = kwik.http.download(` + luaQuote(srv.URL) + `, ` + luaQuote(dest) + `, { progress = false, resume = false })
+		if not r then error(err) end
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != body {
+		t.Errorf("dest = %q (err %v), want %q", data, err, body)
+	}
+	assertNoTempFiles(t, dir)
+}
+
+// TestHTTPDownload416InstallsACompletePartial: a 416 means the partial already
+// covers the file; it is verified and installed.
+func TestHTTPDownload416InstallsACompletePartial(t *testing.T) {
+	body := "complete"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "file.bin")
+	if err := os.WriteFile(dest+".partial", []byte(body), 0o644); err != nil {
+		t.Fatalf("seed partial: %v", err)
+	}
+	sum := sha256.Sum256([]byte(body))
+
+	L := newTestState(t)
+	err := L.DoString(`
+		local r, err = kwik.http.download(` + luaQuote(srv.URL) + `, ` + luaQuote(dest) +
+		`, { progress = false, sha256 = ` + luaQuote(hex.EncodeToString(sum[:])) + ` })
+		if not r then error(err) end
+		return tostring(r.resumed)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "true" {
+		t.Errorf("resumed = %q, want true", got)
+	}
+	if data, err := os.ReadFile(dest); err != nil || string(data) != body {
+		t.Errorf("dest = %q (err %v), want %q", data, err, body)
+	}
+	assertNoTempFiles(t, dir)
 }
