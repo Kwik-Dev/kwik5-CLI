@@ -117,8 +117,9 @@ in the manifest → platform default. The Go candidate list is in
 `host/platform.go: simulatorCandidateList()`; `doctor` prints it when nothing is
 found. macOS default is
 `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`.
-Skins dir is `~/Library/Application Support/Corona/Simulator/Skins`. Windows shells
-out to `update_kwik.bat`; Linux is unsupported.
+Skins dir is `~/Library/Application Support/Corona/Simulator/Skins`. Windows is
+covered by the native installer (`kwik.archive.extract`), not a shell script;
+Linux is unsupported (SPEC §12).
 
 ## Conventions worth knowing
 
@@ -172,13 +173,13 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
 *before* its code, and keep the handoff current.
 
 - `docs/` holds the narrative: `HANDOFF.md` (state), `HANDOFF-asset.md`
-  (SPEC §23, asset library), `HANDOFF-recording.md` (`kwik record`, no spec yet),
+  (SPEC §23, asset library), `HANDOFF-recording.md` (`kwik record`, SPEC §25),
   `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
   dependency × risk).
 - `SPEC.md` — the authoritative design/decision record (`§2` locked decisions,
-  `§13` error taxonomy, `§4` architecture, `§19-25` feature specs). `§23`
-  (asset library) and `§25` (`kwik record`) are planned, **not implemented**;
-  `§24` (syntax help) is implemented.
+  `§13` error taxonomy, `§4` architecture, `§19-27` feature specs). Everything
+  through §27 is **implemented**; the only spec'd-but-unbuilt CLI surface is
+  `asset … --copy` (§23.3, Q34).
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
 

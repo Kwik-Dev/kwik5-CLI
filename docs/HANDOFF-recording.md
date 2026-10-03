@@ -1,6 +1,8 @@
 # Handoff — Simulator video recording (`kwik record`)
 
-A feature handoff for a future session. **Not implemented yet.** Read `HANDOFF.md`
+A feature handoff, kept as the design rationale. **Implemented and verified** (ROADMAP Phase 3,
+landed 2026-10-03): the plugin routes, the CLI `kwik record`, and `kwik test test/e2e --record` are
+all on `main`, and a real-Simulator run captured 36 frames over 3 s. Read `HANDOFF.md`
 first for the repo state, then this. **SPEC §25 is now the contract** (2026-09-30): it resolves
 the open questions in §10 and fixes the route surface, so implement from SPEC §25 and treat this
 file as the design rationale. Paths are relative to the repository root unless they start with

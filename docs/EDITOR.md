@@ -1,6 +1,8 @@
 # kwik editor — the editor controller and `kwik editor`
 
-**Status**: Design, revised 2026-10-01 after a source review of the first draft. The first draft
+**Status**: **Implemented** (ROADMAP Phase 6, landed 2026-10-03) — 6.A.1–A.6 and 6.B.1 are done;
+6.B.2 was dropped. This document is kept as the design record. Originally written 2026-10-01,
+revised after a source review of the first draft; the first draft
 was written against a server model that does not exist and is superseded by this document; §9 lists
 what was wrong and the evidence. **Appendix A** is the editor control surface taken from the
 plugin's own `Solar2D/Test/` suite; **Appendix B** is the `helper.lua` critique that drives the
@@ -436,23 +438,22 @@ Not used by `kwik editor`: `POST /hprint` (unauthenticated `loadstring`), `POST 
 
 ## 10. Open questions (sign-off)
 
-1. **Live write route scope (D3).** Confirm 6.A ships offline writes only, and that repairing the
-   plugin's `POST …/<class>` path (`getTool` → `getClassModule`, the `propsTable` page prefix) is a
-   separate plugin task. If a live write route is required, 6.A grows.
-2. **`model.lua` ownership while a Simulator serves.** The plugin's asset spec already documents an
-   editor save clobbering CLI links (`kwik/editor/asset/SPEC.md` §5.7, `env.props.assetModelWrite`).
-   What is the arbitration rule for `kwik editor asset …` during a live session?
-3. **`--book`/`--page` and `--out` semantics.** Proposed: they select at session start and are then
-   defaults; `--out` tees the request+response log. Confirm.
-4. **Nested-layer alias.** Accept the bare editor row name (`en`) as an input alias (D4), or scene
-   path only?
-5. **`kwik editor` vs `kwik interact`/`kwik layer`.** Proposed: `kwik editor` is a controller entry
-   point, not a replacement; `kwik interact`/`layer`/`command`/`asset` stay the documented verbs and
-   `kwik editor` dispatches to their extracted cores. Confirm.
-6. **`GET /unittest` in scope?** It is fire-and-forget and needs a plugin fix; proposed: out of
-   scope for 6.A (the headless protocol is the acceptance gate).
-7. **SPEC §22.8 Q30 — resolved.** `kwik run --http-server` sets `env.props.httpServer = true`
-   (SPEC §8), so the live rows no longer need a hand edit.
+**All settled.** 6.A shipped on the defaults below (ROADMAP Phase 6, landed 2026-10-03); the
+questions that remain gate **Phase 6.B** (the plugin panel) only.
+
+| # | Question | Resolution |
+|---|---|---|
+| 1 | Live write route scope (D3) | **Offline writes only in 6.A.** Repairing the plugin's `POST …/<class>` path (`getTool` → `getClassModule`, the `propsTable` page prefix) is a separate plugin task; `lib/editor_controller.lua` writes project source itself |
+| 2 | `model.lua` ownership during a live session | **The CLI is the writer** (D3). The plugin stops writing it: `env.props.assetModelWrite = false` in the reference book's `main.lua` documents the contract (`kwik/editor/asset/SPEC.md` §5.7). The panel-side arbitration is plugin work |
+| 3 | `--book`/`--page`/`--out` semantics | **Confirmed**: `--book`/`--page` select at session start and are then the defaults; `--out` tees the request+response log (`lua/commands/editor.lua`) |
+| 4 | Nested-layer alias | **Bare editor row name accepted** as an input alias (`en`), resolved to the scene path via `layer_alias`; an ambiguous alias is refused (D4) |
+| 5 | `kwik editor` vs the existing verbs | **Confirmed**: `kwik editor` is a controller entry point, not a replacement; `interact`/`layer`/`command`/`asset` stay the documented verbs and `kwik editor` dispatches to their extracted `*_ops` cores |
+| 6 | `GET /unittest` in scope? | **Out of scope for 6.A** — the headless protocol is the acceptance gate |
+| 7 | SPEC §22.8 Q30 | **Resolved**: `kwik run --http-server` sets `env.props.httpServer = true` (SPEC §8) |
+
+What is still open is the **plugin half**: the panel's `Test/helper.lua` migration (a separate,
+better path, not a replacement — B.1 note) and whether `feat/editor-controller` is merged and
+shipped at all.
 
 ---
 
@@ -464,11 +465,11 @@ coverage matrix, determinism rules, and the definition of done.
 | # | task | repo | notes |
 |---|---|---|---|
 | A.1 | **done** — `kwik/editor/controller/api.lua` (plugin branch `feat/editor-controller`): the §4 contract as an adapter over `interactionManager`'s exported `dispatch`/`sequence` (one engine); no new route, no `getTool` repair, no `Test/` edit. Panel adoption is B. | plugin | verified on the real Simulator |
-| A.2 | `lua/lib/{layer,command,asset}_ops.lua` extraction; `commands/<noun>.lua` become wrappers | kwik5-CLI | the "one writer" precondition; `--json` unchanged |
-| A.3 | **Controller core (offline)** — `lua/lib/editor_controller.lua` (`attach`/`dispatch`, target normalization, the ops routing, the result/raise contract) + unit specs | kwik5-CLI | no HTTP, no argv |
-| A.4 | **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` via `lib/http`; the four live failure surfaces mapped; stub-server tests | kwik5-CLI | |
-| A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` + `lua/lib/editor_session.lua`; register in `cli.lua`/`help.lua`/README | kwik5-CLI | |
-| A.6 | **Test framework + complete test spec** — implement `docs/EDITOR-TESTING.md` (harness + L0–L4 matrix, invariants, equality, protocol, live stub) | kwik5-CLI | no live Simulator; network-free |
+| A.2 | **done** — `lua/lib/{layer,command,asset}_ops.lua` extraction; `commands/<noun>.lua` became wrappers (27 `--json` goldens pin the bytes) | kwik5-CLI | the "one writer" precondition; `--json` unchanged |
+| A.3 | **done** — **Controller core (offline)** — `lua/lib/editor_controller.lua` (`attach`/`dispatch`, target normalization, the ops routing, the result/raise contract) + unit specs | kwik5-CLI | no HTTP, no argv |
+| A.4 | **done** — **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` via `lib/http`; the four live failure surfaces mapped; stub-server tests | kwik5-CLI | |
+| A.5 | **done** — **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` + `lua/lib/editor_session.lua`; registered in `cli.lua`/`help.lua`/README | kwik5-CLI | |
+| A.6 | **done** — **Test framework + complete test spec** — `docs/EDITOR-TESTING.md` implemented (harness + L0–L4 matrix, invariants, equality, protocol, live stub) | kwik5-CLI | no live Simulator; network-free |
 | B.1 | **done (seam)** — one `api.lua` instance built in `didShow`, exposed via `editor.api`/`kwikGlobal.editorApi`/`props.api`/`harness.api`, released+closed on destroy (Simulator-verified). Panel selector commands untouched; `Test/helper.lua` migration is cross-repo and open. | plugin | verified on the real Simulator |
 | B.2 | Live preview — **dropped by decision** (D12): no in-panel preview; a scene/router change needs a Simulator reload | plugin | — |
 

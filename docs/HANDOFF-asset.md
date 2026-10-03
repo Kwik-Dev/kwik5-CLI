@@ -4,14 +4,14 @@ A feature handoff for a future session. Read `HANDOFF.md` first for the repo sta
 Paths are relative to the repository root unless they start with `docs/`; this document lives in
 `docs/`.
 
-**State: implemented and fixture-verified (ROADMAP Phase 2).** The contract, the CLI command surface
-and the editor-side changes are written down, and a real reference book
+**State: implemented and fixture-verified (ROADMAP Phase 2, landed 2026-10-03).** The contract, the
+CLI command surface and the editor-side changes are written down, and a real reference book
 (`test/reference-books`, book `asset`) has been built and rendered end-to-end in the Simulator
-(**9/9 pages, no errors**). What does not exist yet is the `kwik asset` command itself, the
-`--asset` shortcut on `layer add`/`layer set`, and the editor revision. The CLI-side spec, the
-README section and the reference book are **committed** on `feat/class-generation-and-e2e`
-(the fixture in `0e2e4f3`, the spec in `uxx`, the handoff in `lzr` — see `but status` / `git log`
-for the truth); the **plugin side is still uncommitted** in `~/GitHub/kwik5-plugin`.
+(**9/9 pages, no errors**). The `kwik asset` command (`list`/`show`/`check`/`link`/`unlink`/`sync`),
+the `--asset` shortcut on `layer add`/`layer set`, and the README section all **landed on `main`**
+with the Phase 2–7 stack (`acd5d70`). Two things remain: the `--copy` import flag (SPEC §23.3, Q34),
+and the **editor half**, which is specified in `kwik5-plugin/kwik/editor/asset/SPEC.md` but not
+implemented there (§6.2). See `HANDOFF.md` for the authoritative current state.
 
 ---
 
@@ -31,13 +31,14 @@ anything that writes `model.lua`, which today is written only by the editor, des
 | | State |
 | **Spec (CLI)** | `SPEC.md` §23, complete: §23.1 verified editor behaviour, §23.1.1 sample-book survey, §23.1.2 how `kwik/editor` writes `model.lua`, §23.1.3 the editor's disabled test suite, §23.2–§23.7 surface/rules, §23.8 resolved questions, §23.9 test plan, §23.10 the editor contract, §23.11 the reference book |
 | **Spec (editor)** | `kwik5-plugin/kwik/editor/asset/SPEC.md` (new, untracked there) — the editor half, with an implementation-status table and the defects |
-| **README** | a planned-usage section + command-table rows, marked "not implemented yet" |
+| **README** | **done** — the asset section and command-table rows, landed with Phase 2 on `main`. `--copy` is still marked *(planned)* |
 | **Reference book** | **built** — `test/reference-books/` (9 pages, real media, `model.lua`, scenes, classes), with `PLAN.md` (why) and `BUILD.md` (how) |
 | **E2E** | **green** — `KWIK_TEST_PROJECT=$PWD/test/reference-books ./kwik test test/e2e` → `9 passed, 0 failed` |
 | **Defects** | `ISSUES.md` #24–#29, all found by this work |
 | **`kwik asset`** | **`show`/`list`/`check`/`link`/`unlink`/`sync` implemented** (`feat/asset`, ROADMAP 2.1–2.5), incl. the page-level `link --class audio` and the `--asset` shortcut |
 | **`--asset`** | **implemented** on `layer add` / `layer set` (ROADMAP 2.4) |
-| **Editor changes** | **not implemented** (the plugin spec is the plan) |
+| **`--copy`** | **not implemented** — the import path (SPEC §23.3, Q34); the only spec'd `asset` flag without code |
+| **Editor changes** | **not implemented** — the plugin spec (`kwik5-plugin/kwik/editor/asset/SPEC.md`) is the plan; see §6.2 |
 
 ## 3. The contract (do not re-derive it)
 
@@ -111,7 +112,11 @@ produces today. The fixture is valid Lua and renders while the upstream fixes ar
 
 ## 6. What remains
 
-### 6.1 CLI — `kwik asset` (the main body of work)
+### 6.1 CLI — `kwik asset` (the main body of work) — **done**
+
+*(Every numbered step below shipped on `main` with Phase 2 — ROADMAP 2.1–2.5; this list is kept as
+the build-order record. The one exception is `--copy`, which is listed in the surface below but
+has no code yet, SPEC §23.3 / Q34.)*
 
 New `lua/commands/asset.lua`; register in `lua/cli.lua` (`asset = "commands.asset"`, aliases
 `ls`/`use`/`doctor` as appropriate); add to `help.lua`. Surface from SPEC §23.2:
@@ -162,11 +167,12 @@ CLI:
 - **§4.2 / §4.3** — no overwrite of an unparseable `model.lua`; drop the App Support cache.
 - **§6.4 / §7.1 / §7.2** — unlink-only trash, `check`, `sync`.
 
-### 6.3 Upstream fixes
+### 6.3 Upstream fixes — **done**
 
-#24–#26 (templates must emit valid Lua) and #29 (`layerMod` must take the class from the scene)
-before `link --class` can be relied on. #24–#26 are single-line template changes; #29 needs the
-layer name, which the file name alone cannot give.
+`link --class` depends on the templates emitting valid Lua and on `layerMod` taking the class from
+the scene. **#24–#26 are FIXED** (single-line template changes) and **#29 is FIXED** (`layerMod`
+now reads the layer name, which the file name alone could not give); see `ISSUES.md` #24–#29. No
+upstream fix remains blocking `kwik asset`.
 
 ## 7. Acceptance
 

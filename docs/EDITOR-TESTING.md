@@ -1,8 +1,8 @@
 # Editor controller — test specification
 
-**Status**: Test spec, 2026-10-01. Companion to `docs/EDITOR.md` (the design) and ROADMAP Phase 6
-task **A.5**. Design rationale is `EDITOR.md`; this document is the acceptance contract for the
-editor controller.
+**Status**: **Implemented** (ROADMAP Phase 6 task A.6, landed 2026-10-03) — the contract this document
+specifies is on `main` and green. Kept as the acceptance record. Written 2026-10-01 as a companion
+to `docs/EDITOR.md` (the design); design rationale is `EDITOR.md`.
 
 **Goal**: make the controller testable to a standard `Solar2D/Test/helper.lua` never reached —
 deterministic, offline, assertable, and complete over the command catalog and the `EDITOR.md` §4.2

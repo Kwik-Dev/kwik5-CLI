@@ -83,6 +83,10 @@ These are **structural** recipes — they show the command for each layer/class,
 output. They skip without `KWIK_SAMPLE_BOOKS`, and a page the CLI cannot express is skipped with the
 reason (`book/portrait` nests two levels deep, and `layer add --parent` takes a top-level parent).
 
+To author one by hand (or with an AI agent), the step-by-step derivation from the reference scene
+and layer files — the field → flag mapping, the `t1`/`t2` templates, and the verification commands —
+lives in **`.pi/skills/kwik-spec-authoring/SKILL.md`** (a project skill, auto-discovered by pi).
+
 ## `test/specs/animation/`
 
 The canonical **public recipes**: one `<page>_spec.lua` per page, plus the internal

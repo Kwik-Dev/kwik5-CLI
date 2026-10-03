@@ -1,6 +1,7 @@
 # Utility commands — `kwik font`, `kwik install`, `kwik psd`
 
-**Status**: Design, 2026-10-01. **Implemented** (ROADMAP Phase 7.1–7.5; 7.6 is the final test pass). Companion to **SPEC.md §27** (the contract)
+**Status**: Design, 2026-10-01. **Implemented** — ROADMAP Phase 7.1–7.6 all landed on `main`
+(2026-10-03), including the 7.6 test pass. Companion to **SPEC.md §27** (the contract)
 and ROADMAP **Phase 7** (the plan). The three commands port three scripts that ship in
 `kwiksher/kwik5-project-template`:
 

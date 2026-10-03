@@ -60,7 +60,8 @@ It replaces this manual sequence:
 
 Both `update_kwik.sh` and `update_kwik.bat`:
 
-- **B1 — wrong asset name — FIXED locally 2026-09-28 (not yet committed).** The scripts
+- **B1 — wrong asset name — FIXED and committed (2026-09-28); the scripts were removed outright in
+  Phase 7.4 (Q5).** The scripts
   searched the release JSON for `plugin-kwik.tgz`; the asset has been named
   `kwik5-plugin.tgz` since `20260325-2036`, so `PLUGIN_URL` resolved empty, the download
   failed, and the script reported a network error. Both scripts now use
@@ -508,11 +509,16 @@ A **Homebrew tap** is still a separate repository and is not set up; the
 *(Amended 2026-10-01: native module installation is now in scope — D-E revised, §27; PSD
 authoring is a wrapper over the template's Python tool — D-K, §27.)*
 
-## 18. Implementation status (2026-09-28)
+## 18. Implementation status (refreshed 2026-10-03; Phases 0–7 landed)
 
 Built and verified on macOS arm64, Go 1.26.4, gopher-lua v1.1.2. Binary `kwik`, 9.4 MB.
 Locked answers: **Q2** embed the Lua in the binary (`--lua-dir` overrides it for
 development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
+
+*(The table below was first written 2026-09-28 and is kept as the §18 baseline; the rows now carry
+the state after Phases 0–7 landed on `main` — see `docs/HANDOFF.md` for the authoritative,
+current status. Every command spec'd through §27 is implemented; the one CLI surface still
+outstanding is `asset … --copy` (§23.3, Q34).)*
 
 | Area | State |
 |---|---|
@@ -524,16 +530,21 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 | `kwik run` (pre-flight + detached launch, `--console`, `--follow`, output log) | done — launch verified with a stand-in command |
 | `kwik run --editor` (scale, skin, singleton, refresh, activate, open-log) | done |
 | `kwik book` / `kwik page` (§19): bare nouns list, `new`/`add` create | done |
-| Modify / remove (§20): `layer set`, `page`/`layer`/`book remove` | **spec'd, not implemented** |
-| Rename (§21): `book`/`page`/`layer rename` | **spec'd, not implemented** |
+| Modify / remove (§20): `layer set`, `page`/`layer`/`book remove` | done |
+| Rename (§21): `book`/`page`/`layer rename` | done |
 | `kwik new` (clone → strip → modules → exporter → manifest → git) | done, verified end-to-end |
 | `kwik update` (installer, `--exporter`, manifest, `--dry-run`) | done |
 | B1/B2 failure diagnosis (`release.diagnose_install_failure`) | done |
-| `--json` for `doctor` / `update` | not yet (only `version`, `new`) |
-| `--yes` | parsed, no prompts exist yet |
-| `kwik update --no-skins` | not implemented; needs script support (§7) |
-| Go/Lua unit tests (§15) | not started |
-| Windows / Linux paths (§12) | not exercised |
+| `--json` for `doctor` / `update` | done |
+| `--yes` | done — the `new`/`update`/`install` approval prompt |
+| `kwik update --no-skins` | done |
+| Go/Lua unit tests (§15) | done — `go test ./...` + `./kwik test` (665 pass) |
+| Windows / Linux paths (§12) | Windows covered by the native installer; Linux unsupported |
+
+**Landed after this table was written:** §19–§21 CRUD (`page`/`book`/`layer` verbs), §22
+`interact`/`request`/`screenshot` (+ `run --http-server`), §23 `asset`, §24 syntax help, §25
+`record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (the controller +
+JSONL protocol). `--copy` (§23.3) is the only spec'd CLI flag not yet implemented.
 
 ### 18.1 Verification runs
 
@@ -1855,7 +1866,10 @@ It is a flag, not a silent write: `main.lua` is user-owned.
 
 ## 23. The asset library (`kwik asset`)
 
-Status: **not implemented** — specified first, at the owner's request (2026-09-30). Extends
+Status: **implemented** (ROADMAP Phase 2, landed 2026-10-03) — `list`/`show`/`check`/`link`/
+`unlink`/`sync` + `--asset` on `layer add`/`set`; fixture-verified. The one surface still
+outstanding is `--copy` (the import path, §23.3 / Q34). Specified first, at the owner's request
+(2026-09-30). Extends
 §19 (which creates a book's `assets/` skeleton but never fills it) and §20 (which owns layer and
 class files): this section gives the CLI the console equivalent of the editor's **asset editor**
 (`lua_modules/kwiksher/kwik/editor/asset/`) and makes the `audio`, `video`, `particles`, `sprite`,
@@ -2415,9 +2429,11 @@ The reference is CLI-owned, so its `Solar2D/main.lua` sets `env.props.assetModel
 
 ## 24. Syntax help (`kwik help`)
 
-Status: **not implemented** — specified (2026-09-30). Today `lua/commands/help.lua` prints one
-static page and ignores its arguments; §5 has promised `kwik help [command]` since the first
-draft. This section is the syntax reference an **AI coding agent or a user** needs: the exact
+Status: **implemented** (landed 2026-10-03) — `kwik help [command]`, `help commands`,
+`command <class.verb>`, `classes`, `class <name>`, all with `--json`. Originally specified
+(2026-09-30) because `lua/commands/help.lua` printed one static page and ignored its arguments;
+§5 has promised `kwik help [command]` since the first draft. This section is the syntax reference
+an **AI coding agent or a user** needs: the exact
 Lua table a class takes, and the exact JSON/Lua an action takes, without reading the plugin's
 source.
 

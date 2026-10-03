@@ -66,7 +66,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `3863a31` — recording routes + the `-1` timer fix, `a1b1485` (#24/#30–#32), `bd95508` (#28) and the `video_png` component fix (#27); the **re-uploaded** `kwik5-plugin.tgz` (`953388ba…`) carries them. **Branch `feat/editor-controller`** (`6be1b66`) = `kwik/editor/controller/api.lua` + the panel seam (not in the released tarball). `test/sample-books/…/kwiksher` is a **symlink** to the checkout (§5 gotcha 20) |
 | Tests | `go test ./...` ok; `./kwik test` → **665 pass, 0 failed, 4 skipped** with the reference checkout (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. `./kwik test test/e2e` drives the real Simulator |
-| Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done and landed**); `docs/ISSUES.md` = the defect list (CLI-side entries closed; the open ones are upstream template/plugin: #1, #17–#20); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |
+| Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done and landed**; refreshed 2026-10-03); `docs/ISSUES.md` = the defect list (CLI-side entries closed; the open ones are upstream template/plugin: #1, #17–#20); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |
 
 **This session** — landed the work: PRs #16/#17 merged, the Phase 2–7 stack merged onto `main`
 (`acd5d70`, merge commits), the workspace branches removed. Along the way: `--installer` removed
@@ -311,8 +311,8 @@ checks added previously):
 
 ## 4. What is only spec'd (no code yet)
 
-Nothing — every spec through §27 is implemented and on `main`. The rows below are kept as the
-per-spec status.
+One flag — **`asset … --copy`** (SPEC §23.3, Q34), the asset-import path. Everything else through
+§27 is implemented and on `main`. The rows below are kept as the per-spec status.
 
 | Spec | Scope | Questions |
 |---|---|---|
@@ -589,8 +589,10 @@ These cost real time. All were hit in this or the previous session.
 
 ## 7. Open work
 
-**Nothing CLI-side.** Every `ISSUES.md` entry is closed and merged (#5–#16, #22, #23, #28
-fixed/resolved). What remains is upstream: **#1** (the template's release workflow does not build
+**Nothing CLI-side, bar one flag.** Every `ISSUES.md` entry is closed and merged (#5–#16, #22, #23, #28
+fixed/resolved). The single unbuilt CLI surface is **`asset … --copy`** (SPEC §23.3, Q34) — the one
+place `kwik asset` would import a media file from outside `assets/`; the README still labels it
+*(planned)*. What remains otherwise is upstream: **#1** (the template's release workflow does not build
 `kwik5-plugin.tgz`), **#17–#20** (template scripts/skins, now largely moot since the CLI no longer
 runs the scripts), and the plugin's `feat/editor-controller` branch (not merged, not in the released
 tarball).
@@ -618,6 +620,8 @@ Q6 (`psd`/`font` accepted), and Q7 (a non-TTY install with no answer proceeds wi
 
 What is left:
 
+0. **`asset … --copy`** (SPEC §23.3, Q34) — the one in-repo CLI gap: import a media file from
+   outside `assets/` into the book. Small, offline, testable against `test/reference-books`.
 1. **Cut a plugin release.** `~/GitHub/kwik5-plugin` `develop` = `3863a31` carries #27 plus the
    `a1b1485`/`bd95508` fixes, and the `kwik5-plugin.tgz` under tag `20260518-1743` was re-uploaded
    (`953388ba…`) so installed projects get them via the recorded digest (#23). What is still missing
@@ -688,7 +692,7 @@ printf '%s\n' '{"id":1,"cmd":"layer.get","book":"asset","page":"video","layer":"
 |---|---|
 | `HANDOFF.md` | this file — repo state, gotchas, verified facts, next steps |
 | `HANDOFF-recording.md` | the `kwik record` feature handoff (design; SPEC §25 is the contract; all three parts implemented and verified) |
-| `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2) |
+| `HANDOFF-asset.md` | the `kwik asset` feature handoff (SPEC §23; implemented — see ROADMAP Phase 2; `--copy` is the one unbuilt flag) |
 | `docs/EDITOR.md` | the `kwik editor` design, **rewritten 2026-10-01**: the editor controller (`noun verb` command layer, offline-first, extracted `*_ops` cores), the JSONL protocol, and the live select/screenshot transport; §9 = corrections from the source review, Appendix A = control surface, Appendix B = `helper.lua` defects |
 | `docs/EDITOR-TESTING.md` | the editor controller **test spec** (Phase 6 task A.6): layer map, fixtures/harness, the per-command coverage matrix, invariants, the CLI-equality test, protocol/live-stub cases, and the definition of done |
 | `docs/UTILITIES.md` | the **utility commands** design (SPEC §27, ROADMAP Phase 7): `kwik font` (from `fetch_google_fonts.sh`), `kwik install` (from `update_kwik.sh`), `kwik psd` (from `create_layered_psd.py`) — port analysis, the D-E revision, decisions, open questions |

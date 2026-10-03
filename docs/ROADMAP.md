@@ -1,14 +1,16 @@
 # Roadmap — implementation order for the pending work
 
-A sequencing plan across the features that are specified but not built. Read `HANDOFF.md` first
+A sequencing plan across the features that were specified but not built. Read `HANDOFF.md` first
 for repo state; the per-feature detail lives in `HANDOFF-asset.md` (SPEC §23) and
 `HANDOFF-recording.md` (design note; the contract is SPEC §25), and the newly written SPEC §24
 (syntax help); **`EDITOR.md` is the design for `kwik editor` (Phase 6)**. Paths are relative to
 the repository root unless they start with `docs/`; this document lives in `docs/`.
 
-**Status: plan (2026-10-01; Phases 0 and 2 complete).** Order is by **dependency × risk**:
-read-only/validation work first (cheap, touches no generated files), then the fixture-gated
-feature, then the plugin-dependent add-on, then structural scene work.
+**Status: complete (refreshed 2026-10-03).** Phases −1 through 7 are **done and landed on `main`**
+(the Phase 2–7 stack merged at `acd5d70`; PRs #16/#17 before it). This document is kept as the
+implementation-order record — the per-phase tables below are the historical plan, with each row's
+`done` marker as it landed. Read `HANDOFF.md` §7–§8 for what is actually left (upstream/plugin
+work and deferred Simulator checks, not CLI code).
 
 ---
 
@@ -32,8 +34,8 @@ Done in the docs/layout session (2026-09-30); the workspace is clean.
 
 | # | Task | Files | Effort | Depends on |
 |---|---|---|---|---|
-| 0.1 | **Repoint the action catalog** to `resources/template/commands/model.lua`; regression test (`animation.playRandom` accepted, `animation.playAll` rejected) | `lua/lib/action.lua`, `test/go/action_test.go` / spec | S (0.5d) | — |
-| 0.2 | **§24 syntax help** — `help commands` / `command <c.v>` / `classes` / `class <n>`, `--json`; export `classes.defaults` | `lua/commands/help.lua`, `lua/lib/classes.lua`, `lua/cli.lua`, `test/internal/help/` | M (1–1.5d) | 0.1 (shared reader) |
+| 0.1 | **done** — **Repoint the action catalog** to `resources/template/commands/model.lua`; regression test (`animation.playRandom` accepted, `animation.playAll` rejected) | `lua/lib/action.lua`, `test/go/action_test.go` / spec | S (0.5d) | — |
+| 0.2 | **done** — **§24 syntax help** — `help commands` / `command <c.v>` / `classes` / `class <n>`, `--json`; export `classes.defaults` | `lua/commands/help.lua`, `lua/lib/classes.lua`, `lua/cli.lua`, `test/internal/help/` | M (1–1.5d) | 0.1 (shared reader) |
 | 0.3 | **done** — **Class ↔ actionCommand check** — `M.actions.onTap` must name a page command whose module and model exist; checked by `layer add` (exit 3, `--json` `warnings` for the empty case), reported by `layer get`, and enforced when `book new` / `page add` copy a class (unknown command = exit 3, module/model not written yet = warning) (committed on `feat/help-syntax`) | `lua/lib/classes.lua`, `lua/lib/binding.lua`, `lua/commands/layer.lua`, `lua/lib/scaffold.lua`, `test/internal/layer/action_spec.lua`, `test/internal/layer/copy_action_spec.lua` | S (0.5–1d) | 0.1 |
 
 Why first: 0.1 is a **live silent bug** (`command add` rejects real verbs and accepts
@@ -102,14 +104,15 @@ harness's nested `readMe/{en,ja,pt,sp}` cases now build from scratch (SPEC.md §
 
 - `docs/ISSUES.md` **#3** — **done**: `release.diagnose_install_failure` returns the code and
   `new`/`update` raise 4 (API unreachable) and 5 (release has no plugin asset).
-- `docs/ISSUES.md` **#4/#8** — **done for `--json`**: `new --json` is now clean, `doctor` and
-  `update` gained `--json`. `--yes` (#7), `--force`/`--no-skins` for `update` (#8/#15) remain
-  (the first is upstream-gated, the second has no prompt to answer).
+- `docs/ISSUES.md` **#4/#8** — **done**: `new --json` is now clean, `doctor` and `update` gained
+  `--json`, and `--yes` (#7) / `--force` / `--no-skins` (#8/#15) all landed (the native installer,
+  Phase 7.3–7.4).
 - **done** — `page add --layer` reports the import (`source = "exporter"`) like `layer add`.
 - **done** — the test runner sorts lunatest suites (`test/lunatest.lua`), so the order is
   deterministic and `zz_consistency_spec` is guaranteed last, not by convention.
-- `layer add --target <layer>` for a class that animates another layer; decide whether `--action`
-  grows into a general `--property key=value`.
+- **Open (optional)** — `layer add --target <layer>` for a class that animates another layer;
+  decide whether `--action` grows into a general `--property key=value`. Today the target is set
+  through `--actions '[{"command":…,"params":{"target":…}}]'`, so this is convenience only.
 
 ## Phase 6 — `kwik editor` (the editor controller; CLI is the near-term half)
 
@@ -130,11 +133,11 @@ dropped.**
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
 | A.1 | **done** — `kwik/editor/controller/api.lua` (plugin `feat/editor-controller`): the §4 contract as an adapter over `interactionManager`'s exported engine (no second engine, no new route); `GET /health` already exists. Real-Simulator smoke passed | `~/GitHub/kwik5-plugin` | M | — |
-| A.2 | Extract `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands become argv+presentation wrappers; `--json` byte-identical | `kwik5-CLI` | L | — |
-| A.3 | **Controller core (offline)** — `lua/lib/editor_controller.lua`: `attach`/`dispatch`, target normalization, `state`/`list`/`get`/`add`/`set`/`remove` routed to the `*_ops`, the result/raise contract; unit specs | `kwik5-CLI` | M | A.2 |
-| A.4 | **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` in the controller, via `lib/http` (interaction + screenshot routes), with the four failure surfaces mapped; stub-server tests | `kwik5-CLI` | M | A.3 |
-| A.5 | **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` (flags, exit codes, single-command form) + `lua/lib/editor_session.lua` (JSONL, mandatory `id` echo, stop-on-error, `--out`); register in `cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.3–A.4 |
-| A.6 | **Editor test framework + complete test spec** — implement `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 matrix (per-command coverage, invariants, equality, protocol, live stub) | `kwik5-CLI` | M | A.5 |
+| A.2 | **done** — extracted `lua/lib/{layer,command,asset}_ops.lua` from `commands/{layer,command,asset}.lua`; the commands became argv+presentation wrappers; `--json` byte-identical (27 goldens) | `kwik5-CLI` | L | — |
+| A.3 | **done** — **Controller core (offline)** — `lua/lib/editor_controller.lua`: `attach`/`dispatch`, target normalization, `state`/`list`/`get`/`add`/`set`/`remove` routed to the `*_ops`, the result/raise contract; unit specs | `kwik5-CLI` | M | A.2 |
+| A.4 | **done** — **Live adapter** — `select`/`right-click`/`interact`/`screenshot`/`await` in the controller, via `lib/http` (interaction + screenshot routes), with the four failure surfaces mapped; stub-server tests | `kwik5-CLI` | M | A.3 |
+| A.5 | **done** — **`kwik editor` + headless JSONL** — `lua/commands/editor.lua` (flags, exit codes, single-command form) + `lua/lib/editor_session.lua` (JSONL, mandatory `id` echo, stop-on-error, `--out`); registered in `cli.lua`/`help.lua`/README | `kwik5-CLI` | M | A.3–A.4 |
+| A.6 | **done** — **Editor test framework + complete test spec** — implemented `docs/EDITOR-TESTING.md`: `test/internal/editor/editor_support.lua`, the L0–L4 matrix (per-command coverage, invariants, equality, protocol, live stub) | `kwik5-CLI` | M | A.5 |
 | B.1 | **done (seam)** — the editor builds one `controller/api.lua` in `didShow` and exposes it as `editor.api` / `kwikGlobal.editorApi` / `props.api` / `harness.api`, released+closed on destroy; real-Simulator reload test passed. The plugin is also **decoupled from `test.helper`** (`6be1b66`). Panel selector commands are a different layer and stay. **The `Solar2D/Test` suite and its `helper.lua` are preserved as-is by decision** — `kwik editor`'s controller is a separate, better path, not a replacement | plugin | L | A.1 |
 | B.2 | Live preview — **dropped by decision** (D12): no in-panel preview; a scene/router update needs a Simulator reload | plugin | — | — |
 
@@ -157,8 +160,8 @@ script; `kwik install` is exposed.
 | # | Task | Repo | Effort | Depends on |
 |---|---|---|---|---|
 |---|---|---|---|---|
-| 7.1 | **Font catalog + `kwik font`** — `lua/lib/fonts.lua` with the script's exact filenames (`Roboto-Regular.ttf`, …) + pinned static source/sha256, `list`/`fetch`, target resolution, idempotent downloads, `doctor` check (includes the pinned-source spike) | `kwik5-CLI` | M | — |
-| 7.2 | **`kwik.archive.extract`** host primitive — Go `archive/tar` + `compress/gzip`, `{strip}`, path-escape guard; `host/archive_test.go` | `kwik5-CLI` | S | — |
+| 7.1 | **done** — **Font catalog + `kwik font`** — `lua/lib/fonts.lua` with the script's exact filenames (`Roboto-Regular.ttf`, …) + pinned static source/sha256, `list`/`fetch`, target resolution, idempotent downloads, `doctor` check (includes the pinned-source spike) | `kwik5-CLI` | M | — |
+| 7.2 | **done** — **`kwik.archive.extract`** host primitive — Go `archive/tar` + `compress/gzip`, `{strip}`, path-escape guard; `host/archive_test.go` | `kwik5-CLI` | S | — |
 | 7.3 | **done** — `lua/lib/install.lua` + `kwik install`: approval prompt + `--yes`; release resolution with digest + newest-with-asset fallback (walks `/releases`); digest-verified download; extract+swap the plugin tree (all-or-nothing); `lua_modules` copy (merged, not pruned); skins; `--tag/--plugin/--no-skins/--no-modules/--force/--dry-run/--json`; `plugin.digest` in the manifest. `new`/`update` untouched (7.4) | `kwik5-CLI` | L | 7.2 |
 | 7.4 | **done** — `kwik new`'s module step and `kwik update` call `lib.install` natively (no prompt for `new`; `update` asks unless `--yes`); `update` gained `--tag/--force/--no-skins`; `doctor` warns on a digest change. The `--installer script` fallback was later removed (Q5) | `kwik5-CLI` | M | 7.3 |
 | 7.5 | **done** — native `check` (YAML subset, schema, canvas from `build.settings`/`--size`, bounds/out-of-bounds → exit 3) + `new` running the **CLI-bundled** `share/create_layered_psd.py` via `python3` (`--script` overrides); `share/` embed + `kwik.resource.read`; `doctor` checks the interpreter + packages (warn) | `kwik5-CLI` | M | — |
@@ -292,23 +295,26 @@ output path, and `--stop` + a `status` route).
 
 ## Next action
 
-**Phase 2 is done** — `list`/`show`/`check`, `link`/`unlink` (layer classes and the page-level
-`--class audio`), `sync` (+`--prune`) and `--asset` on `layer add`/`set` are implemented on
-`feat/asset`, with the golden fixture green. **Phase 3 is done and verified on the real Simulator**
-(`kwik record`: the plugin routes at `a1b1485` + the capture-timer fix at `4716602`, the CLI
-`lua/commands/recording.lua`, and the e2e integration in `lua/commands/test.lua` +
-`test/e2e/e2e_support.lua`). **Phase 4 is done** (4.1 nested layers — SPEC.md §26: the scene model,
-`layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting
-reproduced; 4.2 — other-side class discovery, `layer … --summary`, and `command diff --against`).
-Next: **Phase 6.A** — the editor controller. The design is settled in `docs/EDITOR.md` (offline-first
-controller, `noun verb` catalog, extracted `*_ops` cores, JSONL protocol, live via
-`SPEC_interaction_endpoint.md` §9). Start with **6.A.2** (the `*_ops` extraction, no plugin needed),
-then 6.A.3–A.5. The sign-off questions in `docs/EDITOR.md` §10 (live-write scope, `model.lua`
-ownership) should be answered before 6.A.3 writes the live adapter.
+**Nothing CLI-side.** Phases 0–7 are done and landed on `main` (see the status note at the top of
+this document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
+§25 `record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (6.A.2–A.6 + B.1).
+The one spec'd but unbuilt CLI flag is **`asset … --copy`** (SPEC §23.3, Q34). The optional
+`layer add --target` filler in Phase 5 is also open, but it is convenience only.
 
-**Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and parallelizable:
-**7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies, so they can start at any
-time. **D-E is approved** (native install, with an approval prompt + `--yes`), and Q1/Q2/Q3 are
-resolved in UTILITIES §6; Q5 (Windows), Q6 (the names) and Q7 (the prompt's non-TTY default) were
-settled 2026-10-03 — see `docs/UTILITIES.md` §6. Also outstanding: landing the open PRs #16/#17 and
-the pushed Phase 2–5 stack.
+What remains is **not** CLI code:
+
+1. **Cut a plugin release** — ISSUES **#1**: the template's release workflow still does not build
+   `kwik5-plugin.tgz` (releases are hand-uploaded; #23 makes a re-uploaded asset invisible to an
+   old digest).
+2. **The editor controller's plugin half** — `~/GitHub/kwik5-plugin` `feat/editor-controller`
+   (`6be1b66`, `controller/api.lua` + the panel seam) is unmerged and absent from the released
+   tarball. Decide whether to land and ship it. The panel's `Test/helper.lua` migration stays open
+   by decision (the controller is a separate, better path, not a replacement).
+3. **The asset-panel plugin spec** — `kwik5-plugin/kwik/editor/asset/SPEC.md` §5.2/§5.7/§4.2–4.3/
+   §6.4/§7.1–7.2 (merge-not-regenerate, `assetModelWrite = false`, trash-on-unlink, `check`,
+   `sync`) is specified, not implemented (`HANDOFF-asset.md` §6.2).
+4. **Deferred real-Simulator checks** (HANDOFF §8.3) — the interaction-endpoint harness on the
+   nested `button` page (T3/T4/T7/T14) and a full `kwik test test/e2e --record`.
+5. **Upstream template housekeeping** — ISSUES #17–#20.
+
+See `HANDOFF.md` §7–§8 for the authoritative current list.
