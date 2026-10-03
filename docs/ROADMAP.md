@@ -60,7 +60,7 @@ working template for 1.2's all-or-nothing rule.
 | 2.3 | `model.lua` writer + **`asset link`/`unlink`** + scene attach — **done** for the layer classes (video, video_png, particles, sprite, web, sync) **and** the page-level `--class audio` component | 2.2, upstream #24–#26/#29 | L (2d) |
 | 2.4 | **`asset sync`** (+ `--prune`) and **`--asset`** on `layer add`/`set` — **done** | 2.3 | M (1.5d) |
 | 2.5 | `test/internal/asset/` + golden `show --json` — **done** (`show`/`list`/`check`/`link`/`unlink`/`sync`/`layer --asset`/`audio`) | 2.2–2.4 | M (1.5d) |
-| 2.6 | Public spec suites for every class and action command, using `kwik5-sample-books` as the reference checkout | 2.1–2.5, `test/README.md` patterns | M (1–2d) |
+| 2.6 | **done** — public spec suites for every sample book/page the CLI can express: the bespoke `animation`/`interaction`/`layer` recipes plus generated `test/specs/<book>/<page>_spec.lua` for `asset`/`book`/`keyboard`/`lingualSample`/`page`/`particles`/`physics`/`replacement`/`shape`/`snowMan` (shared `test/specs/support/reference_support.lua`) | 2.1–2.5, `test/README.md` patterns | M (1–2d) |
 | 2.U | **done** — #24/#27/#30–#32 plugin-side + the re-uploaded asset; #25/#26 generator-side (`fix/class-render`); #29 pinned by the generator and released | — | — |
 
 Key ordering fact: **2.1/2.2 do not need the upstream fixes** and give immediate value

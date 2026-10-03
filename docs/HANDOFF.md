@@ -35,7 +35,7 @@ closed; see §8 for the little that is left.
   approval prompt + `--yes`), the `new`/`update` wiring, and `kwik psd [new|check]`. SPEC §27 /
   `docs/UTILITIES.md`.
 
-**Test coverage: 585 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test` with the
+**Test coverage: 665 pass, 0 failed, 4 skipped** (`go test ./...` + `./kwik test` with the
 reference checkout; the reference-gated specs skip without it). CI runs both suites
 (`.github/workflows/ci.yml`).
 **Design docs** — `docs/EDITOR.md` is the `kwik editor` design (the editor controller, the JSONL
@@ -65,7 +65,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | Local branches | none — the workspace's applied branches were all removed once merged upstream |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `3863a31` — recording routes + the `-1` timer fix, `a1b1485` (#24/#30–#32), `bd95508` (#28) and the `video_png` component fix (#27); the **re-uploaded** `kwik5-plugin.tgz` (`953388ba…`) carries them. **Branch `feat/editor-controller`** (`6be1b66`) = `kwik/editor/controller/api.lua` + the panel seam (not in the released tarball). `test/sample-books/…/kwiksher` is a **symlink** to the checkout (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **585 pass, 0 failed, 3 skipped** with the reference checkout (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. `./kwik test test/e2e` drives the real Simulator |
+| Tests | `go test ./...` ok; `./kwik test` → **665 pass, 0 failed, 4 skipped** with the reference checkout (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done and landed**); `docs/ISSUES.md` = the defect list (CLI-side entries closed; the open ones are upstream template/plugin: #1, #17–#20); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |
 
 **This session** — landed the work: PRs #16/#17 merged, the Phase 2–7 stack merged onto `main`
@@ -238,7 +238,7 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **585 passed, 0 failed, 0 error(s), 3 skipped** with the reference checkout
+`./kwik test` — **665 passed, 0 failed, 0 error(s), 4 skipped** with the reference checkout
 (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. Every spec also passes
 **on its own**. `./kwik test test/e2e` — the real
 Simulator (not in the default scan); the last run on `test/sample-books` was **18 passed / 1 failed**,
@@ -248,6 +248,11 @@ files), not a CLI defect.
 **Public recipes** — `test/specs/` (one spec per reference page; each animation page is 14: the
 page checks plus the reference-derived `--size`, `--x`/`--y`/`--color` and runtime-contract
 checks added previously):
+
+- **Every other sample book** (`asset`, `book`, `keyboard`, `lingualSample`, `page`, `particles`,
+  `physics`, `replacement`, `shape`, `snowMan`) has a generated `test/specs/<book>/<page>_spec.lua`
+  (ROADMAP 2.6), one line each, driven by `test/specs/support/reference_support.lua` — the recipe
+  for a page is derived from its reference scene (structural, not byte-identical).
 
 - [x] `animation/book_spec.lua` — 6 passed
 - [x] `animation/blink_spec.lua` — 14 passed
@@ -631,7 +636,7 @@ What is left:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 585 (reference checkout)
+./kwik test                           # public recipes + internal tests: 665 (reference checkout)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)

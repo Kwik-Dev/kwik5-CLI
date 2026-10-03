@@ -14,6 +14,7 @@ The specs come in two kinds, and the difference is deliberate:
 | | |
 |---|---|
 | **public recipes** | `test/specs/animation/`, `test/specs/interaction/` and `test/specs/layer/` — one `<page>_spec.lua` per page of a sample book. Each is a self-contained, copy-pasteable recipe in the same shape: `M.props`, `t1` (create the page), `t2` (modify it), `S.page_tests(M, "<page>", t1, t2)`. They document how the CLI reproduces a book. |
+| **generated reference recipes** | `test/specs/<book>/<page>_spec.lua` for every other sample book (`asset`, `book`, `keyboard`, `lingualSample`, `page`, `particles`, `physics`, `replacement`, `shape`, `snowMan`). Each is one line: it asks `test/specs/support/reference_support.lua` for the recipe of that page, which derives the CLI commands from the reference scene. Structural recipes: the generated bodies are the plugin's templates, not the exporter's output. |
 | **internal tests** | `test/internal/layer/` (CRUD edge cases), the `*_support.lua` modules (the build/assert machinery the recipes `require`), and the Go `*_test.go` unit tests under `test/go/`. |
 
 A public recipe carries only the raw CLI commands a user would type; everything
@@ -63,6 +64,25 @@ Two small shims make lunatest work outside Solar2D, both in
 `lua/commands/test.lua`: its `setvbuf("line")` call is proxied (gopher-lua
 accepts only `no`/`full`), and the CLI's own progress output is silenced so the
 runner's output stays readable. Real failures are still reported.
+
+## Other books: the generated reference recipes
+
+`test/specs/<book>/<page>_spec.lua` covers the remaining `kwik5-sample-books` books
+(`asset`, `book`, `keyboard`, `lingualSample`, `page`, `particles`, `physics`, `replacement`,
+`shape`, `snowMan`; `BTree*`, `elevenlab` and `TheLastSpark` are plugin/editor demos, not CLI
+targets). A spec is one line — `require("support.reference_support").spec(book, page)` — and the
+shared `test/specs/support/reference_support.lua` runs the recipe:
+
+1. `kwik book new <book> <page> --no-layer` in a throwaway project,
+2. for every layer the reference scene declares, `kwik layer add <layer>` with the kind its
+   reference file uses (`--shape new_text`/`new_ellipse`, `--image`, else `new_rectangle`) and every
+   class it attaches that the CLI can generate (`--class`; the editor's `properties` marker is not a
+   class and is skipped),
+3. assert the page declares the same layers, and every generated file compiles.
+
+These are **structural** recipes — they show the command for each layer/class, not byte-identical
+output. They skip without `KWIK_SAMPLE_BOOKS`, and a page the CLI cannot express is skipped with the
+reason (`book/portrait` nests two levels deep, and `layer add --parent` takes a top-level parent).
 
 ## `test/specs/animation/`
 

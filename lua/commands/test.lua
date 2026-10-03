@@ -87,15 +87,22 @@ local function spec_files(positional, dirs)
 end
 
 -- add_spec_dir puts a spec's directory on package.path, so a spec can
--- `require` the support module that sits next to it.
+-- `require` the support module that sits next to it. The `test/specs` root is
+-- added too, so the public recipes can share `support/reference_support.lua`.
 local function add_spec_dir(path)
   local dir = path:match("^(.*)/[^/]*$")
   if not dir then
     return
   end
-  local entry = dir .. "/?.lua"
-  if not package.path:find(entry, 1, true) then
-    package.path = entry .. ";" .. package.path
+  local entries = { dir .. "/?.lua" }
+  local specs_root = dir:match("^(.-)test/specs/")
+  if specs_root then
+    entries[#entries + 1] = specs_root .. "test/specs/?.lua"
+  end
+  for _, entry in ipairs(entries) do
+    if not package.path:find(entry, 1, true) then
+      package.path = entry .. ";" .. package.path
+    end
   end
 end
 
