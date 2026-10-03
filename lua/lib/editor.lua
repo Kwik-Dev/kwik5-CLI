@@ -86,6 +86,38 @@ function M.set_scale(root, n)
   return true
 end
 
+-- set_http_server(root, on) -> changed | nil, err
+--
+-- Patches the FIRST `httpServer = <bool>` in Solar2D/main.lua, which is the
+-- editor branch (the template ships the same assignment again under
+-- `production`). Like set_scale it is idempotent and refuses a file without the
+-- assignment rather than launching a Simulator whose endpoint is silently
+-- unreachable (SPEC §8, Q30).
+function M.set_http_server(root, on)
+  local path = M.main_lua(root)
+
+  local data = kwik.fs.read(path)
+  if not data then
+    return nil, "cannot read " .. path
+  end
+
+  local s, e, prefix, value = data:find("(httpServer%s*=%s*)([%a]+)")
+  if not s then
+    return nil, string.format(
+      "%s has no 'httpServer = <bool>' assignment, so --http-server cannot be applied", path)
+  end
+  if tostring(on) == value:lower() then
+    return false
+  end
+
+  local patched = data:sub(1, s - 1) .. prefix .. tostring(on) .. data:sub(e + 1)
+  local _, err = kwik.fs.write(path, patched)
+  if err then
+    return nil, tostring(err)
+  end
+  return true
+end
+
 -- set_refresh(on) -> ok | nil, err
 --
 -- The script's `defaults write ... -int 1|2`. This is a MACHINE-GLOBAL macOS

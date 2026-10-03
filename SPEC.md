@@ -294,7 +294,14 @@ Flags for `run`:
 --solar2d <path>   --console   --follow   --log-file <path>
 --editor           --scale <1x|2x>   --skin <name>   --singleton
 --refresh <on|off>   --open-log   --no-activate
+--http-server
 ```
+
+`--http-server` is the one project edit available on a bare run: it patches the first
+`httpServer = <bool>` in `Solar2D/main.lua` (the template's editor branch) to `true`, idempotently,
+so `kwik interact`, `kwik screenshot` and the editor's live operations can reach the Simulator
+without a hand edit (Q30). A `main.lua` without the assignment is refused with exit 3 rather
+than launched with a silently unreachable endpoint.
 
 ### 8.1 `--editor`: parity with `startSolar2D.command`
 
@@ -357,6 +364,7 @@ Checks, each printed as `ok` / `fail` / `warn` with the fix:
 | Skins installed | a skin file missing from the Simulator skins dir → `warn` |
 | **Simulator available** | path not found or not executable → `fail` (D-C) |
 | GitHub API reachable; latest release has a usable plugin asset | unreachable → `warn`; asset absent → `fail` (B1/B2, see §14). The CLI queries releases itself for this check, independently of what the installer scripts do. |
+| `curl` on PATH | missing → `warn`: the release check needs it; the native installer does not (ISSUES #5) |
 | Exporter `.ccx` present in `UXP/` | missing → `warn` |
 
 Exit 0 healthy, 2 if any check failed.
@@ -1789,9 +1797,9 @@ that is seen rather than guessed.
 
 ### 22.8 Open questions
 
-**Q30.** Should `kwik run --editor` grow a flag that sets `env.props.httpServer = true` in
-`main.lua` before launching, so the endpoint is reachable without a hand edit? `main.lua` is
-user-owned, so a flag (not a silent write) is the only acceptable form.
+**Q30 — resolved.** `kwik run --http-server` sets `env.props.httpServer = true` in
+`Solar2D/main.lua` before launching (SPEC §8), so the endpoint is reachable without a hand edit.
+It is a flag, not a silent write: `main.lua` is user-owned.
 
 ## 23. The asset library (`kwik asset`)
 

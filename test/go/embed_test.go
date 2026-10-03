@@ -189,6 +189,30 @@ func TestRequireProjectFailureContract(t *testing.T) {
 	}
 }
 
+// TestRequireProjectCwdHint covers ISSUES #11: the resolved root must not be
+// interpolated into the hint when it is the current directory, because
+// `kwik new .` is not a usable command.
+func TestRequireProjectCwdHint(t *testing.T) {
+	L := newLuaState(t)
+
+	err := L.DoString(`
+		local project = require("lib.project")
+		local ok, err = pcall(function() project.require_project(".") end)
+		if ok then return "skip" end
+		return tostring(err.hint)
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	got := lua.LVAsString(L.Get(-1))
+	if got == "skip" {
+		t.Skip("the test working directory is a kwik project")
+	}
+	if want := "create one with: kwik new <name>"; got != want {
+		t.Errorf("hint = %q, want %q", got, want)
+	}
+}
+
 // TestCLIDispatch covers cli.main for the paths that need no network: version,
 // help, an unknown command and a missing project.
 func TestCLIDispatch(t *testing.T) {
@@ -475,6 +499,65 @@ func TestEditorSetScaleWithoutAssignmentFails(t *testing.T) {
 		if changed ~= nil then return "expected nil, got " .. tostring(changed) end
 		if type(err) ~= "string" then return "expected an error string" end
 		if editor.current_scale(` + luaString(dir) + `) ~= nil then return "expected no current scale" end
+		return "ok"
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("missing assignment: %s", got)
+	}
+}
+
+// TestEditorSetHTTPServer covers `kwik run --http-server` (SPEC §8, Q30): the
+// first `httpServer = false` becomes true, a later copy is left alone, and a
+// second call is a no-op. The two blocks differ so "which one changed" is
+// asserted, not just "exactly one changed".
+func TestEditorSetHTTPServer(t *testing.T) {
+	original := "env.props = {\n    httpServer = false,\n    scale      = 1,\n}\nenv.props = {\n    httpServer = false,\n    scale      = 2,\n}\n"
+	dir := t.TempDir()
+	mustWriteLua(t, filepath.Join(dir, "Solar2D", "main.lua"), original)
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local root = ` + luaString(dir) + `
+
+		local first = editor.set_http_server(root, true)
+		local second = editor.set_http_server(root, true)
+		local body = kwik.fs.read(editor.main_lua(root))
+
+		return table.concat({
+			tostring(first), tostring(second),
+			tostring(select(2, body:gsub("httpServer = true", ""))),
+			tostring(select(2, body:gsub("httpServer = false", ""))),
+			tostring(body:find("scale      = 2,", 1, true) ~= nil),
+		}, "|")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+
+	// changed, then a no-op, exactly one true, the second still false, and the
+	// second block's own field untouched.
+	want := "true|false|1|1|true"
+	if got := lua.LVAsString(L.Get(-1)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestEditorSetHTTPServerWithoutAssignmentFails mirrors set_scale: a main.lua
+// the flag cannot patch is an error, not a silent no-op.
+func TestEditorSetHTTPServerWithoutAssignmentFails(t *testing.T) {
+	dir := t.TempDir()
+	mustWriteLua(t, filepath.Join(dir, "Solar2D", "main.lua"), "env.props = {}\n")
+
+	L := newLuaState(t)
+	err := L.DoString(`
+		local editor = require("lib.editor")
+		local changed, err = editor.set_http_server(` + luaString(dir) + `, true)
+		if changed ~= nil then return "expected nil, got " .. tostring(changed) end
+		if type(err) ~= "string" then return "expected an error string" end
 		return "ok"
 	`)
 	if err != nil {

@@ -3,6 +3,9 @@
 -- The default is deliberately bare: launch the Simulator on the project's
 -- main.lua and change nothing else. `--editor` reproduces the book-development
 -- workflow of kwik5-sample-books/Scripts/startSolar2D.command (SPEC.md §8.1).
+-- `--http-server` is the one project edit available on a bare run: it sets
+-- `env.props.httpServer = true` so `kwik interact` / `screenshot` / `editor`
+-- can reach the Simulator without a hand edit (SPEC.md Q30).
 --
 -- Three output modes, because different callers need different things:
 --
@@ -55,6 +58,20 @@ function M.run(ctx)
       "Solar2D Simulator not found",
       "set KWIK_SOLAR2D_PATH=<path> or pass --solar2d <path>"
     )
+  end
+
+  -- The endpoint (interact/screenshot/editor live ops) needs httpServer = true.
+  -- It is a project edit, so it happens only when the flag asks (SPEC §8, Q30).
+  if args.bool(ctx, "http-server") then
+    local changed, herr = editor.set_http_server(root, true)
+    if changed == nil then
+      log.failure(3, tostring(herr),
+        "add 'httpServer = true' to Solar2D/main.lua by hand, or run without --http-server")
+    elseif changed then
+      log.ok("HTTP server enabled in Solar2D/main.lua (httpServer = true)")
+    else
+      log.note("HTTP server already enabled in Solar2D/main.lua")
+    end
   end
 
   -- Editor mode -----------------------------------------------------------
