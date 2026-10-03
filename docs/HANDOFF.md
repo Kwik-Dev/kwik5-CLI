@@ -77,7 +77,8 @@ the panel seam, and decoupled the plugin from `test.helper`. B.2 was dropped (D1
 suite is preserved as-is. Phase 7 (`feat/utilities`): `kwik font`, `kwik.archive.extract`/`kwik.fs.sha256`,
 `kwik install` (D-E revised), the `new`/`update` wiring, and `kwik psd` (SPEC §27 / `docs/UTILITIES.md`).
 The plugin also carries the recording routes and the `canvas`/`scroll`/`joint`/`video_png` fixes. **#3**,
-**#4**, **#33** fixed; **#29** (`layerMod`) still open; the two open PRs are #16/#17.
+**#4**, **#33** fixed; #27 and #29 are fixed in the generator on `feat/run-http-server`-era work and
+`fix/class-render` (PR #17), with #27 also merged plugin-side; the two open PRs are #16/#17.
 
 ## 3. What works today (implemented and verified)
 
@@ -633,28 +634,27 @@ separate, better path. Phase 7 (`feat/utilities`, SPEC §27 / `docs/UTILITIES.md
 and `kwik psd` (native check + the bundled Python tool).
 
 Remaining is **housekeeping** (land the pushed stack). The product decisions are settled: Q30
-(`kwik run --http-server`), Q5 (the template's `.bat` is gone — Windows uses the native installer),
-Q6 (`psd`/`font` accepted), and Q7 (a non-TTY install with no answer proceeds without `--yes`). A batch of ISSUES polish also landed: #5 (curl
-detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
-(a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
-#14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests). `kwik version` now reports
-the embedded Lua runtime (#10), #15 (`--no-skins`) is closed by the native installer, the
-exporter `.ccx` is gitignored rather than committed (#16), and #22 is resolved — the native
-installer means a stale `update_kwik.sh` is inert.
+(`kwik run --http-server`), Q5 (`--installer` removed — the native installer is the only path),
+Q6 (`psd`/`font` accepted), and Q7 (a non-TTY install with no answer proceeds without `--yes`).
+Every CLI-side ISSUES entry is now closed: #5/#7/#8/#9/#10/#11/#12 (resume)/#13 (CI + release)/#14/
+#15/#16/#23 fixed, and #22 resolved. The exporter `.ccx` is gitignored (#16), and `http.download`
+resumes a `.partial` with a Range request (#12).
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
 
 1. **Land PRs #16 (`feat/crud-completion`) and #17 (`fix/class-render`)**, then open PRs for the
    Phase 2–7 stack (`feat/asset` → `feat/record` → `feat/nested-layers` → `chore/polish` →
    `feat/editor` → `feat/utilities`, in stack order). All branches, and `docs/handoff`, are pushed.
-2. **The plugin is pushed**: `~/GitHub/kwik5-plugin` `develop` = `4716602` (the capture-timer fix)
-   and `feat/editor-controller` = `6be1b66` (A.1 + B.1 + the `test.helper` decoupling).
+2. **The plugin is pushed**: `~/GitHub/kwik5-plugin` `develop` = `3863a31` — the capture-timer fix
+   (`4716602`) plus the `video_png` component fix (#27, merged from `fix/video-png-component`), on
+   top of `a1b1485` (the #24/#30–#32 template fixes) and `bd95508` (#28). The editor controller is
+   still its own branch `feat/editor-controller` (`6be1b66`).
 3. **Deferred real-Simulator checks** once the Simulator is free: the interaction endpoint harness
    on the nested `button` page (T3/T4/T7/T14), and a full `kwik test test/e2e --record` (the last e2e
    run was 18/1 because `test/sample-books` lost its `book/assets`; the owner wants that project
    left as-is).
-4. **#29** — the plugin `layerMod` underscore fix that makes `asset link --class video_png` reliable
-   at runtime.
+4. **#27/#29** — the `video_png` component and `layerMod` fixes are in the generator on
+   `fix/class-render` (PR #17) and #27 is also merged plugin-side into `develop`.
 
 ## 9. Quick reference
 
