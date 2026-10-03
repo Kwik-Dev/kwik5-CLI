@@ -77,7 +77,7 @@ new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|no
 update  --exporter     --dry-run
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
-        --refresh <on|off>   --open-log   --no-activate
+        --refresh <on|off>   --open-log   --no-activate   --http-server
 test    --dir <path>   --lunatest <path>   --verbose   --json
 doctor  --solar2d <path>   --offline
 book    --project <path>   --json
@@ -578,8 +578,9 @@ $K interact sequence --file drag.json        # {"events":[…],"stepMs":50}
   silent-failure mode has no other symptom. `--expect-no-events` is the inverse.
 - A `success: false` body is exit 3; an unreachable endpoint is exit 4 (SPEC.md §13).
 
-The command needs the Simulator's HTTP server: `env.props.httpServer = true` in `Solar2D/main.lua`,
-started with the refresh watcher off. Without it, `--url` at a stub is the way to exercise the CLI.
+The command needs the Simulator's HTTP server: `env.props.httpServer = true` in `Solar2D/main.lua`
+(`kwik run --http-server` sets it), started with the refresh watcher off. Without it, `--url` at a
+stub is the way to exercise the CLI.
 
 ### Generic request (`kwik request`)
 
@@ -733,6 +734,22 @@ Three things to know before using it:
 `--scale` implies `--editor`. `--skin` also works on its own, so a bare run can take a skin
 without the rest of the workflow. The log path stays `.kwik/logs/simulator.log` rather than
 the script's `tmp.log`; pass `--log-file tmp.log` if a tool expects that name.
+
+### Enabling the HTTP server (`--http-server`)
+
+The live commands — `kwik interact`, `kwik screenshot`, and `kwik editor`'s live rows — need
+the Simulator's HTTP server, which the template ships off. `--http-server` flips the first
+`httpServer = <bool>` in `Solar2D/main.lua` (the template's editor branch) to `true` before
+launch:
+
+```bash
+$K run MyBook --http-server          # then interact/screenshot work without a hand edit
+$K run MyBook --editor --http-server # composes with the editor workflow
+```
+
+It is a project edit, so it happens only when asked, is idempotent (a second run writes
+nothing), and refuses a `main.lua` with no `httpServer = <bool>` assignment (exit 3) rather
+than launching with a silently unreachable endpoint.
 
 ## Exit codes
 
