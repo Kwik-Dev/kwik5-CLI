@@ -631,8 +631,10 @@ separate, better path. Phase 7 (`feat/utilities`, SPEC §27 / `docs/UTILITIES.md
 and `kwik psd` (native check + the bundled Python tool).
 
 Remaining is **housekeeping** (land the pushed stack) and **product decisions**: Q5 (Windows), Q6
-(the command names `psd`/`font`), and Q7 (the approval prompt's non-TTY default). Q30 is resolved (`kwik run --http-server`, SPEC §8 / §22.8). A batch of ISSUES polish also landed: #5 (curl detection), #7 (`--yes` on the
-install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #11 (the `.` hint), #12's test gap,
+(the command names `psd`/`font`), and Q7 (the approval prompt's non-TTY default). Q30 is resolved
+(`kwik run --http-server`, SPEC §8 / §22.8). A batch of ISSUES polish also landed: #5 (curl
+detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
+(a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
 #14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests).
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
