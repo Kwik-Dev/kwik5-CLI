@@ -1,9 +1,9 @@
 -- commands/update — refresh an existing project's modules, skins and exporter.
 --
--- The module step is `lib.install` (SPEC.md §27.2): native by default, the
--- template's own script with `--installer script`. That is what makes an update
--- verify the release asset's sha256, install the skins and record the tag, the
--- digest and the install time in the manifest (ISSUES #23).
+-- The module step is `lib.install` (SPEC.md §27.2): resolve the release, verify
+-- the asset's sha256, install the skins and record the tag, the digest and the
+-- install time in the manifest (ISSUES #23). There is no script fallback
+-- (`--installer script` was removed with the template's `update_kwik.sh`/`.bat`).
 --
 -- The installer is given this command's own manifest — it neither re-reads nor
 -- writes the file — so the digest it records survives the manifest rewrite below
@@ -30,11 +30,10 @@ function M.run(ctx)
   local json = ctx.flags.json == true
   local dry_run = args.bool(ctx, "dry-run")
 
-  -- `kwik update` always refreshes the modules; `--no-skins` and `--force` are
-  -- the installer's own flags, and `check` refuses the ones it cannot honour
-  -- (SPEC.md §27.2).
+  -- `kwik update` always refreshes the modules; the native installer owns the
+  -- `--no-skins`/`--force`/`--tag` flags (SPEC.md §27.2).
+  install.reject_removed(ctx)
   local opts = {
-    installer = args.value(ctx, "installer", "native"),
     tag = args.value(ctx, "tag"),
     modules = true,
     skins = not args.bool(ctx, "no-skins"),
@@ -66,9 +65,7 @@ function M.run(ctx)
     -- A dry run resolves nothing, so it never needs the network: `kwik install
     -- --dry-run` is the preview that looks the release up and shows the digest
     -- it would install.
-    if opts.installer == "script" then
-      log.note("would run: %s", release.installer_command())
-    elseif opts.tag then
+    if opts.tag then
       log.note("would install release %s", opts.tag)
     else
       log.note("would install the newest plugin release")
@@ -88,7 +85,6 @@ function M.run(ctx)
   -- The module step. `manifest` is handed in, so the installer records the tag,
   -- the digest and the install time in the table written below.
   local installed = install.install(root, {
-    installer = opts.installer,
     tag = opts.tag,
     modules = opts.modules,
     skins = opts.skins,

@@ -1,9 +1,8 @@
 -- commands/new — create a project from the template.
 --
 -- Pipeline (SPEC.md §6):
---   clone --depth 1  ->  strip  ->  install modules (the native kwik install;
---   --installer script restores the template's update_kwik)  ->  fetch the
---   Photoshop exporter  ->  write the manifest  ->  one initial commit.
+--   clone --depth 1  ->  strip  ->  install modules (the native `kwik install`)
+--   ->  fetch the Photoshop exporter  ->  write the manifest  ->  one initial commit.
 --
 -- Two shapes, depending on the target:
 --
@@ -34,12 +33,10 @@ local function opts(cwd)
   return { cwd = cwd }
 end
 
--- install_modules(dir, installer) -> the installer's record | raises
+-- install_modules(dir) -> the installer's record | raises
 --
 -- Step 4 (SPEC.md §27.2): the native installer resolves the release, verifies
 -- the asset, swaps the plugin tree, copies lua_modules and installs the skins;
--- `--installer script` keeps the template's own script.
---
 -- `kwik new` *is* the user asking for a project, so it installs without the
 -- approval prompt the bare `kwik install` shows (the equivalent of `--yes`).
 --
@@ -51,10 +48,9 @@ end
 -- A failure keeps the installer's own exit code (4 network, 5 no usable asset,
 -- 8 install) and its diagnosis, with `new`'s next step appended: only the
 -- install is left to fix, because the checkout is kept.
-local function install_modules(dir, installer)
+local function install_modules(dir)
   local record = {}
   local ok, result = pcall(install.install, dir, {
-    installer = installer,
     manifest = record,
     approve = function()
       log.note("installing without a prompt: kwik new is the request")
@@ -134,10 +130,9 @@ function M.run(ctx)
   local dry_run = args.bool(ctx, "dry-run")
   local with_modules = not args.bool(ctx, "no-modules")
   local with_exporter = not args.bool(ctx, "no-exporter")
-  -- Which installer installs the modules (SPEC.md §27.2). Resolved before the
-  -- clone, so a typo cannot leave a checkout behind.
-  local installer = args.value(ctx, "installer", "native")
-  install.check({ installer = installer })
+  -- `--installer` was removed with the template's script (Q5); the native
+  -- installer is the only path.
+  install.reject_removed(ctx)
 
   local target_is_empty = dir_is_empty(dir)
   if not target_is_empty and not force then
@@ -171,11 +166,9 @@ function M.run(ctx)
       log.note("would clone directly into %s", dir)
     end
     log.note(
-      "then strip %s, git %s, install modules: %s (--installer %s), exporter: %s",
+      "then strip %s, git %s, install modules and fetch the exporter: %s",
       table.concat(ALWAYS_STRIP, " "),
       gitmode,
-      tostring(with_modules),
-      installer,
       tostring(with_exporter)
     )
     return 0
@@ -250,7 +243,7 @@ function M.run(ctx)
   local installed = {}
   if with_modules then
     log.step("installing modules (downloads the latest plugin release)")
-    installed = install_modules(dir, installer)
+    installed = install_modules(dir)
     log.ok("modules installed")
   end
 
@@ -269,11 +262,10 @@ function M.run(ctx)
 
   -- 6. manifest -------------------------------------------------------------
   -- What step 4 installed (SPEC.md §27.2 step 6, ISSUES #23): the tag the
-  -- release resolved to, and — for the native installer — the verified asset
-  -- digest and the install time. `--no-modules` installs nothing, so the release
-  -- channel supplies the tag alone, the way it always did, and there is no
-  -- digest or install time to record. `--installer script` downloads without a
-  -- digest to verify, so it records none either.
+  -- release resolved to, and the verified asset digest and install time.
+  -- `--no-modules` installs nothing, so the release channel supplies the tag
+  -- alone, the way it always did, and there is no digest or install time to
+  -- record.
   local recorded = installed.plugin or {}
   local plugin_tag = recorded.tag
   if not plugin_tag then

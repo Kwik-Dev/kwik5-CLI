@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -809,24 +808,23 @@ func TestInstallDryRunWritesNothing(t *testing.T) {
 	}
 }
 
-// TestInstallScriptInstallerIsTheFallback: `--installer script` keeps the
-// template's own installer, and a dry run reports it without running it.
-func TestInstallScriptInstallerIsTheFallback(t *testing.T) {
+// TestInstallInstallerFlagWasRemoved: `--installer` is gone (Q5 — the native
+// installer is the only path), so any value is a usage error rather than a
+// silently ignored flag.
+func TestInstallInstallerFlagWasRemoved(t *testing.T) {
 	root := installProject(t, nil)
-	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
-		"install", root, "--installer", "script", "--dry-run", "--json")
-	if run.code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
-	}
-	report := run.report(t)
-	if report.Installer != "script" || report.Source != "script" {
-		t.Errorf("report = %+v, want the script installer", report)
-	}
-	if !strings.Contains(report.Command, "update_kwik") {
-		t.Errorf("command = %q, want the template's update_kwik script", report.Command)
-	}
-	if report.Changed {
-		t.Error("a dry run changed something")
+
+	for _, argv := range [][]string{
+		{"install", root, "--installer", "script", "--dry-run"},
+		{"install", root, "--installer", "native", "--dry-run"},
+	} {
+		run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil, argv...)
+		if run.code != 1 {
+			t.Errorf("%v: exit code = %d, want 1 (stderr %q)", argv, run.code, run.err)
+		}
+		if !strings.Contains(run.err, "--installer was removed") {
+			t.Errorf("%v: stderr = %q, want the removal notice", argv, run.err)
+		}
 	}
 }
 
@@ -1206,38 +1204,22 @@ func TestUpdateDryRunResolvesNothing(t *testing.T) {
 	}
 }
 
-// TestUpdateInstallerScriptAndUsageErrors: `--installer script` keeps the
-// template's own installer (reported, not run, by a dry run — and never needing
-// the release API), and the flags it cannot honour are refused rather than
-// ignored (SPEC.md §27.2).
-func TestUpdateInstallerScriptAndUsageErrors(t *testing.T) {
+// TestUpdateInstallerFlagIsRefused: `kwik update --installer …` is a usage error
+// now that the flag is gone; nothing is written.
+func TestUpdateInstallerFlagIsRefused(t *testing.T) {
 	root := updateProject(t, "20260410-1200")
 	manifestBefore := mustRead(t, filepath.Join(root, ".kwik/project.json"))
 
-	// port 1 is never listening, so a script dry run that resolved the release
-	// would fail with exit 4
-	t.Setenv("KWIK_TEST_RELEASE_API", "http://127.0.0.1:1")
-
 	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
 		"update", root, "--installer", "script", "--dry-run", "--json")
-	if run.code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	if run.code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr %q)", run.code, run.err)
 	}
-	if !run.updateReport(t).DryRun {
-		t.Error("the script dry run did not report a plan")
+	if !strings.Contains(run.err, "--installer was removed") {
+		t.Errorf("stderr = %q, want the removal notice", run.err)
 	}
 	if got := mustRead(t, filepath.Join(root, ".kwik/project.json")); got != manifestBefore {
-		t.Error("a script dry run modified the manifest")
-	}
-
-	for _, argv := range [][]string{
-		{"update", root, "--installer", "script", "--tag", "20260518-1743"},
-		{"update", root, "--installer", "script", "--no-skins"},
-		{"update", root, "--installer", "wat"},
-	} {
-		if run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil, argv...); run.code != 1 {
-			t.Errorf("%v: exit code = %d, want 1 (stderr %q)", argv, run.code, run.err)
-		}
+		t.Error("a refused flag modified the manifest")
 	}
 }
 
@@ -1384,37 +1366,23 @@ func TestNewNoModulesUsesTheReleaseTagAlone(t *testing.T) {
 	}
 }
 
-// TestNewInstallerScriptKeepsTheTemplateScript: `--installer script` runs the
-// template's own update_kwik exactly as before (SPEC.md D-E as revised), and
-// records the release channel's tag without a digest — the script verifies
-// nothing, so there is no provenance to claim (ISSUES #23).
-func TestNewInstallerScriptKeepsTheTemplateScript(t *testing.T) {
-	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
-		pluginTGZ(t), sourceTGZ(t))
-	serveReleaseFromStub(t, stub)
-
+// TestNewInstallerFlagIsRefused: `kwik new --installer …` is a usage error now
+// that the template's installer scripts are gone (Q5), and nothing is created.
+func TestNewInstallerFlagIsRefused(t *testing.T) {
 	template := localTemplateRepo(t)
 	root := filepath.Join(t.TempDir(), "Scripted")
 
 	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
 		"new", "Scripted", "--dir", root, "--template", template,
 		"--installer", "script", "--no-exporter", "--json")
-	if run.code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	if run.code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr %q)", run.code, run.err)
 	}
-
-	manifest := manifestOf(t, root)
-	if got := pluginField(manifest, "tag"); got != "20260518-1743" {
-		t.Errorf("plugin.tag = %q, want the release channel's tag", got)
+	if !strings.Contains(run.err, "--installer was removed") {
+		t.Errorf("stderr = %q, want the removal notice", run.err)
 	}
-	if got := pluginField(manifest, "digest"); got != "" {
-		t.Errorf("plugin.digest = %q, want nothing recorded by the script installer", got)
-	}
-	if got := mustRead(t, filepath.Join(root, "Solar2D/lua_modules/kwiksher/kwik.lua")); !strings.Contains(got, "script") {
-		t.Errorf("the template's update_kwik did not install the plugin: %q", got)
-	}
-	if got := stub.requestsFor("/kwik5-plugin.tgz"); got != 0 {
-		t.Error("the script installer downloaded the plugin through the CLI")
+	if fileExists(filepath.Join(root, ".kwik/project.json")) {
+		t.Error("a refused flag still created the project")
 	}
 }
 
@@ -1511,24 +1479,5 @@ func TestDoctorWarnsWhenTheRecordedDigestChanged(t *testing.T) {
 	writeManifest(t, root, sha256Hex(plugin))
 	if check := doctorCheckOf(t, root, "release"); check.Status != "ok" {
 		t.Errorf("release status = %q, want ok (message %q, notes %v)", check.Status, check.Message, check.Notes)
-	}
-}
-
-// TestInstallScriptInstallerIsRefusedOnWindows: Q5 removed the template's
-// `update_kwik.bat`; the native installer covers Windows, so `--installer
-// script` fails with a usage error there instead of pointing at a file that no
-// longer ships.
-func TestInstallScriptInstallerIsRefusedOnWindows(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("Windows-only behaviour")
-	}
-	root := installProject(t, nil)
-	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
-		"install", root, "--installer", "script")
-	if run.code != 1 {
-		t.Fatalf("exit code = %d, want 1 (stderr %q)", run.code, run.err)
-	}
-	if !strings.Contains(run.err, "not available on Windows") {
-		t.Errorf("stderr = %q, want it to name the missing Windows script installer", run.err)
 	}
 }

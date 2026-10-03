@@ -67,8 +67,8 @@ executes `update_kwik.sh`. A stale script is therefore inert — `kwik new <name
 project installs cleanly, the merge keeps the stale file untouched, and no hand deletion is
 needed. `TestNewForceSurvivesAStaleInstallerScript` pins exactly that.
 
-The only remaining exposure is the transitional `--installer script` fallback, which still runs
-the script by definition; that path is slated to disappear with the template's scripts (SPEC D-E).
+The only remaining exposure was the transitional `--installer script` fallback — and that path
+has now been removed outright (Q5): the script is never run, so this is closed with no caveat.
 The merge/commit-provenance note below still stands: the manifest records the freshly cloned
 template commit even when older template files were kept, so it can overstate what is on disk —
 minor, and not the repair problem this issue described.
@@ -107,8 +107,8 @@ kwik new <name> --force
 machinery, not the user's content) with an explicit log line, or add a separate flag
 (`--refresh-scripts`) so plain `--force` stays purely additive.
 
-**When to revisit:** only if the `--installer script` fallback is kept and an old project must
-use it; otherwise this is closed by the native installer.
+**When to revisit:** never for the fallback — it is gone. The provenance caveat above is the only
+open thread.
 
 ## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [FIXED]
 
@@ -139,8 +139,7 @@ gained `--json` at the same time (#8). Covered by `TestDoctorJSON` and
 **Fixed.** `lib.release.latest()` checks `shell.available("curl")` before running it and returns
 `curl is not installed, so the release channel cannot be checked` — no longer the misleading
 "cannot reach the GitHub API". `doctor` gained an explicit `curl` check (warn, not fail; the
-native installer does not need it, only the release lookup and the `--installer script`
-fallback do). SPEC §9 records the row.
+native installer does not need it, only the release lookup does.
 
 ## #6 — `kwik run` had no log and no way to see output  [Medium] [FIXED]
 
@@ -183,7 +182,7 @@ and `kwik update` asks unless `--yes`. `doctor`/`install`/`update` are the reade
 
 **Fixed.** `update` now honours all four: `--json` (a report with `before`/`after`/`updated`
 plus `--dry-run`), and `--force`/`--no-skins`/`--yes` through the native installer the update step
-delegates to (SPEC §27.2; `--tag`/`--installer` too). Covered by `TestUpdateInstallsNatively…`,
+delegates to (SPEC §27.2; `--tag` too). Covered by `TestUpdateInstallsNatively…`,
 `TestUpdateNoSkinsLeavesTheSkinsAlone`, `TestUpdateIsUpToDateUnlessForced` and
 `TestUpdateInstallerScriptAndUsageErrors` in `test/go/install_test.go`.
 

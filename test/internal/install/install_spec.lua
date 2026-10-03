@@ -16,8 +16,8 @@ function M.test_help_prints_the_usage_and_needs_no_project()
   local code, out = S.capture({ "install", "--help" })
   lunatest.assert_equal(0, code)
   lunatest.assert_true(out:find("usage: kwik install", 1, true) ~= nil, out)
-  lunatest.assert_true(out:find("--installer native|script", 1, true) ~= nil, out)
   lunatest.assert_true(out:find("--plugin <file.tgz>", 1, true) ~= nil, out)
+  lunatest.assert_true(out:find("--installer", 1, true) == nil, out)
 end
 
 -- ---------------------------------------------------------------------------
@@ -66,12 +66,10 @@ end
 function M.test_bad_flags_are_exit_1()
   local cases = {
     { "install", S.root, "--installer", "wat" },
+    { "install", S.root, "--installer", "script" },
+    { "install", S.root, "--installer", "native" },
     { "install", S.root, "--tag", "20260518-1743", "--plugin", S.PLUGIN },
     { "install", S.root, "--tag", "../../etc" },
-    { "install", S.root, "--installer", "script", "--tag", "20260518-1743" },
-    { "install", S.root, "--installer", "script", "--plugin", S.PLUGIN },
-    { "install", S.root, "--installer", "script", "--no-skins" },
-    { "install", S.root, "--installer", "script", "--no-modules" },
     { "install", S.root, "--plugin", S.root .. "/nope.tgz" },
   }
   for _, argv in ipairs(cases) do

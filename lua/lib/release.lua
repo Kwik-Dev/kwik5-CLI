@@ -1,10 +1,10 @@
 -- lib.release — the kwik5-project-template release channel.
 --
--- Two halves live here. `latest()` and `diagnose_install_failure()` are what the
--- template's own update_kwik script needs: a tag and a reason for its failure.
--- `resolve()` is the native installer's (SPEC.md §27.2): the newest release that
--- actually publishes a usable `kwik5-plugin.tgz`, with the asset's url, size and
--- `sha256:` digest, so `kwik install` can pin and verify the download (D-L).
+-- `latest()` reports the newest release's tag and plugin asset for `doctor` and
+-- for a `--no-modules` `kwik new`. `resolve()` is the native installer's
+-- (SPEC.md §27.2): the newest release that actually publishes a usable
+-- `kwik5-plugin.tgz`, with the asset's url, size and `sha256:` digest, so
+-- `kwik install` can pin and verify the download (D-L).
 --
 -- Note the asset name history: releases up to 20260214-1509 published
 -- `plugin-kwik.tgz`, later ones publish `kwik5-plugin.tgz`.
@@ -68,9 +68,7 @@ end
 --
 -- `digest` is the sha256 the release publishes for `kwik5-plugin.tgz`, when it
 -- publishes one: `doctor` compares it with the manifest's recorded digest, so a
--- re-uploaded asset under the same tag is visible (ISSUES #23). `has_plugin`
--- stays the plain name check — the fallback script installer verifies no digest,
--- so a release without one is still installable by it.
+-- re-uploaded asset under the same tag is visible (ISSUES #23).
 function M.latest()
   if not shell.available("curl") then
     return nil, "curl is not installed, so the release channel cannot be checked"
@@ -194,73 +192,6 @@ function M.resolve(opts)
       M.REPO, M.ASSET_NAME, considered),
     "this is SPEC.md B2: releases published without the plugin tarball; install a local one with --plugin <file.tgz>",
     5
-end
-
--- installer_command() -> the shell command that installs the modules, or nil + reason.
---
--- The fallback installer (SPEC.md §27.2 `--installer script`, SPEC.md D-E as
--- revised): the native path is `lib.install`, this picks the template's own
--- script. Windows has no script fallback — the template's `.bat` was removed
--- once the native installer covered Windows (Q5) — so this returns nil there and
--- `lib.install.check` refuses `--installer script` before it is reached.
-function M.installer_command()
-  if kwik.platform().os == "windows" then
-    return nil, "the template's update_kwik.bat is gone; Windows uses the native installer"
-  end
-  if shell.available("bash") then
-    return "bash update_kwik.sh"
-  end
-  return "sh update_kwik.sh"
-end
-
--- diagnose_install_failure(root) -> explanation, advice, code | nil
---
--- The scripts report an empty download URL as "check your internet
--- connection", which sends people down the wrong path. This inspects the
--- project's own script and the release metadata to name the real cause, and
--- returns the exit code the cause deserves (SPEC.md §13):
---
---   4  the GitHub API could not be reached (network failure)
---   5  the release has no usable plugin asset
---   8  everything else — the installer itself failed
---
--- A nil explanation means there is nothing to add; the caller falls back to 8.
-function M.diagnose_install_failure(root)
-  local script_wants = nil
-  for _, name in ipairs({ "update_kwik.sh" }) do
-    local data = kwik.fs.read(root .. "/" .. name)
-    if data then
-      if data:find("kwik5%-plugin%.tgz") then
-        script_wants = "kwik5-plugin.tgz"
-      elseif data:find("plugin%-kwik%.tgz") then
-        script_wants = "plugin-kwik.tgz"
-      end
-      if script_wants then
-        break
-      end
-    end
-  end
-
-  local latest, err = M.latest()
-  if not latest then
-    return err, "check your network access; the installer downloads the plugin from GitHub", 4
-  end
-
-  local published = latest.has_plugin and "kwik5-plugin.tgz" or nil
-
-  if script_wants == "plugin-kwik.tgz" and published == "kwik5-plugin.tgz" then
-    return string.format(
-      "the template's update_kwik script looks for 'plugin-kwik.tgz' but release %s publishes '%s'",
-      tostring(latest.tag), published
-    ), "this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh must be fixed in kwik5-project-template", 8
-  end
-
-  if not latest.has_plugin then
-    return string.format("release %s has no kwik5-plugin.tgz asset", tostring(latest.tag)),
-      "this is SPEC.md B2: the release was published without the plugin tarball", 5
-  end
-
-  return nil
 end
 
 return M

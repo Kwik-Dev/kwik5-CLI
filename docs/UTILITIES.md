@@ -208,9 +208,9 @@ Go stdlib `archive/tar` + `compress/gzip`, **no new dependency**. It must reject
 (`../`), skip symlinks outside `dest`, and return the extracted count. Windows gets the same code
 path, so the `.bat` is not needed.
 
-**Fallback:** `--installer script` runs the template's `update_kwik.sh`/`.bat` exactly as today
-(`release.installer_command()`), for a project whose plugin tree or release shape the native path
-cannot handle. `kwik doctor` keeps the script check it has.
+**Fallback:** none. The script path (`--installer script`, `release.installer_command()`,
+`diagnose_install_failure`) was **removed** once the template retired `update_kwik.sh`/`.bat`
+(Q5): the native installer is the only path, and a passed `--installer` is a usage error.
 
 **Wiring:** `kwik new` step 4 and `kwik update` delegate to `lib.install` (native), so both gain
 checksums, pinning, `--no-skins` and a truthful digest. `kwik update` keeps its contract (modules +
@@ -219,9 +219,9 @@ verb. The overlap is deliberate and documented (SPEC §27.2).
 
 ### 2.4 Decision impact
 
-- **D-E becomes (approved 2026-10-01):** "Module installation is **natively implemented**
-  (`kwik install`), with user approval before it writes; the template's `update_kwik.sh`/`.bat`
-  remain a supported fallback (`--installer script`)."
+- **D-E becomes (approved 2026-10-01; script path removed 2026-10-03):** "Module installation is
+  **natively implemented** (`kwik install`), with user approval before it writes; the template's
+  `update_kwik.sh`/`.bat` are retired, so there is no `--installer script` fallback."
 - SPEC §17 drops "Reimplementing module installation in Go".
 - SPEC §7 (`kwik update`) gains `--tag`, `--force`, `--no-skins`.
 - `env.lua`'s own installer prompt is unaffected (modules already present after `kwik new`).
@@ -340,16 +340,17 @@ Order: **7.1 and 7.2 are independent** and can land in parallel; 7.3→7.4 is th
 3. **Bundled `create_layered_psd.py`** — the CLI ships its own copy under `share/` (embedded +
    `kwik.resource.read`); `--script` overrides. The project's `Scripts/` copy is not used.
 4. **D-E** — approved: native module installation, with a user-approval prompt (`--yes` accepts);
-   `--installer script` remains the fallback. SPEC §17 drops the non-goal.
+   the `--installer script` fallback was later removed outright (Q5, below). SPEC §17 drops the
+   non-goal.
 
 **Open:**
 
 *(none — Q5–Q7 were resolved 2026-10-03; see below.)*
 
-5. **Windows** — **remove the `.bat`.** The native installer (`kwik.archive.extract`, §27.2)
-   covers Windows, so the template's `update_kwik.bat` is gone; `kwik install/update/new
-   --installer script` is refused on Windows with a clear message (SPEC §12, D-E). The `.sh`
-   fallback stays for macOS/Linux until the template drops it too.
+5. **Windows** — **remove the `.bat`, then the whole fallback.** The native installer
+   (`kwik.archive.extract`, §27.2) covers Windows, so the template's `update_kwik.bat` is gone;
+   following the template, `update_kwik.sh` and the entire `--installer script` path were then
+   removed — `kwik install/update/new --installer …` is a usage error (SPEC §12, D-E).
 6. **Command names** — **accepted:** `kwik psd` and `kwik font` (singular, matching
    `book`/`page`/`layer`). `kwik scene` and `kwik fonts` are not used.
 7. **Approval prompt default** — **confirmed:** a non-TTY install that gets no answer proceeds

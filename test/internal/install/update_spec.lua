@@ -1,8 +1,8 @@
 -- `kwik update` — the argv surface after the module step moved to the native
--- installer (SPEC.md §27.2, ROADMAP 7.4). Everything here is offline: the flag
--- combinations one installer cannot honour are refused before anything runs, a
--- dry run resolves nothing at all (no release API), and the approval prompt is
--- `lib.install.ask`, which reads no stdin when `--yes` answers it.
+-- installer (SPEC.md §27.2, ROADMAP 7.4). Everything here is offline: a bad flag
+-- is refused before anything runs, a dry run resolves nothing at all (no release
+-- API), and the approval prompt is `lib.install.ask`, which reads no stdin when
+-- `--yes` answers it.
 --
 -- The install itself — digest verification, the plugin-tree swap, the skins,
 -- the manifest — is `test/go/install_test.go`'s, against a stub release API; a
@@ -20,22 +20,17 @@ S.suite(M)
 -- the flag surface
 -- ---------------------------------------------------------------------------
 
--- The template's script always takes /releases/latest, always writes the skins
--- and cannot skip the modules, so `update` refuses those combinations rather
--- than silently doing something else (the same rule `kwik install` enforces).
-function M.test_the_script_installer_cannot_honour_a_pin_or_skip_a_half()
+-- `--installer` was removed with the template's script (Q5); any value is a
+-- usage error rather than a silently ignored flag.
+function M.test_the_installer_flag_is_gone()
   local cases = {
-    { "update", S.root, "--installer", "script", "--tag", "20260518-1743" },
-    { "update", S.root, "--installer", "script", "--no-skins" },
-    { "update", S.root, "--installer", "script", "--force" },
+    { "update", S.root, "--installer", "script" },
+    { "update", S.root, "--installer", "native" },
+    { "update", S.root, "--installer", "wat" },
   }
   for _, argv in ipairs(cases) do
     lunatest.assert_equal(1, (S.capture(argv)), table.concat(argv, " "))
   end
-end
-
-function M.test_an_unknown_installer_is_exit_1()
-  lunatest.assert_equal(1, (S.capture({ "update", S.root, "--installer", "wat" })))
 end
 
 function M.test_a_tag_that_cannot_be_a_tag_is_exit_1()

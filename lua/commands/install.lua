@@ -1,5 +1,5 @@
 -- commands/install — install the plugin modules and the Simulator skins
--- (SPEC.md §27.2, the native port of the template's `update_kwik.sh`/`.bat`).
+-- (SPEC.md §27.2, the native installer).
 --
 -- `kwik install` is the low-level verb: `kwik new` step 4 and `kwik update` do
 -- the same work in their own context. It resolves the release, verifies the
@@ -24,7 +24,7 @@ local M = {}
 
 local USAGE = table.concat({
   "usage: kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules]",
-  "[--no-skins] [--yes] [--force] [--dry-run] [--json] [--installer native|script]",
+  "[--no-skins] [--yes] [--force] [--dry-run] [--json]",
 }, "\n       ")
 
 -- The short digest form the plan uses; the full one goes to the manifest and the
@@ -35,14 +35,14 @@ end
 
 -- options(ctx) -> opts, or a diagnosed usage failure (exit 1)
 --
--- The flags are read here; the rule about which installer can honour which of
--- them lives in `lib.install.check`, which `kwik update` resolves its own flags
--- through too, so the two commands cannot drift (SPEC.md §27.2).
+-- The flags are read here; `lib.install.check` validates the source flags, which
+-- `kwik update` resolves its own through too, so the two commands cannot drift
+-- (SPEC.md §27.2).
 local function options(ctx)
+  install.reject_removed(ctx)
   local opts = {
     tag = args.value(ctx, "tag"),
     plugin = args.value(ctx, "plugin"),
-    installer = args.value(ctx, "installer", "native"),
     modules = not args.bool(ctx, "no-modules"),
     skins = not args.bool(ctx, "no-skins"),
     force = args.bool(ctx, "force"),
@@ -55,20 +55,16 @@ end
 -- plan_lines(plan) — what `--dry-run` reports, since no step ran
 local function plan_lines(plan)
   log.step("planning an install into %s", plan.project)
-  if plan.installer == "script" then
-    log.note("would run: %s", plan.command)
-  else
-    log.note("release: %s", plan.tag or ("local tarball " .. tostring(plan.pluginTarball)))
-    if plan.digest then
-      log.note("digest:  %s", short(plan.digest))
-    end
-    log.note("plugin:  %s", plan.plugin)
-    if plan.modules then
-      log.note("modules: %s", install.modules_dir(plan.project))
-    end
-    if plan.skins then
-      log.note("skins:   %s", plan.skinsDir)
-    end
+  log.note("release: %s", plan.tag or ("local tarball " .. tostring(plan.pluginTarball)))
+  if plan.digest then
+    log.note("digest:  %s", short(plan.digest))
+  end
+  log.note("plugin:  %s", plan.plugin)
+  if plan.modules then
+    log.note("modules: %s", install.modules_dir(plan.project))
+  end
+  if plan.skins then
+    log.note("skins:   %s", plan.skinsDir)
   end
   if plan.upToDate then
     log.note("%s is already installed; --force would reinstall it", tostring(plan.tag))
@@ -92,7 +88,6 @@ function M.run(ctx)
   local report, plan = install.install(ctx.positional[1] or ".", {
     tag = opts.tag,
     plugin = opts.plugin,
-    installer = opts.installer,
     modules = opts.modules,
     skins = opts.skins,
     force = opts.force,

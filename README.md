@@ -5,7 +5,7 @@ runnable project with the Kwik modules installed, then keeps it updated:
 
 - clone `kwiksher/kwik5-project-template` (`develop`, `--depth 1`) into a folder you name
 - strip what a user's project doesn't need (`.github/`, `img/`, `UXP/kwik-exporter/`)
-- install the Kwik modules with the CLI's own native installer (`kwik install`; `--installer script` is a transitional macOS/Linux fallback)
+- install the Kwik modules with the CLI's own native installer (`kwik install`)
 - download the Photoshop exporter `.ccx` into `UXP/` for you to double-click
 - write `.kwik/project.json`, then create a single clean initial commit
 - launch `Solar2D/main.lua` in the Solar2D Simulator
@@ -82,11 +82,9 @@ Most commands require a project created by `kwik new` (a directory containing
 ```
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
-        --installer native|script
-update  --exporter   --dry-run   --json   --tag <tag>   --force   --no-skins
-        --yes   --installer native|script
+update  --exporter   --dry-run   --json   --tag <tag>   --force   --no-skins   --yes
 install [path]   --tag <tag>   --plugin <file.tgz>   --no-modules   --no-skins   --yes
-        --force   --dry-run   --json   --installer native|script
+        --force   --dry-run   --json
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate
@@ -714,7 +712,7 @@ $K record --book animation --page blink --frames 60 --keep-frames --json
 
 ```bash
 $K doctor MyBook ; echo "exit=$?"        # all ok, exit 0
-$K update MyBook --dry-run               # "would run: bash update_kwik.sh", exit 0
+$K update MyBook --dry-run               # would install the newest plugin release, exit 0
 $K update MyBook                         # idempotent: "modules are up to date (20260518-1743)"
 $K update MyBook --exporter              # also refresh the .ccx
 $K run MyBook ; echo "exit=$?"
@@ -896,8 +894,9 @@ SPEC.md            locked decisions, verified background, open questions
 
 - **`new` installs natively.** Module installation runs `kwik install` (the CLI's own installer:
 a pinned/digest-verified release, `Solar2D/lua_modules`, the 4 global skin files, and the
-recorded `plugin.digest`) — `--installer script` restores the template's `update_kwik.sh`
-fallback. The skins go to `~/Library/Application Support/Corona/Simulator/Skins` either way.
+recorded `plugin.digest`). There is no script installer any more — the template's `update_kwik.sh`
+/ `.bat` were retired and passing `--installer` is a usage error. The skins go to
+`~/Library/Application Support/Corona/Simulator/Skins`.
 - **The `.ccx` and the run log are gitignored.** `kwik new` appends `UXP/*.ccx` (the ~25 MiB
 exporter bundle) and `.kwik/logs/` to the project's `.gitignore` before the initial commit, so
 neither lands in git and `kwik update --exporter` / `kwik run` never dirty the tree. The

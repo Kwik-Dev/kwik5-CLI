@@ -1,11 +1,11 @@
 -- lib.install — installing the plugin modules and the Simulator skins.
 --
--- The native port of the template's `update_kwik.sh` / `.bat` (SPEC.md §27.2,
--- D-E as revised): resolve the release, verify the asset's sha256, extract into
--- a temporary tree and swap `Solar2D/lua_modules/kwiksher` only once the new
--- tree is complete, copy the release's other `lua_modules`, install the four
--- Simulator skins, and record the tag and digest in the manifest. The template's
--- script stays available as `--installer script`.
+-- The native installer (SPEC.md §27.2, D-E as revised): resolve the release,
+-- verify the asset's sha256, extract into a temporary tree and swap
+-- `Solar2D/lua_modules/kwiksher` only once the new tree is complete, copy the
+-- release's other `lua_modules`, install the four Simulator skins, and record the
+-- tag and digest in the manifest. There is no script path: the template's
+-- `update_kwik.sh` / `.bat` were retired (Q5), so `--installer script` is gone.
 --
 -- Nothing is written before the caller approves: `install()` resolves a plan,
 -- offers it to `opts.approve`, and only then touches the project (step 0 of
@@ -14,9 +14,9 @@
 --
 -- `kwik install`, `kwik update` and `kwik new` all come through here. The two
 -- pieces of their shared surface live here too, so the three cannot drift:
--- `check()` refuses the flags one installer cannot honour, and `ask()` is the
--- approval prompt. A caller that owns its manifest instead of reading the file
--- passes `opts.manifest` (SPEC.md §27.2 step 6) — see `install()`.
+-- `check()` validates the source flags, and `ask()` is the approval prompt. A
+-- caller that owns its manifest instead of reading the file passes
+-- `opts.manifest` (SPEC.md §27.2 step 6) — see `install()`.
 --
 -- Exit codes are SPEC.md §13's: 1 usage, 4 network or checksum, 5 no usable
 -- release asset, 8 an install step failed, 9 not a kwik project.
@@ -25,16 +25,11 @@ local args = require("lib.args")
 local log = require("lib.log")
 local project = require("lib.project")
 local release = require("lib.release")
-local shell = require("lib.shell")
 
 local M = {}
 
 M.PLUGIN_DIR = "Solar2D/lua_modules/kwiksher"
 M.MODULES_DIR = "Solar2D/lua_modules"
-
--- The installers `--installer` accepts: the native one (this module) and the
--- template's own update_kwik script (the fallback).
-local INSTALLERS = { native = true, script = true }
 
 -- Everything the installer stages lives under here, inside the project, so the
 -- final swap is a same-filesystem move. Both directories are removed on every
@@ -91,24 +86,14 @@ end
 -- the command surface (`kwik install`, `kwik update`, `kwik new`)
 -- ---------------------------------------------------------------------------
 
--- check(opts) -> raises exit 1 for a flag combination no installer can honour
+-- check(opts) -> raises exit 1 for a bad source flag combination--
+-- The flags are validated rather than ignored, so a typo cannot silently do
+-- something else. The rule lives here because all three commands offer the same
+-- flags (SPEC.md §27.2).
 --
--- The flags that only one installer can honour are refused rather than ignored:
--- the template's script always takes /releases/latest, always writes the skins
--- and knows nothing about a local tarball, so asking it for the opposite would
--- silently do something else. The rule lives here because all three commands
--- offer the same flags (SPEC.md §27.2); an unknown installer name is refused
--- too, so a typo cannot silently become the native install.
---
--- opts.installer  "native" (the default) | "script"
 -- opts.tag        the release to pin; opts.plugin a local tarball instead
 -- opts.modules / opts.skins   false for --no-modules / --no-skins
 function M.check(opts)
-  local installer = opts.installer or "native"
-  if not INSTALLERS[installer] then
-    log.failure(1, "unknown installer " .. tostring(opts.installer), "usage: --installer native|script")
-  end
-
   if opts.tag and not opts.tag:match("^[%w][%w%.%-_]*$") then
     log.failure(1, string.format("%q is not a usable tag", opts.tag), "tags look like 20260518-1743")
   end
@@ -116,28 +101,16 @@ function M.check(opts)
     log.failure(1, "--tag and --plugin name two different sources",
       "usage: --tag <tag> or --plugin <file.tgz>")
   end
+end
 
-  if installer == "script" then
-    -- The template's Windows installer was `update_kwik.bat`, which Q5 removed: the
-    -- native installer covers Windows, so the script fallback is refused rather
-    -- than pointed at a file that no longer ships.
-    if kwik.platform().os == "windows" then
-      log.failure(1, "the script installer is not available on Windows",
-        "use --installer native (the template's .bat installer is gone)")
-    end
-    local conflicts = {
-      { opts.tag, "--tag" },
-      { opts.plugin, "--plugin" },
-      { opts.force, "--force" },
-      { opts.modules == false, "--no-modules" },
-      { opts.skins == false, "--no-skins" },
-    }
-    for _, conflict in ipairs(conflicts) do
-      if conflict[1] then
-        log.failure(1, "the script installer cannot honour " .. conflict[2],
-          "use --installer native, which pins, verifies and can skip either half")
-      end
-    end
+-- reject_removed(ctx): `--installer` was removed with the template's script.
+--
+-- Silently ignoring a flag that once selected a different installer would make a
+-- `--installer script` invocation look like it worked, so it is a usage error.
+function M.reject_removed(ctx)
+  if args.value(ctx, "installer") ~= nil then
+    log.failure(1, "--installer was removed",
+      "the native installer is the only path now; delete the flag")
   end
 end
 
@@ -159,10 +132,8 @@ function M.ask(ctx, plan)
     what = "release " .. plan.tag
   elseif plan.pluginTarball then
     what = tostring(plan.pluginTarball)
-  elseif plan.command then
-    what = "the template installer (" .. tostring(plan.command) .. ")"
   else
-    what = "the template installer"
+    what = "the latest plugin release"
   end
   local lines = {
     "about to install " .. what,
@@ -228,27 +199,19 @@ end
 
 -- plan(root, opts, manifest) -> the resolved plan (raises on a failure)
 --
--- opts.tag       pin one release (native installer only)
+-- opts.tag       pin one release
 -- opts.plugin    install a local tarball instead (steps 1-2 skipped)
--- opts.installer "native" | "script"
 -- opts.modules / opts.skins   false for `--no-modules` / `--no-skins`
 -- opts.force / opts.dry_run
 function M.plan(root, opts, manifest)
   local plan = {
     project = root,
-    installer = opts.installer or "native",
     plugin = M.plugin_dir(root),
     modules = opts.modules ~= false,
     skins = opts.skins ~= false,
     skinsDir = M.skins_dir(),
     dryRun = opts.dry_run and true or false,
   }
-
-  if plan.installer == "script" then
-    plan.source = "script"
-    plan.command = release.installer_command()
-    return plan
-  end
 
   if opts.plugin then
     if not kwik.fs.is_file(opts.plugin) then
@@ -269,8 +232,8 @@ function M.plan(root, opts, manifest)
   if not resolved then
     log.failure(code or 4, message, hint)
   end
-  -- "newest" (the B2 guard walked /releases) or "tag" (a pinned release);
-  -- "plugin" and "script" are the two sources that never reach the API.
+  -- `plugin` is the one source that never reaches the API; the other is
+  -- `newest` (the B2 guard walked /releases) or `tag` (a pinned release).
   plan.source = resolved.source
   plan.tag = resolved.tag
   plan.digest = resolved.asset.digest
@@ -422,43 +385,6 @@ local function save_manifest(root, manifest, opts)
     or "the install", project.FILE)
 end
 
--- apply_script(root, plan, opts, manifest) -> {files, modules, skins}
---
--- The fallback: the template's own script, exactly as `kwik new`/`kwik update`
--- ran it before (SPEC.md §27.2). It always installs everything, so the plan's
--- `--no-modules`/`--no-skins` are refused before this point, and it knows
--- nothing about digests.
-local function apply_script(root, plan, opts, manifest)
-  log.step("running %s", plan.command)
-  local code = shell.stream(plan.command, { cwd = root })
-  if code ~= 0 then
-    local reason, advice, exit_code = release.diagnose_install_failure(root)
-    log.failure(
-      exit_code or 8,
-      "module installation failed (update_kwik exit code " .. code .. ")" .. (reason and (": " .. reason) or ""),
-      advice or "check your network access"
-    )
-  end
-  if not kwik.fs.is_file(M.plugin_dir(root) .. "/" .. M.ENTRY) then
-    log.failure(8, "update_kwik finished but the plugin is still missing",
-      "run it manually to see what happened: cd " .. root .. " && sh update_kwik.sh")
-  end
-
-  local latest = release.latest()
-  manifest.plugin = manifest.plugin or {}
-  if latest and latest.tag then
-    manifest.plugin.tag = latest.tag
-  end
-  -- The script downloads without a digest to verify, so there is none to record
-  -- (ISSUES #23); a stale one would claim a provenance the install does not have.
-  manifest.plugin.digest = nil
-  manifest.plugin.installedAt = project.stamp()
-  manifest.updatedAt = project.stamp()
-  save_manifest(root, manifest, opts)
-
-  return { files = nil, modules = nil, skins = nil, saved = true }
-end
-
 -- cleanup(root): drop the staging tree, and the scratch directory it lives in
 -- when nothing else is left in it, so a finished install leaves no trace.
 local function cleanup(root)
@@ -471,10 +397,6 @@ end
 
 -- apply(root, plan, opts, manifest) -> the step counts
 local function apply(root, plan, opts, manifest)
-  if plan.installer == "script" then
-    return apply_script(root, plan, opts, manifest)
-  end
-
   cleanup(root)          -- a leftover from an interrupted run is ours by construction
   kwik.fs.mkdir(M.staging_dir(root))
 
@@ -524,13 +446,11 @@ function M.install(root, opts)
 
   local report = {
     project = root,
-    installer = plan.installer,
     source = plan.source,
     tag = plan.tag,
     digest = plan.digest,
     asset = plan.asset,
     tarball = plan.tarball,
-    command = plan.command,
     plugin = plan.plugin,
     modules = plan.modules,
     skins = plan.skins,
