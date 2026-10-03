@@ -29,7 +29,7 @@ It replaces this manual sequence:
 | D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
 | D-C | `kwik doctor` checks that the Simulator is actually available. |
 | D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
-| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). The template's `update_kwik.sh` / `update_kwik.bat` are a supported **fallback** (`--installer script`) — transitional: they are slated to be removed from the template now that the CLI installs and updates on its own, at which point `--installer script` goes with them. *(Revised and approved 2026-10-01; previously "the CLI does not reimplement it".)* |
+| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). The template's `update_kwik.sh` remains a supported **fallback** (`--installer script`) on macOS/Linux — transitional: it is slated to be removed from the template now that the CLI installs and updates on its own, at which point `--installer script` goes with it. Windows has no fallback: `update_kwik.bat` was removed (Q5) and `--installer script` is refused there. *(Revised and approved 2026-10-01; previously "the CLI does not reimplement it".)* |
 | D-F | `kwik5-plugin_build` is untouched and out of scope. |
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
@@ -410,7 +410,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | Platform | v1 |
 |---|---|
 | macOS (arm64/amd64) | primary, tested — Simulator at `/Applications/Corona/` |
-| Windows | shells out to `update_kwik.bat`; paths/skins differ. Status: §14 Q3 |
+| Windows | native installer (§27.2) only — the template's `update_kwik.bat` is gone (Q5, `--installer script` is refused there); paths/skins differ. Status: §14 Q3 |
 | Linux | not supported (no Simulator) |
 
 ## 13. Error taxonomy

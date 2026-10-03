@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1510,5 +1511,24 @@ func TestDoctorWarnsWhenTheRecordedDigestChanged(t *testing.T) {
 	writeManifest(t, root, sha256Hex(plugin))
 	if check := doctorCheckOf(t, root, "release"); check.Status != "ok" {
 		t.Errorf("release status = %q, want ok (message %q, notes %v)", check.Status, check.Message, check.Notes)
+	}
+}
+
+// TestInstallScriptInstallerIsRefusedOnWindows: Q5 removed the template's
+// `update_kwik.bat`; the native installer covers Windows, so `--installer
+// script` fails with a usage error there instead of pointing at a file that no
+// longer ships.
+func TestInstallScriptInstallerIsRefusedOnWindows(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-only behaviour")
+	}
+	root := installProject(t, nil)
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"install", root, "--installer", "script")
+	if run.code != 1 {
+		t.Fatalf("exit code = %d, want 1 (stderr %q)", run.code, run.err)
+	}
+	if !strings.Contains(run.err, "not available on Windows") {
+		t.Errorf("stderr = %q, want it to name the missing Windows script installer", run.err)
 	}
 }

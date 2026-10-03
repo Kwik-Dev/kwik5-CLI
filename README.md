@@ -5,7 +5,7 @@ runnable project with the Kwik modules installed, then keeps it updated:
 
 - clone `kwiksher/kwik5-project-template` (`develop`, `--depth 1`) into a folder you name
 - strip what a user's project doesn't need (`.github/`, `img/`, `UXP/kwik-exporter/`)
-- install the Kwik modules by running the template's own `update_kwik.sh` / `.bat`
+- install the Kwik modules with the CLI's own native installer (`kwik install`; `--installer script` is a transitional macOS/Linux fallback)
 - download the Photoshop exporter `.ccx` into `UXP/` for you to double-click
 - write `.kwik/project.json`, then create a single clean initial commit
 - launch `Solar2D/main.lua` in the Solar2D Simulator

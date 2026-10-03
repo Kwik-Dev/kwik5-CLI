@@ -344,9 +344,14 @@ Order: **7.1 and 7.2 are independent** and can land in parallel; 7.3→7.4 is th
 
 **Open:**
 
-5. **Windows** — native `archive.extract` makes the `.bat` unnecessary; is that in scope for 7.3, or
-   does Windows keep the script fallback until its paths are exercised (SPEC §12, Q3)?
-6. **Command names** — `kwik psd` vs `kwik scene`; `kwik font` (noun) vs `kwik fonts`.
-   Recommendation: `psd` and `font` (singular, matching `book`/`page`/`layer`).
-7. **Approval prompt default** — the spec assumes "non-TTY without `--yes` proceeds" so `kwik new`
-   and CI keep working. Confirm that, or make `--yes` mandatory for automation.
+*(none — Q5–Q7 were resolved 2026-10-03; see below.)*
+
+5. **Windows** — **remove the `.bat`.** The native installer (`kwik.archive.extract`, §27.2)
+   covers Windows, so the template's `update_kwik.bat` is gone; `kwik install/update/new
+   --installer script` is refused on Windows with a clear message (SPEC §12, D-E). The `.sh`
+   fallback stays for macOS/Linux until the template drops it too.
+6. **Command names** — **accepted:** `kwik psd` and `kwik font` (singular, matching
+   `book`/`page`/`layer`). `kwik scene` and `kwik fonts` are not used.
+7. **Approval prompt default** — **confirmed:** a non-TTY install that gets no answer proceeds
+   and says so on stderr, so `kwik new` and CI keep working without `--yes`; `--yes` only
+   silences the prompt on a TTY. `lib.install.ask` implements exactly this.

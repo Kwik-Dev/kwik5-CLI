@@ -118,6 +118,13 @@ function M.check(opts)
   end
 
   if installer == "script" then
+    -- The template's Windows installer was `update_kwik.bat`, which Q5 removed: the
+    -- native installer covers Windows, so the script fallback is refused rather
+    -- than pointed at a file that no longer ships.
+    if kwik.platform().os == "windows" then
+      log.failure(1, "the script installer is not available on Windows",
+        "use --installer native (the template's .bat installer is gone)")
+    end
     local conflicts = {
       { opts.tag, "--tag" },
       { opts.plugin, "--plugin" },

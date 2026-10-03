@@ -196,13 +196,16 @@ function M.resolve(opts)
     5
 end
 
--- installer_command() -> the shell command that installs the modules.
+-- installer_command() -> the shell command that installs the modules, or nil + reason.
+--
 -- The fallback installer (SPEC.md §27.2 `--installer script`, SPEC.md D-E as
 -- revised): the native path is `lib.install`, this picks the template's own
--- script for a project or a release shape the native path cannot handle.
+-- script. Windows has no script fallback — the template's `.bat` was removed
+-- once the native installer covered Windows (Q5) — so this returns nil there and
+-- `lib.install.check` refuses `--installer script` before it is reached.
 function M.installer_command()
   if kwik.platform().os == "windows" then
-    return "update_kwik.bat"
+    return nil, "the template's update_kwik.bat is gone; Windows uses the native installer"
   end
   if shell.available("bash") then
     return "bash update_kwik.sh"
@@ -224,7 +227,7 @@ end
 -- A nil explanation means there is nothing to add; the caller falls back to 8.
 function M.diagnose_install_failure(root)
   local script_wants = nil
-  for _, name in ipairs({ "update_kwik.sh", "update_kwik.bat" }) do
+  for _, name in ipairs({ "update_kwik.sh" }) do
     local data = kwik.fs.read(root .. "/" .. name)
     if data then
       if data:find("kwik5%-plugin%.tgz") then
@@ -249,7 +252,7 @@ function M.diagnose_install_failure(root)
     return string.format(
       "the template's update_kwik script looks for 'plugin-kwik.tgz' but release %s publishes '%s'",
       tostring(latest.tag), published
-    ), "this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh and update_kwik.bat must be fixed in kwik5-project-template", 8
+    ), "this is the known asset-name mismatch (SPEC.md B1); update_kwik.sh must be fixed in kwik5-project-template", 8
   end
 
   if not latest.has_plugin then
