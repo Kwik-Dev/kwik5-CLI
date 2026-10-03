@@ -162,7 +162,7 @@ The release JSON (**verified 2026-10-01**) carries a per-asset **`digest`** and 
 ```
 tag        20260518-1743
 tarball    api.github.com/repos/kwiksher/kwik5-project-template/tarball/20260518-1743
-asset      kwik5-plugin.tgz  13,626,921 B  sha256:1589466a…
+asset      kwik5-plugin.tgz  13,682,918 B  sha256:953388ba…
 ```
 
 `kwik.http.download` already verifies `sha256`; `release.latest()` already reads the tag and

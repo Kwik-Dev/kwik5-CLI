@@ -12,8 +12,8 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#9**, **#10**, **#11**, **#12**, **#13**, **#14**, **#15**, **#16**, **#21** and **#23** are
-fixed, **#22** is resolved (the native installer removed its failure mode), and issue
+**#7**, **#8**, **#9**, **#10**, **#11**, **#12**, **#13**, **#14**, **#15**, **#16**, **#21**, **#23** and
+**#28** are fixed, **#22** is resolved (the native installer removed its failure mode), and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
@@ -355,7 +355,13 @@ the generator produces today; this issue tracks the upstream fix.
 
 ---
 
-## #28 — `layer add --image` renders a layer that errors at runtime  [High] [fixed upstream, not released]
+## #28 — `layer add --image` renders a layer that errors at runtime  [High] [FIXED]
+
+**Fixed and released.** `bd95508 fix(new_image): use setProps …` is in `kwik5-plugin@develop`,
+and the `kwik5-plugin.tgz` asset under tag `20260518-1743` was re-uploaded on 2026-10-03
+(13,682,918 B, sha256 `953388ba…`, 1200 entries) — it now carries the fixed template, so a fresh
+`kwik install`/`kwik new` generates a working image layer. The historical note follows for
+reference.
 
 `shape/new_image.lua` calls `M:setPropsFromDisplayObject(layerProps)`. The function reads globals
 `name`/`type`, which the generated file never declares, so the page dies as soon as the layer is
@@ -435,7 +441,10 @@ Two notes for next time:
 `plugin.digest` in the manifest, a local `--plugin <file.tgz>` install hashes the file itself,
 `doctor` compares the recorded digest against the current release and warns on a mismatch ("the
 same tag was re-uploaded"), and `lib.install` treats a changed digest as a reinstall rather than
-"up to date". The original reproduction follows for reference.
+"up to date". **Verified again on 2026-10-03**: the tag's asset was re-uploaded a third time
+(13,682,918 B, sha256 `953388ba…`), and `kwik install <project> --dry-run --json` resolves that
+new digest while `doctor` warns the recorded one differs. The original reproduction follows for
+reference.
 
 On 2026-09-29 the **existing** tag `20260518-1743` was replaced:
 
