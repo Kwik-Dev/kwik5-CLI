@@ -44,7 +44,7 @@ func TestDoctorJSON(t *testing.T) {
 	for _, c := range got.Checks {
 		byName[c.Name] = c.Status
 	}
-	for _, name := range []string{"git", "simulator", "main.lua", "modules", "skins", "release"} {
+	for _, name := range []string{"git", "curl", "simulator", "main.lua", "modules", "skins", "release"} {
 		if _, ok := byName[name]; !ok {
 			t.Errorf("missing check %q (got %v)", name, byName)
 		}
@@ -83,5 +83,28 @@ func TestUpdateJSONDryRun(t *testing.T) {
 	}
 	if after := mustRead(t, filepath.Join(root, ".kwik", "project.json")); after != manifestBefore {
 		t.Error("dry run modified the manifest")
+	}
+}
+
+// TestVersionReportsTheLuaRuntime: `kwik version` reports both versions the
+// binary embeds — the CLI's own and the Lua runtime's `_VERSION` (ISSUES #10).
+func TestVersionReportsTheLuaRuntime(t *testing.T) {
+	code, out := runCLI(t, "version", "--json")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	var got struct {
+		CLI string `json:"cli"`
+		Lua string `json:"lua"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("version --json is not JSON: %v (%q)", err, out)
+	}
+	if got.CLI == "" {
+		t.Error("cli version is empty")
+	}
+	if got.Lua != "Lua 5.1" {
+		t.Errorf("lua = %q, want the embedded runtime's _VERSION (Lua 5.1)", got.Lua)
 	}
 }

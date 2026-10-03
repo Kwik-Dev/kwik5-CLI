@@ -377,8 +377,9 @@ Exit 0 healthy, 2 if any check failed.
 
 ## 10. `kwik version`
 
-Prints CLI version, embedded Lua API version, and — inside a project — the template commit
-and installed plugin tag from the manifest. `--json` supported.
+Prints the CLI version and the embedded Lua runtime's version (`_VERSION`, Lua 5.1 on the
+current host), and — inside a project — the template commit and installed plugin tag from the
+manifest. `--json` supported.
 
 ## 11. Project manifest
 

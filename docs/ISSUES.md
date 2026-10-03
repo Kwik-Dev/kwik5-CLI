@@ -12,7 +12,8 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#9**, **#11**, **#14**, **#21** and **#23** are fixed, **#12** is partial, and issue
+**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#21** and **#23** are fixed, **#12** is
+partial, and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
@@ -185,11 +186,11 @@ history *and* its `origin`, which points
 at `kwik5-project-template` — a `git push` from the new project would target the template.
 Not mentioned in the README.
 
-## #10 — `version` does not report the Lua API version  [Low] [inspection]
+## #10 — `version` does not report the Lua API version  [Low] [FIXED]
 
-SPEC.md §10 promises "CLI version, embedded Lua API version, and the template commit /
-plugin tag". There is a single version constant; the Lua API version does not exist as a
-separate value.
+**Fixed.** `kwik version` reports the embedded runtime's Lua version (`_VERSION`, currently
+`Lua 5.1`) in both the human output (`lua: Lua 5.1`) and `--json` (`"lua"`). SPEC §10 says
+"embedded Lua runtime's version" now, which is what the host actually embeds.
 
 ## #11 — Nonsensical hint when run in the current directory  [Low] [FIXED]
 
@@ -223,11 +224,12 @@ SPEC.md §16 (GoReleaser, Homebrew tap, `install.sh`) is unimplemented, and noth
 `--solar2d /bin/echo` as the launch stand-in). The host surface, `lib.args`, the manifest round
 trip and the exit-9 contract remain covered as before.
 
-## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [inspection]
+## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [FIXED]
 
-The installer writes 4 skin files to the global
-`~/Library/Application Support/Corona/Simulator/Skins` unconditionally (upstream B5).
-Honouring `--no-skins` requires a change in `update_kwik.sh` / `.bat` (SPEC.md §7).
+**Fixed** by the native installer (SPEC §27.2, D-E as revised): `kwik install` and `kwik update`
+honour `--no-skins` themselves (the skins write is the installer's own step, so the template
+script's unconditional B5 behaviour no longer applies). `kwik new` deliberately does not expose
+`--no-skins` — creating a project installs the skins as part of standing it up.
 
 ## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [inspection]
 

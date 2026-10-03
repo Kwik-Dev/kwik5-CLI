@@ -14,6 +14,7 @@ function M.run(ctx)
   if ctx.flags.json == true then
     local payload = {
       cli = version,
+      lua = _VERSION,
       os = platform.os,
       arch = platform.arch,
       project = manifest and manifest.project or nil,
@@ -25,6 +26,7 @@ function M.run(ctx)
   end
 
   print("kwik " .. version)
+  log.note("lua: %s", _VERSION)
   log.note("host: %s/%s", platform.os, platform.arch)
 
   if not manifest then
