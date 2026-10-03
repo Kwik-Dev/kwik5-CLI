@@ -325,6 +325,30 @@ func TestInteractSilenceIsNotSuccess(t *testing.T) {
 	}
 }
 
+// TestInteractNamelessEventIsNotEvidence: the endpoint reports the relayed
+// event's `params.name`, so a class bound to an empty action comes back as
+// `sceneEvents = [""]`. That is a non-empty list but not evidence, so
+// --expect-events still fails and --expect-no-events still passes.
+func TestInteractNamelessEventIsNotEvidence(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+	stub.respond = func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"channel":"tap","sceneEvents":[""]}`))
+	}
+
+	code, _ := runCLI(t, "interact", "send", "kwkwitch",
+		"--project", root, "--url", stub.URL, "--expect-events")
+	if code != 3 {
+		t.Errorf("exit code = %d, want 3 (a nameless event is not evidence)", code)
+	}
+
+	code, _ = runCLI(t, "interact", "send", "kwkwitch",
+		"--project", root, "--url", stub.URL, "--expect-no-events")
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0 (a nameless event is not a scene event)", code)
+	}
+}
+
 // TestInteractUnreachableEndpointIsNetworkFailure covers the under-construction
 // case: nothing is listening, and the CLI says so instead of pretending.
 func TestInteractUnreachableEndpointIsNetworkFailure(t *testing.T) {

@@ -575,7 +575,9 @@ $K interact sequence --file drag.json        # {"events":[…],"stepMs":50}
 - `--no-target` sends the event with no `event.target`; the endpoint injects the layer by default
   because the interaction classes read their properties through it.
 - `--expect-events` fails (exit 3) when the dispatch fired nothing — the endpoint's
-  silent-failure mode has no other symptom. `--expect-no-events` is the inverse.
+  silent-failure mode has no other symptom. `--expect-no-events` is the inverse. A nameless scene
+  event (`sceneEvents = [""]`, a class bound to an empty action) is not evidence in either
+  direction.
 - A `success: false` body is exit 3; an unreachable endpoint is exit 4 (SPEC.md §13).
 
 The command needs the Simulator's HTTP server: `env.props.httpServer = true` in `Solar2D/main.lua`,

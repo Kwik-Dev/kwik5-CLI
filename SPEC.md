@@ -1592,6 +1592,12 @@ with an empty `sceneEvents` is the endpoint's silent-failure mode. The CLI does 
 failure by default (a stub may not report events), but `--expect-events` turns it into exit 3 and
 `--expect-no-events` is its inverse, so a caller can assert either outcome explicitly.
 
+A `sceneEvents` entry whose name is **empty** is not evidence, either. The endpoint reports the
+relayed event's `params.name`, so a class bound to an empty action (§19.9) comes back as
+`sceneEvents = [""]`: a non-empty list that nonetheless fired nothing. Both flags ignore a
+nameless entry, and the human report names the condition; the raw response is still passed
+through by `--json`.
+
 ### 22.5 The host primitive
 
 `kwik.http.request(method, url, opts) -> {status, ok, headers, body} | nil, err` (§4.1) is the one
