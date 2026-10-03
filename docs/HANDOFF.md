@@ -605,10 +605,12 @@ pipeline) parked. The ones most worth doing:
 
 - **#3** — **fixed**: exit codes 4 (API unreachable) and 5 (release has no plugin asset) are now
   raised by `new`/`update`.
-- **#22** — `--force` merges additively, so it cannot replace a stale `update_kwik.sh`; repairing
-  an old project needs the file removed by hand. Needs a product decision.
-- **#23** — a re-uploaded asset under the same tag reads as "up to date"; the manifest could carry
-  the release's `sha256`.
+- **#22** — **resolved**: the native installer is the default, so a stale `update_kwik.sh` never
+  runs and `new --force` on an old project installs cleanly
+  (`TestNewForceSurvivesAStaleInstallerScript`). Only the transitional `--installer script`
+  fallback still executes the script.
+- **#23** — **fixed**: the installer records `plugin.digest`, `doctor` compares it, and a
+  re-uploaded asset under the same tag is visible.
 - Done: `page add --layer` now reports `source = "exporter"` the way `layer add` does
   (`lua/lib/scaffold.lua`), and the test runner sorts lunatest suites (deterministic order).
 - Not in ISSUES: **`animation/linear`'s imported `eventPlay` command targets a layer the page does
@@ -636,8 +638,9 @@ Remaining is **housekeeping** (land the pushed stack) and **product decisions**:
 detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
 (a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
 #14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests). `kwik version` now reports
-the embedded Lua runtime (#10), #15 (`--no-skins`) is closed by the native installer, and the
-exporter `.ccx` is gitignored rather than committed (#16).
+the embedded Lua runtime (#10), #15 (`--no-skins`) is closed by the native installer, the
+exporter `.ccx` is gitignored rather than committed (#16), and #22 is resolved — the native
+installer means a stale `update_kwik.sh` is inert.
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
 
