@@ -4,10 +4,10 @@ Read this first, then `../README.md` (usage) → `../SPEC.md` (design) → `ISSU
 Paths in this document are relative to the repository root unless they start with `docs/`; this
 handoff lives in `docs/`.
 
-**State as of 2026-10-03.** `main` = `acd5d70`. **Phases 0–7 are landed on `main`** — phases 1–7
-were merged on 2026-10-03 (PRs #16/#17, then the whole Phase 2–7 stack as merge commits), and the
-GitButler workspace's merged branches were removed. Every CLI-side `ISSUES.md` entry is closed; see
-§8 for the little that is left.
+**State as of 2026-10-03.** **Phases 0–7 are landed on `main`** — phases 1–7 were merged on
+2026-10-03 (PRs #16/#17, then the whole Phase 2–7 stack as merge commits, anchored at `acd5d70`),
+and the GitButler workspace's merged branches were removed. Every CLI-side `ISSUES.md` entry is
+closed; see §8 for the little that is left.
 
 - **Phase 1 — the documented CRUD family** (PR #16): `page`/`book remove`, `book`/`page`/`layer
   rename`.
@@ -60,7 +60,7 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | | |
 |---|---|
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
-| `main` | `acd5d70` = `origin/main` — Phase 0 + PRs #16/#17 + the merged Phase 2–7 stack (2026-10-03) |
+| `main` | Phases 0–7 landed (PRs #16/#17 then the Phase 2–7 stack; the merge anchor is `acd5d70`). `git log origin/main` is the source of truth |
 | Open PRs | none |
 | Local branches | none — the workspace's applied branches were all removed once merged upstream |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
