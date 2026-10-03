@@ -1,7 +1,17 @@
---- lava_flow_spec.lua
--- The `kwik` recipe for one page of the `particles` reference book (`particles/lava_flow`), and
--- how each of its layers and classes is created with the CLI. Structural: the
--- layer bodies are the plugin's templates, not the exporter's output. Shared
--- machinery: test/specs/support/reference_support.lua.
+local S = require("ref_particles_support")
+local M = {}
 
-return require("support.reference_support").spec("particles", "lava_flow")
+M.props = { autoPlay = true }
+
+local t1 = [[
+kwik page add particles lava_flow --force --no-layer --project $PROJECT
+kwik layer add rect_0 --book particles --pages lava_flow --project $PROJECT --shape new_rectangle --size 62x59 --x 424 --y 272.5 --color #cccccc --class particles
+]]
+
+local t2 = [[
+kwik layer set rect_0 --book particles --pages lava_flow --class particles --project $PROJECT $PROPS
+]]
+
+S.page_tests(M, "lava_flow", t1, t2)
+
+return M

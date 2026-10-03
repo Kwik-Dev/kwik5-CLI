@@ -1,7 +1,17 @@
---- ellipse_spec.lua
--- The `kwik` recipe for one page of the `shape` reference book (`shape/ellipse`), and
--- how each of its layers and classes is created with the CLI. Structural: the
--- layer bodies are the plugin's templates, not the exporter's output. Shared
--- machinery: test/specs/support/reference_support.lua.
+local S = require("ref_shape_support")
+local M = {}
 
-return require("support.reference_support").spec("shape", "ellipse")
+M.props = {}
+
+local t1 = [[
+kwik page add shape ellipse --force --no-layer --project $PROJECT
+kwik layer add bg --book shape --pages ellipse --project $PROJECT --shape new_rectangle --size 480x320 --x 0 --y 0 --color #ffffff
+kwik layer add ellipse_0 --book shape --pages ellipse --project $PROJECT --shape new_ellipse --size 60x60 --x 1006 --y 225 --color #00ffff
+kwik layer add ellipse_1 --book shape --pages ellipse --project $PROJECT --shape new_ellipse --size 60x60 --x 410 --y 337 --color #00ffff
+]]
+
+local t2
+
+S.page_tests(M, "ellipse", t1)
+
+return M

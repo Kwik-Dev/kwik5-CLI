@@ -1,7 +1,16 @@
---- image_spec.lua
--- The `kwik` recipe for one page of the `shape` reference book (`shape/image`), and
--- how each of its layers and classes is created with the CLI. Structural: the
--- layer bodies are the plugin's templates, not the exporter's output. Shared
--- machinery: test/specs/support/reference_support.lua.
+local S = require("ref_shape_support")
+local M = {}
 
-return require("support.reference_support").spec("shape", "image")
+M.props = {}
+
+local t1 = [[
+kwik page add shape image --force --no-layer --project $PROJECT
+kwik layer add bg --book shape --pages image --project $PROJECT --shape new_rectangle --size 480x320 --x 0 --y 0 --color #ffffff
+kwik layer add rect_0 --book shape --pages image --project $PROJECT --shape new_rectangle --size 79x49 --x 479.5 --y 286.5 --color #cccccc
+]]
+
+local t2
+
+S.page_tests(M, "image", t1)
+
+return M

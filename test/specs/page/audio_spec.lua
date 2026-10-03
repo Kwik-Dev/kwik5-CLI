@@ -1,7 +1,17 @@
---- audio_spec.lua
--- The `kwik` recipe for one page of the `page` reference book (`page/audio`), and
--- how each of its layers and classes is created with the CLI. Structural: the
--- layer bodies are the plugin's templates, not the exporter's output. Shared
--- machinery: test/specs/support/reference_support.lua.
+local S = require("ref_page_support")
+local M = {}
 
-return require("support.reference_support").spec("page", "audio")
+M.props = {}
+
+local t1 = [[
+kwik page add page audio --force --no-layer --project $PROJECT
+kwik layer add bg --book page --pages audio --project $PROJECT --shape new_rectangle --size 480x320 --x 0 --y 0 --color #ffffff
+kwik layer add rect_0 --book page --pages audio --project $PROJECT --shape new_rectangle --size 62x59 --x 424 --y 272.5 --color #cccccc
+kwik layer add ellipse_0 --book page --pages audio --project $PROJECT --shape new_ellipse --size 67x67 --x 800 --y 272 --color #cccccc
+]]
+
+local t2
+
+S.page_tests(M, "audio", t1)
+
+return M

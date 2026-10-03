@@ -354,6 +354,95 @@ end
 -- the public entry point
 -- ---------------------------------------------------------------------------
 
+-- ---------------------------------------------------------------------------
+-- the recipe blocks (`M.props`, `t1`, `t2`)
+-- ---------------------------------------------------------------------------
+
+local function flatten_props(props, prefix, out)
+  out = out or {}
+  local keys = {}
+  for k in pairs(props or {}) do
+    keys[#keys + 1] = k
+  end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local v = props[k]
+    local key = prefix and (prefix .. "." .. k) or k
+    if type(v) == "table" then
+      flatten_props(v, key, out)
+    elseif type(v) == "number" or type(v) == "boolean" or type(v) == "string" then
+      out[#out + 1] = key .. "=" .. tostring(v)
+    end
+  end
+  return out
+end
+
+local function run_block(text, root, props)
+  local prop_args = props and table.concat(flatten_props(props), " ") or ""
+  for line in (text or ""):gmatch("[^\n]+") do
+    line = line:gsub("%s+$", "")
+    if line:match("%S") and not line:match("^%s*#") then
+      local argv = {}
+      for i, token in ipairs(tokenize(line)) do
+        if i > 1 then
+          token = token:gsub("%$PROJECT", root)
+          token = token:gsub("%$KWIK_SAMPLE_BOOKS", M.REF)
+          token = token:gsub("%$PROPS", prop_args)
+          argv[#argv + 1] = token
+        end
+      end
+      local code = cli.main(argv)
+      if code ~= 0 then
+        error(string.format("command exited %d: %s", code, line), 0)
+      end
+    end
+  end
+end
+
+-- page_tests(mod, book, page, t1[, t2]) — the established recipe shape.
+--
+-- `t1`/`t2` are literal command blocks (with `$PROJECT`, `$KWIK_SAMPLE_BOOKS` and
+-- `$PROPS`); `mod.props` feeds `$PROPS`. The assertions are structural: the page
+-- declares the reference's layers, and every generated file compiles.
+function M.page_tests(mod, book, page, t1, t2)
+  mod["test_" .. page .. "_recipe"] = function()
+    local st = ensure_book(book)
+    if st.reason then
+      lunatest.skip(st.reason)
+    end
+    local ref_src = read(book_dir(book) .. "/" .. page .. ".lua")
+    if not ref_src then
+      lunatest.skip("reference page not found: " .. book .. "/" .. page)
+    end
+    local ref_entries = scene.parse(ref_src)
+    if not ref_entries then
+      lunatest.skip("cannot read the reference scene: " .. book .. "/" .. page)
+    end
+    if max_depth(ref_entries) > 2 then
+      lunatest.skip(book .. "/" .. page
+        .. " nests layers more than one level deep; `layer add --parent` takes a top-level parent")
+    end
+
+    -- `page add` needs the book to exist; create it (with this page) first, the
+    -- same way a user would, then let the recipe's own `page add` run.
+    local index = st.root .. "/Solar2D/App/" .. book .. "/index.lua"
+    if not kwik.fs.is_file(index) then
+      run({ "book", "new", book, page, "--no-layer", "--force", "--project", st.root }, st.root)
+    end
+
+    run_block(t1, st.root, mod.props)
+    if t2 then
+      run_block(t2, st.root, mod.props)
+    end
+
+    local ok, why = check_names(book, page, ref_entries)
+    lunatest.assert_true(ok, why)
+    local compiles, cerr = check_compiles(book, page)
+    lunatest.assert_true(compiles, cerr)
+  end
+  return mod
+end
+
 -- spec(book, page) -> a lunatest module table
 function M.spec(book, page)
   local mod = {}
