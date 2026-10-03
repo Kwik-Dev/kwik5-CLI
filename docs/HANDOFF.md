@@ -98,7 +98,7 @@ The plugin also carries the recording routes and the `canvas`/`scroll`/`joint`/`
 | `kwik screenshot` (this session) | done — saves a PNG of the running Simulator's screen to `<project>/.kwik/logs/screenshot.png`. The capture runs **inside** the Simulator (`GET /api/screenshot` → `display.captureScreen`), so it needs no Screen Recording permission or window id; `--book`/`--page` render the page first, `--out`, `--url`, `--json` |
 | `kwik record` (this session) | done — records the running Simulator to a video (ROADMAP 3.2–3.3). The plugin captures the frames (`/api/recording/{start,stop,status}`, `DELETE /api/recording`); the CLI starts the loop, waits (`--seconds`/`--frames`, `--fps`, capped at 1800), stops it, and assembles with `ffmpeg` into `<project>/.kwik/logs/recording.mp4` (`--out`, `.mov` → `-f mov`). `--keep-frames`, `--stop`, `--json`; exit 3 (server/ffmpeg), 4 (unreachable). `kwik test test/e2e --record` (`--record-fps`, `--record-hold`) records each page to `.kwik/logs/record/<page>.mp4` as a warning, never a page failure. Real-Simulator verified: 36 frames over 3 s, and one multi-frame `.mp4` per e2e page (ISSUES #33 fixed) |
 | `kwik test` | done — lunatest specs run headlessly inside the binary; discovers `*_spec.lua` recursively under the default dirs (`test/specs`, then `test/internal`), or under files/`--dir` you pass, puts each spec's dir on `package.path`, and exits 1 on failure. `--json`, `--verbose`, `--lunatest <path>`. `test/e2e/` is a **third** layer — the real Simulator — and is deliberately **not** in the default scan: run it with `./kwik test test/e2e` and `KWIK_TEST_PROJECT` (§3) |
-| `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`) |
+| `kwik run [path]` | done — pre-flight, then launch detached; output to `<project>/.kwik/logs/simulator.log` (fixed path). `--follow`, `--console`, `--editor` (scale → skin, `main.lua` scale patch, `--singleton`, `--refresh`, `--activate`, `--open-log`), and `--http-server` (sets the editor branch's `httpServer = true`; SPEC Q30 resolved) |
 | `kwik doctor [path]` | done — git, Simulator, project, skins, release channel; `--offline` skips the network |
 | `kwik version` / `help` | done |
 
@@ -309,7 +309,7 @@ checks added previously):
 |---|---|---|
 | §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy — implemented on `feat/crud-completion` (PR #16) | Q19–Q24 |
 | §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates; implemented on `feat/crud-completion` (PR #16) | Q25–Q29 |
-| §22 | done (`interact`/`request`/`screenshot`); open: a `kwik run` flag for `httpServer` | Q30 |
+| §22 | done (`interact`/`request`/`screenshot`); `--http-server` now sets `env.props.httpServer` (Q30 resolved) | Q30 resolved |
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
@@ -411,7 +411,8 @@ These cost real time. All were hit in this or the previous session.
     `~/GitHub/kwik5-sample-books` has **no** `.kwik/project.json`, so `kwik layer get … --project
     <reference>` is exit 9; only `layer diff --against <reference>` reads its files (it reads
     paths directly). `kwik screenshot`/`interact` need `env.props.httpServer = true` in the
-    project's `main.lua`, hand-edited — there is no CLI flag yet (SPEC Q30).
+    project's `main.lua` — `kwik run --http-server` now sets it (SPEC Q30); it used to be a hand
+    edit.
 21. **Running the live endpoint against a chosen project**: stop the Simulator
     (`pkill -9 -f "Corona Simulator"; wait for `pgrep` to empty`), set `env.book`/`env.page` +
     `httpServer = true` in that project's `Solar2D/main.lua`, launch the Simulator binary
@@ -593,8 +594,9 @@ pipeline) parked. The ones most worth doing:
   `ActionCommand.model` are unified-diffed between two projects, like `layer diff`.
 - **`--expect-events` was fooled by a nameless event.** **Done** — `sceneEvents = [""]` is not
   evidence in either direction now (SPEC §22.4; `TestInteractNamelessEventIsNotEvidence`).
-- **Q30** — a `kwik run` flag that writes `env.props.httpServer = true` before launching (the
-  live-endpoint tests hand-edit `main.lua` today).
+- **Q30** — **done**: `kwik run --http-server` writes `env.props.httpServer = true` in
+  `Solar2D/main.lua` (SPEC §8 / §22.8, Q30 resolved), idempotent, exit 3 when the assignment is
+  absent. The live-endpoint tests no longer need a hand edit.
 - **Endpoint quirks (plugin side):** `sceneEvents` comes back `[""]` (captures `params.name` of the
   relay, not the action), and `error` is the string `"nil"`. `evidence`/`silent` are the reliable
   fields.
@@ -629,8 +631,9 @@ separate, better path. Phase 7 (`feat/utilities`, SPEC §27 / `docs/UTILITIES.md
 and `kwik psd` (native check + the bundled Python tool).
 
 Remaining is **housekeeping** (land the pushed stack) and **product decisions**: Q5 (Windows), Q6
-(the command names `psd`/`font`), Q7 (the approval prompt's non-TTY default), and Q30 (`kwik run
---editor` setting `httpServer`).
+(the command names `psd`/`font`), and Q7 (the approval prompt's non-TTY default). Q30 is resolved (`kwik run --http-server`, SPEC §8 / §22.8). A batch of ISSUES polish also landed: #5 (curl detection), #7 (`--yes` on the
+install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #11 (the `.` hint), #12's test gap,
+#14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests).
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
 
@@ -662,8 +665,8 @@ go test ./...                         # 2 packages (unit + contract tests)
 # the real Simulator, one page at a time (rebuild test/sample-books first, §3):
 KWIK_TEST_PROJECT=$PWD/test/sample-books ./kwik test test/e2e      # 19 pages (test/sample-books is scratch — see §3 for its current asset state)
 
-# the live interaction endpoint (project main.lua needs httpServer = true):
-./kwik run test/sample-books && ./kwik request GET http://127.0.0.1:9090/interaction/button
+# the live interaction endpoint (`--http-server` sets httpServer = true):
+./kwik run test/sample-books --http-server && ./kwik request GET http://127.0.0.1:9090/interaction/button
 ./kwik interact send kwkwitch --book interaction --page button --project test/sample-books --json
 ./kwik screenshot test/sample-books --book interaction --page button   # .kwik/logs/screenshot.png
 # the endpoint's own acceptance harness (T1–T20), against the running Simulator:
