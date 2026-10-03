@@ -1,0 +1,48 @@
+# GoReleaser — tag `v*` builds the release archives (SPEC.md §16).
+#
+# One static binary; macOS first, Linux beside it. The archive name is what
+# install.sh and the release workflow's asset list expect:
+#   kwik_<version>_<os>_<arch>.tar.gz
+version: 2
+
+project_name: kwik
+
+before:
+  hooks:
+    - go mod tidy
+
+builds:
+  - id: kwik
+    main: ./cmd/kwik
+    binary: kwik
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      # cmd/kwik's version constant is the only versioned symbol.
+      - -s -w
+
+archives:
+  - id: kwik
+    formats: [tar.gz]
+    name_template: >-
+      {{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs"
+      - "^test"
+      - "^chore"
+
+# A Homebrew tap is a separate repository (SPEC.md §16); add a `brews:` block
+# here once one exists.

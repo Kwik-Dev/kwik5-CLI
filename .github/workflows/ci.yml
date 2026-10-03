@@ -1,0 +1,38 @@
+name: CI
+
+# Every push and pull request builds the binary and runs both suites:
+# `go test ./...` (host + Lua-lib contract tests, offline) and `./kwik test`
+# (the lunatest specs, which skip the ones that need a reference checkout).
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        # go build also compiles the //go:embed all:lua tree, so a broken Lua
+        # file fails here before any test runs.
+        run: go build -o kwik ./cmd/kwik
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Go tests
+        run: go test ./...
+
+      - name: Lua specs
+        # test/specs + test/internal; the reference-gated specs skip when
+        # ~/GitHub/kwik5-sample-books is absent, which is the case in CI.
+        run: ./kwik test

@@ -34,6 +34,21 @@ go build -o kwik ./cmd/kwik
 K=$PWD/kwik    # shorthand used throughout this document
 ```
 
+## Install
+
+A released binary, without a Go toolchain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kwiksher/kwik5-CLI/main/install.sh | sh
+# or pin a version / choose the directory:
+KWIK_VERSION=0.1.0 KWIK_INSTALL_DIR=$HOME/.local/bin sh install.sh
+```
+
+`install.sh` detects the host (`uname`) and downloads
+`kwik_<version>_<os>_<arch>.tar.gz` from GitHub Releases. Releases are built by
+GoReleaser on a `v*` tag (`.github/workflows/release.yml`); CI builds, vets and runs both
+test suites on every push and PR (`.github/workflows/ci.yml`).
+
 ## Commands
 
 | Command | What it does |
