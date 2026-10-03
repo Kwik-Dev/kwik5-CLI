@@ -72,6 +72,10 @@ end
 -- stays the plain name check — the fallback script installer verifies no digest,
 -- so a release without one is still installable by it.
 function M.latest()
+  if not shell.available("curl") then
+    return nil, "curl is not installed, so the release channel cannot be checked"
+  end
+
   local code, body = shell.run("curl -fsSL --max-time 15 "
     .. shell.quote(api("/repos/" .. M.REPO .. "/releases/latest")))
   if code ~= 0 then

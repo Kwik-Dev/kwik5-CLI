@@ -47,11 +47,15 @@ end
 function M.require_project(root, hint)
   local manifest, err = M.load(root)
   if not manifest then
-    log.failure(
-      9,
-      string.format("%s is not a kwik project", root),
-      hint or ("create one with: kwik new " .. root)
-    )
+    -- `kwik new .` is not a usable command, so the current directory gets the
+    -- generic hint rather than interpolating the resolved root (ISSUES #11).
+    local default
+    if root == "." or root == "./" or root == "" then
+      default = "create one with: kwik new <name>"
+    else
+      default = "create one with: kwik new " .. root
+    end
+    log.failure(9, string.format("%s is not a kwik project", root), hint or default)
   end
   return manifest
 end

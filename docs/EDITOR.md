@@ -39,7 +39,7 @@ spec and are listed again in §10.
 | **D8** | **Navigate reuses the interaction endpoint**: `select` = `POST /api/interaction/dispatch` with `channel="select"` (and `alt`/`control`/`rightClick`), the `EDITOR_TABLES` table, and the ordering preconditions in `SPEC_interaction_endpoint.md` §9. `kwik editor select` wraps `kwik interact send`. | It is already specified, implemented and test-covered (T12–T15); an `/api/editor/select` alias would be a second surface. |
 | **D9** | **`screenshot` reports a file path**, never inlined base64. | The server buffers whole payloads (SPEC_server defect 13); `kwik screenshot` already writes a fixed path. |
 | **D10** | **The panel calls the plugin controller module directly**, in-process. It does not HTTP to itself. | The working pattern: `doPost` calls `interactionManager.handlePost(...)` directly. |
-| **D11** | **`kwik editor` live operations require `env.props.httpServer = true`** and fail with exit 4 + the existing hint when it is not. SPEC §22.8 **Q30** (a `kwik run --editor` flag that sets it) stays open and is resolved separately. | The template ships `false`; `kwik interact`/`screenshot` already print this hint. |
+| **D11** | **`kwik editor` live operations require `env.props.httpServer = true`** and fail with exit 4 + the existing hint when it is not. SPEC §22.8 **Q30** is resolved: `kwik run --http-server` sets it (SPEC §8). | The template ships `false`; `kwik interact`/`screenshot` already print this hint. |
 | **D12** | **No live preview.** The panel does not re-render the scene; a scene/router update needs a Simulator reload. (Resolved 2026-10-02: a scene preview is not needed, and `showView` reuses the cached `context.Router` scene plus Lua's `package.loaded`, so an in-panel preview would be a no-op without a scene rebuild.) | A real preview needs the page's generated scene rebuilt and its Router entry replaced — more risk than the value; the Simulator is the preview. |
 
 ---
@@ -451,8 +451,8 @@ Not used by `kwik editor`: `POST /hprint` (unauthenticated `loadstring`), `POST 
    `kwik editor` dispatches to their extracted cores. Confirm.
 6. **`GET /unittest` in scope?** It is fire-and-forget and needs a plugin fix; proposed: out of
    scope for 6.A (the headless protocol is the acceptance gate).
-7. **SPEC §22.8 Q30.** Does `kwik run --editor` set `env.props.httpServer = true`, or does the spec
-   keep the hand-edit + hint for now?
+7. **SPEC §22.8 Q30 — resolved.** `kwik run --http-server` sets `env.props.httpServer = true`
+   (SPEC §8), so the live rows no longer need a hand edit.
 
 ---
 

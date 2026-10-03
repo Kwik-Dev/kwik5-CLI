@@ -106,6 +106,16 @@ function M.run(ctx)
     note("set KWIK_SOLAR2D_PATH or pass --solar2d <path>")
   end
 
+  -- The release check and the `--installer script` fallback shell out to curl,
+  -- so a missing curl must not read as a network failure (ISSUES #5).
+  start("curl")
+  if shell.available("curl") then
+    ok("curl is available")
+  else
+    warn("curl is not available; the release channel and --installer script need it")
+    note("the native installer (kwik install / kwik update) does not need curl")
+  end
+
   log.step("project")
   local manifest = project.load(root)
   if not manifest then

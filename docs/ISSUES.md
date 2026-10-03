@@ -11,9 +11,9 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#6** and
-**#21** are fixed and issue **#1** is parked as a future consideration; all are kept in place
-for reference.
+Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
+**#7**, **#8**, **#11**, **#14**, **#21** and **#23** are fixed, **#12** is partial, and issue
+**#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
 
@@ -120,13 +120,13 @@ setting around every dispatch, so this cannot leak into a later call. `doctor` a
 gained `--json` at the same time (#8). Covered by `TestDoctorJSON` and
 `TestUpdateJSONDryRun` in `test/go/polish_test.go`.
 
-## #5 — A missing `curl` is reported as a network failure  [Medium] [inspection]
+## #5 — A missing `curl` is reported as a network failure  [Medium] [FIXED]
 
-`lua/lib/release.lua:22-24` treats *any* non-zero exit from `curl` as
-`"cannot reach the GitHub API for kwiksher/kwik5-project-template"`. A missing `curl`
-(exit 127 from the shell) produces that misleading message, and `doctor`'s release-channel
-check silently depends on `curl` without checking for it — unlike `git`, which `doctor`
-does check.
+**Fixed.** `lib.release.latest()` checks `shell.available("curl")` before running it and returns
+`curl is not installed, so the release channel cannot be checked` — no longer the misleading
+"cannot reach the GitHub API". `doctor` gained an explicit `curl` check (warn, not fail; the
+native installer does not need it, only the release lookup and the `--installer script`
+fallback do). SPEC §9 records the row.
 
 ## #6 — `kwik run` had no log and no way to see output  [Medium] [FIXED]
 
@@ -158,17 +158,20 @@ Two further bugs were found and fixed while testing this:
 
 ---
 
-## #7 — `--yes` is accepted but does nothing  [Low] [inspection]
+## #7 — `--yes` is accepted but does nothing  [Low] [FIXED]
 
-Declared in SPEC.md §5.1 and README, parsed by `lib/args.lua`, and never read: there are no
-prompts to answer. Either implement the prompts it implies (e.g. confirming the global
-skins install) or drop the flag from the documentation.
+**Fixed** by `kwik install` (SPEC §27.2, D-E as revised): installing writes outside the project
+directory (the global skins), so the native installer asks before it writes and `--yes` accepts
+without a prompt. `kwik new` passes the equivalent internally (it is a deliberate creation),
+and `kwik update` asks unless `--yes`. `doctor`/`install`/`update` are the readers.
 
-## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [PARTIAL]
+## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [FIXED]
 
-SPEC.md §7 lists them. `update` now honours `--json` (a report with `before`/`after`/`updated`
-plus `--dry-run`); `--force`/`--no-skins`/`--yes` remain: the first two are upstream-gated
-(#15), and `--yes` has no prompt to answer (#7). README documents only what works.
+**Fixed.** `update` now honours all four: `--json` (a report with `before`/`after`/`updated`
+plus `--dry-run`), and `--force`/`--no-skins`/`--yes` through the native installer the update step
+delegates to (SPEC §27.2; `--tag`/`--installer` too). Covered by `TestUpdateInstallsNatively…`,
+`TestUpdateNoSkinsLeavesTheSkinsAlone`, `TestUpdateIsUpToDateUnlessForced` and
+`TestUpdateInstallerScriptAndUsageErrors` in `test/go/install_test.go`.
 
 ## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [inspection]
 
@@ -182,32 +185,37 @@ SPEC.md §10 promises "CLI version, embedded Lua API version, and the template c
 plugin tag". There is a single version constant; the Lua API version does not exist as a
 separate value.
 
-## #11 — Nonsensical hint when run in the current directory  [Low] [verified]
+## #11 — Nonsensical hint when run in the current directory  [Low] [FIXED]
 
-```
-$ kwik run
-kwik: . is not a kwik project
-hint: create one with: kwik new .        <- not a usable command
-```
+**Fixed.** `project.require_project` no longer interpolates the resolved root when it is the
+current directory; `.`/`./`/`""` get `create one with: kwik new <name>` instead of the unusable
+`kwik new .` (SPEC §11).
 
-`project.require_project` interpolates the resolved root (`"."`) into the hint.
+## #12 — `http.download` has no resume and no test  [Medium] [PARTIAL]
 
-## #12 — `http.download` has no resume and no test  [Medium] [inspection]
+**The test gap is closed**: `host/http_test.go` now covers the primitive with an httptest
+server — the body and `{sha256, bytes}` result, a non-2xx response leaving no file and no
+`.kwik-download-*` temp file, and `opts.sha256` in both directions (mismatch → error, no file;
+match → installed).
 
-SPEC.md §15 promised a fake-server test for `http.download`; it does not exist. A failed
-25 MB exporter download also restarts from zero — a temp file plus rename prevents a
-truncated file, but there is no range/resume support.
+**Resume is still absent.** A failed 25 MB exporter download restarts from zero; the temp file
+plus rename does prevent a truncated file. Range/resume support stays unimplemented — no caller
+needs it yet.
 
 ## #13 — No CI, no release packaging  [Medium] [inspection]
 
 SPEC.md §16 (GoReleaser, Homebrew tap, `install.sh`) is unimplemented, and nothing runs
 `go test ./...` automatically. The repo has a single local branch and no remote.
 
-## #14 — The project commands have no automated tests  [Low] [inspection]
+## #14 — The project commands have no automated tests  [Low] [FIXED]
 
-Covered automatically: the host syscall surface, `lib/args`, the manifest round trip, the
-exit-9 contract and `cli.main` dispatch. Not covered: the `new` pipeline, `update`, and
-`run` — verified only by manual runs.
+**Fixed.** `new`, `update` and `run` now have Go coverage through the real entry point:
+`test/go/install_test.go` (`TestNewInstallsNativelyFromALocalTemplate`,
+`TestNewNoModulesUsesTheReleaseTagAlone`, `TestNewInstallerScriptKeepsTheTemplateScript`,
+`TestNewInstallFailureKeepsTheCheckoutHint`, and the `TestUpdate*` family) and the new
+`test/go/run_test.go` (`--http-server` patching, idempotence and the exit-3 refusal, with
+`--solar2d /bin/echo` as the launch stand-in). The host surface, `lib.args`, the manifest round
+trip and the exit-9 contract remain covered as before.
 
 ## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [inspection]
 
@@ -390,10 +398,15 @@ Two notes for next time:
 
 ---
 
-## #23 — A re-uploaded release asset is invisible, so "up to date" can be wrong  [Medium] [verified]
+## #23 — A re-uploaded release asset is invisible, so "up to date" can be wrong  [Medium] [FIXED]
 
-Releases are versioned by tag only. On 2026-09-29 the `kwik5-plugin.tgz` asset for the
-**existing** tag `20260518-1743` was replaced:
+**Fixed** (Phase 7, SPEC §27.2): the native installer records the asset's `sha256:` digest as
+`plugin.digest` in the manifest, a local `--plugin <file.tgz>` install hashes the file itself,
+`doctor` compares the recorded digest against the current release and warns on a mismatch ("the
+same tag was re-uploaded"), and `lib.install` treats a changed digest as a reinstall rather than
+"up to date". The original reproduction follows for reference.
+
+On 2026-09-29 the **existing** tag `20260518-1743` was replaced:
 
 | | before | after |
 |---|---|---|
