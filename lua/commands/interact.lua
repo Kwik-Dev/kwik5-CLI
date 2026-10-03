@@ -313,6 +313,20 @@ local function resolve_page(root, book, layer, requested)
   return nil
 end
 
+-- The endpoint reports the scene event it relayed as `params.name`, so a class
+-- whose action is bound to an empty string comes back as `sceneEvents = [""]`.
+-- A nameless entry is not evidence that anything fired, so it does not count as
+-- an event in either direction (a bug where a generated button with no
+-- `--action` read as success). The raw response is still reported verbatim.
+local function fired_events(decoded)
+  local out = {}
+  for _, e in ipairs(decoded.sceneEvents or {}) do
+    local name = tostring(e)
+    if name ~= "" then out[#out + 1] = name end
+  end
+  return out
+end
+
 local function print_response(ctx, response, decoded)
   if ctx.flags.json == true then
     print(kwik.json_encode(decoded))
@@ -320,13 +334,14 @@ local function print_response(ctx, response, decoded)
   end
   log.step("%s %s", decoded.channel or "event", decoded.layer or "")
   if decoded.route then log.note("route: %s", tostring(decoded.route)) end
-  local events = decoded.sceneEvents or {}
+  local events = fired_events(decoded)
   if #events == 0 then
     log.note("scene events: (none)")
   else
-    local names = {}
-    for i, e in ipairs(events) do names[i] = tostring(e) end
-    log.note("scene events: %s", table.concat(names, ", "))
+    log.note("scene events: %s", table.concat(events, ", "))
+  end
+  if #(decoded.sceneEvents or {}) > #events then
+    log.warn("the endpoint reported a scene event with no name; it cannot fire anything")
   end
   for _, w in ipairs(decoded.warnings or {}) do
     log.warn("%s", tostring(w))
@@ -406,7 +421,7 @@ local function send(ctx, root)
 
   -- Silence is the endpoint's silent-failure mode (SPEC §5.1), so it must be
   -- asked for explicitly, in either direction.
-  local events = decoded.sceneEvents or {}
+  local events = fired_events(decoded)
   if args.bool(ctx, "expect-events") and #events == 0 then
     log.failure(3, "no scene events fired; the dispatch was accepted but silent",
       "check the channel: a tap-type button ignores channel=touch")
