@@ -12,15 +12,21 @@ local M = {}
 local COMMANDS = {
   new = "commands.new",
   update = "commands.update",
+  install = "commands.install",
   run = "commands.run",
   doctor = "commands.doctor",
   book = "commands.book",
   page = "commands.page",
   layer = "commands.layer",
   command = "commands.command",
+  asset = "commands.asset",
   interact = "commands.interact",
   request = "commands.request",
   screenshot = "commands.screenshot",
+  editor = "commands.editor",
+  record = "commands.recording",
+  font = "commands.font",
+  psd = "commands.psd",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
@@ -33,6 +39,7 @@ local ALIASES = {
   dispatch = "interact",
   mouse = "interact",
   shot = "screenshot",
+  rec = "record",
 }
 
 function M.main(argv)
@@ -56,9 +63,15 @@ function M.main(argv)
 
   ctx.command = name
 
+  local quiet_before = log.is_quiet()
   local ok, result = pcall(function()
     return require(module).run(ctx)
   end)
+
+  -- A command that emitted machine-readable output may have muted its human
+  -- progress; restore the caller's setting rather than leak the change (specs
+  -- call main many times in one Lua state).
+  log.set_quiet(quiet_before)
 
   if ok then
     return tonumber(result) or 0

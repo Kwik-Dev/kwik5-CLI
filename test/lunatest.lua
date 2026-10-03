@@ -759,8 +759,14 @@ function run(hooks, suite_filter)
 
    local suite_filter = opts.suite_pat or suite_filter
 
-   for sname,suite in pairs(suites) do
-      run_suite(hooks, opts, results, suite_filter, sname, suite)
+   -- kwik: run suites in sorted order, so the result is deterministic and a
+   -- spec named `zz_*` (the end-of-run consistency check) is guaranteed to run
+   -- last. Upstream iterates `pairs(suites)`, whose order is unspecified.
+   local names = {}
+   for sname in pairs(suites) do names[#names+1] = sname end
+   table.sort(names)
+   for _, sname in ipairs(names) do
+      run_suite(hooks, opts, results, suite_filter, sname, suites[sname])
    end
    if now then results.t_post = now() end
    if hooks.done then hooks.done(results) end

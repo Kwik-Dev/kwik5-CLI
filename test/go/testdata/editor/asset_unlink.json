@@ -1,0 +1,1 @@
+{"asset":"videos/kwikplanet.mp4","book":"asset","class":"video","dryRun":false,"model":"<ROOT>/Solar2D/App/asset/assets/model.lua","pages":[{"class":"video","layer":"ellipse_0","page":"video"}],"section":"videos","wrote":["<ROOT>/Solar2D/App/asset/components/video/layers/ellipse_0_video.lua","<ROOT>/Solar2D/App/asset/assets/model.lua"]}

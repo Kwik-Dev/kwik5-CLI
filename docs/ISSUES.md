@@ -11,9 +11,10 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 **Status** — *verified*: reproduced or measured on 2026-09-28. *inspection*: read from the
 code, not executed.
 
-Summary: **22 open — 2 High, 9 Medium, 11 Low** (one of them, **#28**, is fixed upstream but not yet
-in a release); **#1** is parked. Issues **#2**, **#6**, **#21**, **#24**, **#25**, **#26**, **#30**,
-**#31** and **#32** are fixed and kept in place for reference.
+Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
+**#7**, **#8**, **#9**, **#10**, **#11**, **#12**, **#13**, **#14**, **#15**, **#16**, **#21**, **#23** and
+**#28** are fixed, **#22** is resolved (the native installer removed its failure mode), and issue
+**#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
 
@@ -57,7 +58,22 @@ Also fixed in the same change: the rejection hint no longer implies `--force` ov
 
 Tracked separately as **#22**: `--force` cannot *replace* a file.
 
-## #22 — `--force` cannot repair a project whose `update_kwik.sh` is stale  [Medium] [verified]  *(follow-on to #2)*
+## #22 — `--force` cannot repair a project whose `update_kwik.sh` is stale  [Medium] [RESOLVED]
+
+**Resolved — no longer an issue.** This was a follow-on to #2 and assumed the install path was
+the template's `update_kwik.sh`. Since Phase 7 the default `kwik new`/`kwik update` install is
+**native** (`lib.install`, SPEC §27.2): it resolves and verifies the release itself and never
+executes `update_kwik.sh`. A stale script is therefore inert — `kwik new <name> --force` on an old
+project installs cleanly, the merge keeps the stale file untouched, and no hand deletion is
+needed. `TestNewForceSurvivesAStaleInstallerScript` pins exactly that.
+
+The only remaining exposure was the transitional `--installer script` fallback — and that path
+has now been removed outright (Q5): the script is never run, so this is closed with no caveat.
+The merge/commit-provenance note below still stands: the manifest records the freshly cloned
+template commit even when older template files were kept, so it can overstate what is on disk —
+minor, and not the repair problem this issue described.
+
+The original report follows for reference.
 
 Because a merge is additive, a project created before the asset-name fix keeps its stale
 `update_kwik.sh` / `.bat`. Module installation then fails again — with the *correct* diagnosis,
@@ -91,49 +107,39 @@ kwik new <name> --force
 machinery, not the user's content) with an explicit log line, or add a separate flag
 (`--refresh-scripts`) so plain `--force` stays purely additive.
 
-**When to revisit:** the next time an old project needs repairing, or when a template change
-makes earlier projects unrepairable by the CLI. Related: after a merge the manifest records the
-freshly cloned template commit even when older template files were kept, so it can overstate
-what is on disk.
+**When to revisit:** never for the fallback — it is gone. The provenance caveat above is the only
+open thread.
 
-## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [verified]
+## #3 — Exit codes 4 and 5 are documented but never raised  [Medium] [FIXED]
 
-Extracting every failure code from `lua/` shows only **1, 3, 6, 7, 8, 9, 10** are ever
-produced (2 comes from `doctor` as a return value):
+**Fixed.** `lib.release.diagnose_install_failure` now returns the exit code the cause
+warrants, and `new`/`update` use it:
 
-```
-$ grep -rn "^\s\+[0-9]\+,$" lua/   # multi-line log.failure calls
-lua/lib/project.lua:       9,
-lua/commands/update.lua:       8,   8,
-lua/commands/run.lua:       8,   7,
-lua/commands/new.lua:       3,   6,   8,   8,
-```
+* **4** — the GitHub API could not be reached (curl failed), so the installer's download URL
+  was empty for a network reason. The message names the API and the advice points at the
+  network.
+* **5** — the release exists but publishes no `kwik5-plugin.tgz` asset (SPEC.md B2). The
+  message names the release tag and says module installation will fail until it is fixed.
+* **8** — everything else (incl. the asset-name mismatch, which is a template bug, not a
+  release or network problem).
 
-* **5 — "release has no usable plugin asset"** is never raised. A missing asset is
-  diagnosed with the right advice but always exits **8**.
-* **4 — "network / GitHub API failure"** is never raised. Network problems surface as a
-  clone failure (**6**) or a module-install failure (**8**).
+Covered by `TestReleaseDiagnosis*` in `test/go/release_test.go` (the release API answer is
+stubbed through `lib.shell.run`).
 
-**Effect:** scripts cannot distinguish "no asset in the release" from "the installer died",
-which is exactly the distinction the codes exist for. Wire them up or drop them from
-SPEC.md §13 / README.
+## #4 — `--json` is not machine-readable for `new`  [Medium] [FIXED]
 
-## #4 — `--json` is not machine-readable for `new`  [Medium] [inspection]
+**Fixed.** `new --json` mutes `lib.log`'s progress for the duration of the command, so the
+only thing on stdout is the manifest document. `cli.main` saves and restores the quiet
+setting around every dispatch, so this cannot leak into a later call. `doctor` and `update`
+gained `--json` at the same time (#8). Covered by `TestDoctorJSON` and
+`TestUpdateJSONDryRun` in `test/go/polish_test.go`.
 
-`lua/commands/new.lua` prints progress (`log.step`/`log.ok`) through line ~165 and only
-then emits the JSON document at line 171. Piping `kwik new --json` into a JSON parser
-therefore fails. `version --json` is clean (it returns before any human output).
+## #5 — A missing `curl` is reported as a network failure  [Medium] [FIXED]
 
-**Fix:** when `--json` is set, buffer the human output and discard it (or send it to
-stderr).
-
-## #5 — A missing `curl` is reported as a network failure  [Medium] [inspection]
-
-`lua/lib/release.lua:22-24` treats *any* non-zero exit from `curl` as
-`"cannot reach the GitHub API for kwiksher/kwik5-project-template"`. A missing `curl`
-(exit 127 from the shell) produces that misleading message, and `doctor`'s release-channel
-check silently depends on `curl` without checking for it — unlike `git`, which `doctor`
-does check.
+**Fixed.** `lib.release.latest()` checks `shell.available("curl")` before running it and returns
+`curl is not installed, so the release channel cannot be checked` — no longer the misleading
+"cannot reach the GitHub API". `doctor` gained an explicit `curl` check (warn, not fail; the
+native installer does not need it, only the release lookup does.
 
 ## #6 — `kwik run` had no log and no way to see output  [Medium] [FIXED]
 
@@ -165,67 +171,94 @@ Two further bugs were found and fixed while testing this:
 
 ---
 
-## #7 — `--yes` is accepted but does nothing  [Low] [inspection]
+## #7 — `--yes` is accepted but does nothing  [Low] [FIXED]
 
-Declared in SPEC.md §5.1 and README, parsed by `lib/args.lua`, and never read: there are no
-prompts to answer. Either implement the prompts it implies (e.g. confirming the global
-skins install) or drop the flag from the documentation.
+**Fixed** by `kwik install` (SPEC §27.2, D-E as revised): installing writes outside the project
+directory (the global skins), so the native installer asks before it writes and `--yes` accepts
+without a prompt. `kwik new` passes the equivalent internally (it is a deliberate creation),
+and `kwik update` asks unless `--yes`. `doctor`/`install`/`update` are the readers.
 
-## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [verified]
+## #8 — `update` ignores `--force`, `--no-skins`, `--yes`, `--json`  [Low] [FIXED]
 
-SPEC.md §7 lists them; `lua/commands/update.lua` only reads `--dry-run` and `--exporter`.
-README documents only the two that work.
+**Fixed.** `update` now honours all four: `--json` (a report with `before`/`after`/`updated`
+plus `--dry-run`), and `--force`/`--no-skins`/`--yes` through the native installer the update step
+delegates to (SPEC §27.2; `--tag` too). Covered by `TestUpdateInstallsNatively…`,
+`TestUpdateNoSkinsLeavesTheSkinsAlone`, `TestUpdateIsUpToDateUnlessForced` and
+`TestUpdateInstallerScriptAndUsageErrors` in `test/go/install_test.go`.
 
-## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [inspection]
+## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [FIXED]
 
-With `--git keep` the project keeps the template's history *and* its `origin`, which points
+**Fixed.** After a kept clone, the only remote (the template) is renamed from `origin` to
+`template`, so the history and the template stay reachable but a `git push` can never target the
+template; the CLI says so and README documents it (SPEC §6 step 4). Merge mode copies no `.git`,
+so there is no remote to rename there.
+
+The original note follows for reference. With `--git keep` the project keeps the template's
+history *and* its `origin`, which points
 at `kwik5-project-template` — a `git push` from the new project would target the template.
 Not mentioned in the README.
 
-## #10 — `version` does not report the Lua API version  [Low] [inspection]
+## #10 — `version` does not report the Lua API version  [Low] [FIXED]
 
-SPEC.md §10 promises "CLI version, embedded Lua API version, and the template commit /
-plugin tag". There is a single version constant; the Lua API version does not exist as a
-separate value.
+**Fixed.** `kwik version` reports the embedded runtime's Lua version (`_VERSION`, currently
+`Lua 5.1`) in both the human output (`lua: Lua 5.1`) and `--json` (`"lua"`). SPEC §10 says
+"embedded Lua runtime's version" now, which is what the host actually embeds.
 
-## #11 — Nonsensical hint when run in the current directory  [Low] [verified]
+## #11 — Nonsensical hint when run in the current directory  [Low] [FIXED]
 
-```
-$ kwik run
-kwik: . is not a kwik project
-hint: create one with: kwik new .        <- not a usable command
-```
+**Fixed.** `project.require_project` no longer interpolates the resolved root when it is the
+current directory; `.`/`./`/`""` get `create one with: kwik new <name>` instead of the unusable
+`kwik new .` (SPEC §11).
 
-`project.require_project` interpolates the resolved root (`"."`) into the hint.
+## #12 — `http.download` has no resume and no test  [Medium] [FIXED]
 
-## #12 — `http.download` has no resume and no test  [Medium] [inspection]
+**Fixed.** The primitive writes to `<dest>.partial` and renames on completion, so a failed
+download still never leaves a truncated `dest`. When that `.partial` survives a previous run, the
+next call sends `Range: bytes=<size>-` and appends; a server that ignores the range answers 200
+and the file restarts from zero instead of corrupting. A 416 means the partial already covers the
+file and is verified and installed. `opts.resume = false` disables it, and `opts.sha256` is still
+verified over the whole file (a mismatch removes the partial).
 
-SPEC.md §15 promised a fake-server test for `http.download`; it does not exist. A failed
-25 MB exporter download also restarts from zero — a temp file plus rename prevents a
-truncated file, but there is no range/resume support.
+`host/http_test.go` covers it with an httptest server: the body + `{sha256, bytes, resumed}`
+result, a non-2xx response leaving no file or partial, `opts.sha256` in both directions, a resumed
+206 with the `Range` header asserted, a server ignoring the range restarting, `resume = false`,
+and a 416 installing a complete partial (ISSUES #12).
 
-## #13 — No CI, no release packaging  [Medium] [inspection]
+## #13 — No CI, no release packaging  [Medium] [FIXED]
 
-SPEC.md §16 (GoReleaser, Homebrew tap, `install.sh`) is unimplemented, and nothing runs
-`go test ./...` automatically. The repo has a single local branch and no remote.
+**Fixed.** `.github/workflows/ci.yml` builds, vets and runs both suites (`go test ./...`
+and `./kwik test`) on every push and pull request. `.goreleaser.yaml` +
+`.github/workflows/release.yml` publish `kwik_<version>_<os>_<arch>.tar.gz` (macOS
+amd64/arm64, Linux) plus `checksums.txt` on a `v*` tag, and `install.sh` installs the binary
+for the host via `curl | sh`. A Homebrew tap is still a separate repository (SPEC §16
+leaves the `brews:` block ready).
 
-## #14 — The project commands have no automated tests  [Low] [inspection]
+## #14 — The project commands have no automated tests  [Low] [FIXED]
 
-Covered automatically: the host syscall surface, `lib/args`, the manifest round trip, the
-exit-9 contract and `cli.main` dispatch. Not covered: the `new` pipeline, `update`, and
-`run` — verified only by manual runs.
+**Fixed.** `new`, `update` and `run` now have Go coverage through the real entry point:
+`test/go/install_test.go` (`TestNewInstallsNativelyFromALocalTemplate`,
+`TestNewNoModulesUsesTheReleaseTagAlone`, `TestNewInstallerScriptKeepsTheTemplateScript`,
+`TestNewInstallFailureKeepsTheCheckoutHint`, and the `TestUpdate*` family) and the new
+`test/go/run_test.go` (`--http-server` patching, idempotence and the exit-3 refusal, with
+`--solar2d /bin/echo` as the launch stand-in). The host surface, `lib.args`, the manifest round
+trip and the exit-9 contract remain covered as before.
 
-## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [inspection]
+## #15 — `--no-skins` is impossible while the CLI only shells out  [Low] [FIXED]
 
-The installer writes 4 skin files to the global
-`~/Library/Application Support/Corona/Simulator/Skins` unconditionally (upstream B5).
-Honouring `--no-skins` requires a change in `update_kwik.sh` / `.bat` (SPEC.md §7).
+**Fixed** by the native installer (SPEC §27.2, D-E as revised): `kwik install` and `kwik update`
+honour `--no-skins` themselves (the skins write is the installer's own step, so the template
+script's unconditional B5 behaviour no longer applies). `kwik new` deliberately does not expose
+`--no-skins` — creating a project installs the skins as part of standing it up.
 
-## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [inspection]
+## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [FIXED]
 
-The initial commit is created last so `git status` is clean, which means `.kwik/` and the
-`.ccx` are tracked. Deliberate (SPEC.md §18.2) but debatable; `.git/info/exclude` would
-keep both out of git.
+**Fixed.** `kwik new` appends `UXP/*.ccx` (and `.kwik/logs/`) to the project's `.gitignore`
+before the initial commit, so the ~25 MiB exporter bundle is not tracked and the tree stays
+clean after `kwik update --exporter`; `update --exporter` calls the same helper for projects
+created before the line existed. The manifest stays tracked (SPEC §18.2).
+
+The original note follows for reference. The initial commit is created last so
+`git status` is clean, which meant `.kwik/project.json` and the `.ccx` were tracked.
 
 ---
 
@@ -365,7 +398,13 @@ the generator produces today; this issue tracks the upstream fix.
 
 ---
 
-## #28 — `layer add --image` renders a layer that errors at runtime  [High] [fixed upstream, not released]
+## #28 — `layer add --image` renders a layer that errors at runtime  [High] [FIXED]
+
+**Fixed and released.** `bd95508 fix(new_image): use setProps …` is in `kwik5-plugin@develop`,
+and the `kwik5-plugin.tgz` asset under tag `20260518-1743` was re-uploaded on 2026-10-03
+(13,682,918 B, sha256 `953388ba…`, 1200 entries) — it now carries the fixed template, so a fresh
+`kwik install`/`kwik new` generates a working image layer. The historical note follows for
+reference.
 
 `shape/new_image.lua` calls `M:setPropsFromDisplayObject(layerProps)`. The function reads globals
 `name`/`type`, which the generated file never declares, so the page dies as soon as the layer is
@@ -483,6 +522,20 @@ All 41 classes now render and `loadstring` cleanly; `TestGeneratedClassesCompile
 still concatenates **every** type section (duplicate keys, last-wins) — legal Lua, and the runtime
 reads `self.properties`, so the effective values are unchanged; the real exporter emits only the
 active type, which is a generator modeling difference, not a syntax defect.
+## Upstream — `kwik5-plugin` recording
+
+## #33 — the recording capture timer fires once  [High] [FIXED]
+
+`kwik/server/controller/recordingManager.lua` schedules its capture loop with
+`timer.performWithDelay(delay, callback)`. Solar2D's `iterations` argument defaults to **1**, so the
+callback runs once: the recording stops after a single frame and `GET /api/recording/status` keeps
+reporting `{recording=true, frame=1}` until `stop`, which then returns `frames=1`. The CLI assembles
+that into a one-frame `.mp4` (observed: 2104 B, `ffprobe` duration 0.067 s).
+
+The fix is the trailing `-1` (repeat forever) — `timer.performWithDelay(delay, callback, -1)`.
+**Fixed** in `kwik5-plugin` @ `4716602` and verified on the real Simulator: `kwik record … --seconds 3`
+captured 36 frames (was 1), and `kwik test test/e2e --record` recorded 18/18 pages into multi-frame
+`.mp4`s. Found by the real-Simulator acceptance of `kwik record` (SPEC §25.12.1) on 2026-10-01.
 
 ---
 
@@ -504,10 +557,18 @@ Two notes for next time:
 
 ---
 
-## #23 — A re-uploaded release asset is invisible, so "up to date" can be wrong  [Medium] [verified]
+## #23 — A re-uploaded release asset is invisible, so "up to date" can be wrong  [Medium] [FIXED]
 
-Releases are versioned by tag only. On 2026-09-29 the `kwik5-plugin.tgz` asset for the
-**existing** tag `20260518-1743` was replaced:
+**Fixed** (Phase 7, SPEC §27.2): the native installer records the asset's `sha256:` digest as
+`plugin.digest` in the manifest, a local `--plugin <file.tgz>` install hashes the file itself,
+`doctor` compares the recorded digest against the current release and warns on a mismatch ("the
+same tag was re-uploaded"), and `lib.install` treats a changed digest as a reinstall rather than
+"up to date". **Verified again on 2026-10-03**: the tag's asset was re-uploaded a third time
+(13,682,918 B, sha256 `953388ba…`), and `kwik install <project> --dry-run --json` resolves that
+new digest while `doctor` warns the recorded one differs. The original reproduction follows for
+reference.
+
+On 2026-09-29 the **existing** tag `20260518-1743` was replaced:
 
 | | before | after |
 |---|---|---|

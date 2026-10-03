@@ -35,7 +35,7 @@ func main() {
 	L := lua.NewState()
 	defer L.Close()
 
-	host.Register(L, host.Options{Version: version, Args: args})
+	host.Register(L, host.Options{Version: version, Args: args, Resources: kwik.ShareFS})
 
 	if err := kwik.PreloadLua(L, *luaDir); err != nil {
 		fmt.Fprintf(os.Stderr, "kwik: %v\n", err)

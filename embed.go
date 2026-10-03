@@ -8,3 +8,11 @@ import "embed"
 
 //go:embed all:lua
 var LuaFS embed.FS
+
+// ShareFS is the embedded `share/` tree: the non-Lua resources the CLI ships
+// inside the binary (currently create_layered_psd.py, which `kwik psd new`
+// extracts and runs — SPEC.md §4.1, §27.4). Names passed to kwik.resource.read
+// are relative to share/.
+//
+//go:embed all:share
+var ShareFS embed.FS

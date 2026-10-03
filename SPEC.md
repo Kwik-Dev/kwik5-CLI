@@ -15,7 +15,7 @@ working, runnable Solar2D project with the Kwik modules installed, and keeps it 
 It replaces this manual sequence:
 
 1. Clone `kwiksher/kwik5-project-template`, delete its history.
-2. Run `./update_kwik.sh` (macOS) / `update_kwik.bat` (Windows) to populate
+2. Install the modules with the CLI's native installer (`kwik install`, §27.2) to populate
    `Solar2D/lua_modules/`.
 3. Install the 4 simulator **skin** files into the user-global Simulator skins directory.
 4. Optionally install the Photoshop exporter `.ccx`.
@@ -29,7 +29,7 @@ It replaces this manual sequence:
 | D-B | `kwik run` launches `<project>/Solar2D/main.lua` in the Corona/Solar2D Simulator. |
 | D-C | `kwik doctor` checks that the Simulator is actually available. |
 | D-D | `kwik new` strips `.git`, `.github/`, `img/`, `UXP/kwik-exporter/` from the checkout. |
-| D-E | Module installation **shells out** to the template's `update_kwik.sh` / `update_kwik.bat`. The CLI does not reimplement it. |
+| D-E | Module installation is **natively implemented** by the CLI (`kwik install`, §27): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. It **asks for approval** before writing (`--yes` accepts). There is **no script path**: the template's `update_kwik.sh` / `.bat` are retired, so `--installer` is gone and passing it is a usage error. *(Revised and approved 2026-10-01; the fallback was removed with the script, Q5.)* |
 | D-F | `kwik5-plugin_build` is untouched and out of scope. |
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
@@ -133,9 +133,12 @@ adding a `.lua` file.
 | `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers and `run --follow`); `opts.log` tees it into a file; returns `code` |
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
 | `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
-| `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
+| `kwik.fs.sha256(path)` | `{sha256, bytes}` of a file already on disk — the same digest `kwik.http.download` verifies, so a pinned download can be skipped when the local copy already matches (§27.3) |
+| `kwik.archive.extract(tgz, dest, {strip = N})` | extract a `.tgz` (`archive/tar` + `compress/gzip`, no dependency); rejects absolute/escaping paths and outside symlinks; `{files, bytes, skipped}` (§27.2) |
+| `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify, and **resume**: a `<dest>.partial` left by a failed run is continued with a Range request (a server that ignores it restarts); returns `{sha256, bytes, resumed}` |
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
+| `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` (currently `create_layered_psd.py`); a bundle-relative `name`, returning `content \| nil, err` (§27.4) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -175,6 +178,9 @@ kwik interact sequence [flags]      Dispatch an ordered list of events          
 kwik request <method> <url> [flags] Send one HTTP request and print the response      (§22)
 kwik screenshot [path] [flags]      Save a PNG of the running Simulator's screen      (§22.7)
 kwik record [path] [flags]          Record the running Simulator to a video file       (§25)
+kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
+kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
+kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
@@ -192,8 +198,10 @@ must be a `kwik` project (D-I).
 2. git clone --depth 1 --branch <ref> <template-url> <dir>        (default ref: develop)
 3. Strip: .git  .github/  img/  UXP/kwik-exporter/                    (D-D)
 4. git init && git add -A && git commit -m "kwik: new project <name>"
-   (--git=keep keeps template history; --git=none removes and does not re-init)
-5. Install modules: run update_kwik.sh | update_kwik.bat with cwd=<dir>   (D-E)
+   (--git=keep keeps template history and renames its `origin` to `template`, so a push cannot
+   target the template — ISSUES #9; --git=none removes and does not re-init)
+5. Install modules: the native installer (§27.2) without an approval prompt —
+   `kwik new` is the request. Records `plugin.tag`/`plugin.digest` (ISSUES #23)
 6. Download the exporter .ccx into <dir>/UXP/                         (D-H) unless --no-exporter
 7. Write <dir>/.kwik/project.json                                     (§11)
 8. Print next steps: kwik run <dir>, where to find the .ccx, how to open the exporter
@@ -209,6 +217,7 @@ Flags:
 | `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
 | `--no-modules` | off | Skip step 5 |
 | `--no-exporter` | off | Skip step 6 |
+| `--tag <tag>` | — | Pin one release (native installer, §27.2) |
 | `--force` | off | Allow a non-empty target; merges without overwriting (§6.1) |
 | `--yes` | off | Non-interactive; assume yes |
 | `--json` | off | Machine-readable result on stdout |
@@ -236,23 +245,26 @@ Guarantees — a merge can never destroy the user's work:
 
 Consequences worth knowing:
 
-- `--force` cannot replace an existing file — including a stale template script. Repairing a
-  project whose `update_kwik.sh` predates a template fix therefore needs the file removed by
-  hand (ISSUES.md #22).
+- `--force` cannot replace an existing file — including a stale template script. That is no
+  longer a repair problem: the default install path is the **native installer** (§27.2), which
+  never executes `update_kwik.sh`, so a stale script is inert (ISSUES #22 resolved; pinned by
+  `TestNewForceSurvivesAStaleInstallerScript`).
 - The manifest records the freshly cloned template commit even when older template files were
   kept, so it can overstate what is on disk after a merge.
 
 ## 7. `kwik update [path]`
 
 1. Verify the project (manifest present → else exit 9).
-2. Re-run `update_kwik.sh`/`.bat` with cwd = project root (refreshes
-   `Solar2D/lua_modules/**` and the Simulator skins).
+2. Install the modules and the skins with the native installer (§27.2), which verifies the
+   asset's sha256 and records `plugin.digest` (ISSUES #23). `Solar2D/lua_modules/**` and the
+   Simulator skins are refreshed.
 3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
 4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
 
-Flags: `--force`, `--exporter`, `--no-skins`* , `--yes`, `--json`, `--dry-run`.
-\* `--no-skins` can only be honoured if the scripts are fixed to support it (§14 Q1);
-otherwise the CLI documents that skins are always installed globally (B5).
+Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`.
+`--tag`, `--force` and `--no-skins` are the native installer's (§27.2). `--dry-run` writes
+nothing and resolves nothing — `kwik install --dry-run` is the preview that looks the release
+up and shows its digest. The removed `--installer` is a usage error, not ignored.
 
 ## 8. `kwik run [path]`
 
@@ -371,8 +383,9 @@ Exit 0 healthy, 2 if any check failed.
 
 ## 10. `kwik version`
 
-Prints CLI version, embedded Lua API version, and — inside a project — the template commit
-and installed plugin tag from the manifest. `--json` supported.
+Prints the CLI version and the embedded Lua runtime's version (`_VERSION`, Lua 5.1 on the
+current host), and — inside a project — the template commit and installed plugin tag from the
+manifest. `--json` supported.
 
 ## 11. Project manifest
 
@@ -401,7 +414,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | Platform | v1 |
 |---|---|
 | macOS (arm64/amd64) | primary, tested — Simulator at `/Applications/Corona/` |
-| Windows | shells out to `update_kwik.bat`; paths/skins differ. Status: §14 Q3 |
+| Windows | native installer (§27.2) only — the template's `update_kwik.bat` is gone and `--installer` was removed (Q5); paths/skins differ. Status: §14 Q3 |
 | Linux | not supported (no Simulator) |
 
 ## 13. Error taxonomy
@@ -416,7 +429,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 5 | upstream release has no usable plugin asset (B1/B2) |
 | 6 | `git` missing or clone failed |
 | 7 | Simulator not found |
-| 8 | module install failed (`update_kwik.*` returned non-zero) |
+| 8 | module install failed (a download, extract or swap step) |
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
 
@@ -468,16 +481,32 @@ project's own record of it.
 
 ## 16. Distribution
 
-Single static binary `kwik`; `go install github.com/<org>/kwik5-CLI/cmd/kwik@latest`;
-GoReleaser on tag → GitHub Releases (macOS first); Homebrew tap; `install.sh`.
+Single static binary `kwik` (CGO off).
+
+- **`go install github.com/kwiksher/kwik5-CLI/cmd/kwik@latest`** — the Go toolchain
+  path.
+- **Releases** — `.goreleaser.yaml` builds `kwik_<version>_<os>_<arch>.tar.gz` for
+  macOS (amd64/arm64) and Linux, with `checksums.txt`; `.github/workflows/release.yml`
+  runs it on a `v*` tag (and as a snapshot via `workflow_dispatch`). macOS is primary
+  (§12), Linux builds beside it.
+- **`install.sh`** — `curl … | sh`; picks the archive for the host (`uname`), downloads
+  it to a temp dir, and installs `kwik` into `KWIK_INSTALL_DIR` (default
+  `/usr/local/bin`). `KWIK_VERSION` pins a release.
+- **CI** — `.github/workflows/ci.yml` runs `go build`, `go vet`, `go test ./...` and
+  `./kwik test` on every push and pull request.
+
+A **Homebrew tap** is still a separate repository and is not set up; the
+`.goreleaser.yaml` has the place for a `brews:` block.
 
 ## 17. Non-goals (v1)
 
 - Installing the `.ccx` (download only — D-H).
-- Reimplementing module installation in Go (D-E).
-- `create_book`-style scaffolding, PSD authoring, exporter UI automation.
+- `create_book`-style scaffolding and exporter UI automation.
 - Building device binaries (Solar2D's own pipeline).
 - Adopting pre-existing/hand-made clones (D-I).
+
+*(Amended 2026-10-01: native module installation is now in scope — D-E revised, §27; PSD
+authoring is a wrapper over the template's Python tool — D-K, §27.)*
 
 ## 18. Implementation status (2026-09-28)
 
@@ -521,21 +550,22 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 ### 18.2 Ordering decision made during implementation
 
 The initial commit is created **last**, after the exporter download and the manifest
-write, so `kwik new` leaves a clean `git status`. Consequence: `.kwik/project.json` and
-the `.ccx` are tracked (the ccx is 25 MiB), and `kwik update` will show
-`.kwik/project.json` as modified — which is accurate, since it records the plugin tag.
-An alternative is to add `.kwik/` to `.git/info/exclude`; not done.
-
-`kwik run` writes `<project>/.kwik/logs/simulator.log`, which would otherwise dirty the tree,
-so `new` appends `.kwik/logs/` to the project's `.gitignore` (idempotently, via
-`project.ensure_gitignored`) and the initial commit picks it up. The manifest itself stays
-tracked. `run` calls the same helper for projects created before this existed.
+write, so `kwik new` leaves a clean `git status`. Two files would otherwise dominate that
+commit and are therefore ignored before it happens: `.kwik/logs/` (the run log) and
+`UXP/*.ccx` (the ~25 MiB exporter bundle). `new` appends both lines to the project's
+`.gitignore` idempotently, via `project.ensure_gitignored`, and the initial commit picks the
+`.gitignore` up; `run` and `update --exporter` call the same helper for projects created
+before this existed. The **manifest stays tracked** — `kwik update` showing
+`.kwik/project.json` as modified is accurate, since it records the plugin tag and digest.
 
 ### 18.3 Repo layout as built
 
 ```
 kwik5-CLI/
 ├── go.mod, go.sum, .gitignore, SPEC.md, embed.go, preload.go
+├── .github/workflows/   ci.yml (build/vet/test), release.yml (GoReleaser on v*)
+├── .goreleaser.yaml      the release archives (SPEC §16)
+├── install.sh            curl | sh installer
 ├── cmd/kwik/main.go        Go host: VM, embed, preload, exit code
 ├── host/                   exec.go fs.go http.go platform.go json.go host.go
 ├── lua/
@@ -981,6 +1011,14 @@ own file's path, size and digest (`--class`, `--content`, `--json`), and `kwik l
 <layer> --against <project>` prints a unified line diff for every code/`_properties`/class
 file that differs between two projects.
 
+`kwik layer get <layer> --summary` reports the class's `M.properties` and `M.actions` read
+**textually** (a generated class may not parse — ISSUES #24–#26) instead of the file list, and
+`kwik layer diff <layer> --against <project> --summary` compares those key/value maps: a
+reformatted file with the same values is `identical`, and every difference is `only here`,
+`only against` or `changed`. Both read **each project's own scene** for its class list and
+compare the **union**, so a class only the reference declares (or only this project does) is
+still reported rather than invisible (ROADMAP 4.2).
+
 The discriminator is the template the layer file came from, and it is visible in the file
 itself:
 
@@ -1114,7 +1152,7 @@ are §23 (`kwik asset`).
 
 ### 19.10 Command actions (`--command`)
 
-Status: **implemented** — `kwik command list|add|set|remove` (`lua/commands/command.lua`,
+Status: **implemented** — `kwik command list|add|set|remove|diff` (`lua/commands/command.lua`,
 `lua/lib/action.lua`, and the command list in `lua/lib/scene.lua`), with `test/specs/interaction/`
 reproducing the reference `interaction` book and a Go unit test for the library.
 
@@ -1205,6 +1243,14 @@ scene, the module path and the module's own `name` must agree.
   `list`
   reports, per command, whether the module and the model exist. All four take `--book`,
   `--pages`, `--dry-run` and `--json` like the other nouns.
+
+**`kwik command diff <name> --against <project>`** prints a unified line diff for the command's
+module (`commands/<page>/<name>.lua`) and its model (`models/<page>/commands/<name>.json`)
+between two projects, mirroring `layer diff` (§19.9): the statuses are
+`identical`/`different`/`only here`/`only against`/`missing`, the exit code is 0 either way, and a
+summary line says how many files differ. It reads both projects' files directly (so a command only
+one side has is still reported), takes `--pages` (default: every page in the book) and `--json`, and
+needs `--against` (exit 1 without it).
 
 `lua/lib/action.lua` is the CLI's half of the contract: it reads the plugin's verb catalog,
 validates an action list, renders `actionX.lua`, and lifts `ActionCommand.model` out of an
@@ -2461,7 +2507,12 @@ Aliases: `help actions` → `commands`, `help action` → `command`.
 
 ## 25. Simulator recording (`kwik record`)
 
-Status: **not implemented** — specified (2026-09-30). The design comes from
+Status: **implemented and verified** (ROADMAP 3.1–3.3). The plugin routes
+(`~/GitHub/kwik5-plugin` @ `a1b1485` plus the capture-timer fix `4716602`), the CLI `kwik record`
+(3.2) and the e2e integration (`kwik test test/e2e --record`, 3.3) are done. The real-Simulator
+acceptance (§25.12) passes: `kwik record` captured 36 frames over 3 s at 15 fps (480 × 294, two
+frames differ), and `test/e2e --record` wrote one multi-frame `.mp4` per page. Specified
+(2026-09-30). The design comes from
 `docs/HANDOFF-recording.md` (Option C: an in-Simulator capture loop driven by the HTTP server);
 this section is the CLI/plugin contract and resolves that handoff's open questions (§25.9). It
 reuses the machinery `kwik screenshot` already ships (§22.7).
@@ -2517,7 +2568,7 @@ recording.timer = timer.performWithDelay(math.floor(1000 / fps), function()
     snap:removeSelf()
   end
   if recording.frame >= recording.maxFrames then stop() end
-end)
+end, -1)  -- `-1` repeats forever; without it the timer fires once
 ```
 
 `display.captureScreen(false)` + `display.save` is exactly `serveScreenshot`'s call; no new
@@ -2620,3 +2671,217 @@ ffmpeg -y -framerate <fps> -i <dir>/<pattern> -c:v libx264 -pix_fmt yuv420p \
 4. `ffmpeg` absent → exit 3, frames kept, the directory named.
 5. No Screen Recording permission is required; the frames are stage pixels (480 × 295 for the
    editor skin), not the desktop.
+
+## 26. Nested layers
+
+Status: **implemented** (ROADMAP 4.1). The design was written from the reference book's
+`interaction/button` page (`~/GitHub/kwik5-sample-books`); see §26.8.
+
+### 26.1 Goal
+
+Some books group layers. The exporter/editor can put a layer *inside* another one — the reference's
+`interaction/button` page has `readMe` holding `en`, `ja`, `pt`, `sp` — and the runtime addresses the
+child by its **full path** (`readMe/en`). The CLI must read, create and edit those layers, and the
+flat behaviour every other command relies on (§19, §20, §23) must not change.
+
+### 26.2 The scene shape
+
+Both shapes stay a list of `{ name = { … } }` entries. A **flat** entry's value is its class clause:
+
+```lua
+{ rect_0 = { class= { "blink" } } }
+```
+
+A **parent** entry's value is instead a **child list** — each child is itself written in the flat
+syntax, one level down:
+
+```lua
+{ readMe = {
+    { en = { class= { "button" } } },
+    { ja = { class= { "button" } } },
+  }
+}
+```
+
+The CLI writes that inline; the editor/exporter writes the same thing multi-line (the reference has
+each child on its own lines). `lib.scene` parses both, and a parent's own `classes` are empty — its
+`class=` clause belongs to the parent only when it has none (a parent with children has no class).
+
+### 26.3 Addressing
+
+A nested layer is addressed by its **path** `parent/child`:
+
+```
+kwik layer set readMe/en duration=250 --book interaction --pages button
+kwik layer get readMe/en --book interaction --pages button
+kwik layer diff readMe/en --against <reference> --book interaction --pages button
+kwik layer remove readMe/en --book interaction --pages button
+```
+
+A bare child name (`en`) is **not** accepted — the path is the identity, exactly as the class's
+`target` is. `layer` (list) prints `parent/child` for each child, after the parent.
+
+### 26.4 The file layout
+
+A child's files live under its parent's directory, named after the **basename**:
+
+```
+components/<page>/layers/<parent>/<child>.lua
+components/<page>/layers/<parent>/<child>_properties.lua
+components/<page>/layers/<parent>/<child>_<class>.lua
+components/<page>/layers/<parent>/index.lua      the parent directory's module stub
+```
+
+Path composition is literal: every place that builds `<layers dir>/<name><suffix>` receives
+`parent/child`, and the `/` becomes the directory boundary. Image assets follow suit
+(`assets/images/<page>/<parent>/<child>.png`; §19.9's rules unchanged), as does the `path` class's
+curve file.
+
+### 26.5 `layer add --parent`
+
+```
+kwik layer add <child> --parent <parent> [--shape … | --image …] [--class …] [--force] …
+```
+
+- The parent must already be in the scene (it is a top-level entry); a missing parent is exit 3.
+- `<child>` is a plain layer name (`valid_name`: no `/`); the path is the parent's plus the child's.
+- The rendered layer and class files use the **full path** as their layer name, so the reference's
+  shape is reproduced exactly: the class's `properties.target = "readMe/en"` and its
+  `name = "readMe/en_<class>"` (the button template renders `name = "{{layer}}_button"`).
+- A new parent directory gets `index.lua` from the plugin's
+  `resources/template/components/pageX/layer/index.lua`; an existing one is left alone.
+- Adding a second child appends to the parent's existing child list; the parent's entry is untouched
+  otherwise. `--force` replaces an existing child's files the same way a flat `--force` does.
+
+### 26.6 set / get / diff / remove
+
+- `set readMe/en key=value` writes `components/<page>/layers/readMe/en_properties.lua` (creating it,
+  §20.2), or with `--class` the class file's `M.properties`. The path composes; nothing else changes.
+- `get` / `diff readMe/en` cover the child's `code`, `_properties` and class files, and `diff`
+  compares them against `--against <project>` (its `layer_files` uses the same path). `--summary`
+  reads the child's class `M.properties`/`M.actions` like a flat layer's (§19.9).
+- `remove readMe/en` deletes the child's files and removes it from the parent's list, leaving the
+  parent (and its other children). The `index.lua` stub stays.
+- `remove readMe` removes the parent entry and **every** file under `layers/readMe/` (the child
+  files, their classes and `index.lua`), because the whole subtree is gone.
+- A parent's `_properties` file is never written; the parent has no properties of its own.
+
+### 26.7 Errors and exit codes
+
+§13's taxonomy, unchanged: **1** usage (`--parent` with no parent, a bad child name), **3** conflict
+(no such parent, the child is already in the scene without `--force`, a scene the CLI cannot read, a
+child that is not there). All edits are **all-or-nothing across the selected pages**, like §20.
+
+### 26.8 The reference
+
+`~/GitHub/kwik5-sample-books/Solar2D/App/interaction/button.lua` (the `readMe` parent and its four
+children) and `interaction/components/button/layers/readMe/` (`en.lua`, `en_button.lua`,
+`index.lua`). The child's layer file carries `name = "readMe/en"`; the class `en_button.lua` carries
+`name = "readMe/en_button"` and `properties.target = "readMe/en"`.
+
+### 26.9 Resolved questions
+
+- **Q37 — does a parent need `index.lua`?** The reference ships one in every nested directory (a
+  no-op module stub the runtime loads), so the CLI writes it from the plugin template when it first
+  creates the directory. It is not required to *read* a nested layer.
+- **Q38 — is the parent itself a layer?** The reference's `readMe` has no code file: it is a
+  grouping node. `layer add <parent>` writes an ordinary `<parent>.lua` as well, so a CLI-made
+  parent is a normal layer that *also* holds a child list; both are read the same way, and
+  `layer remove <parent>` (and `get`) handle either. A file-less container — the reference's
+  exact shape — is accepted when read or edited, but `layer add` has no flag that creates one;
+  a CLI parent keeps its own `.lua`.
+- **Q39 — one level or many?** The reference nests one level. `lib.scene` parses a child list at any
+  depth and `find` accepts `a/b/c`, but `layer add --parent` takes a **top-level** parent only; a
+  deeper tree is read and edited, not created.
+
+## 27. Utility commands (`kwik font`, `kwik install`, `kwik psd`)
+
+The detailed design is **`docs/UTILITIES.md`**; this section is the contract. The three commands
+port three scripts that ship in `kwiksher/kwik5-project-template`:
+
+| source | command |
+|---|---|
+| `Scripts/fetch_google_fonts.sh` | `kwik font` |
+| `update_kwik.sh` / `.bat` (retired) | `kwik install` |
+| `Scripts/create_layered_psd.py` | `kwik psd` |
+
+### 27.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-E (revised, approved 2026-10-01)** | Module installation is **natively implemented** by the CLI (`kwik install`): resolve the release, verify the asset sha256, extract to a temp tree, swap `lua_modules/kwiksher`, copy the source tarball's `lua_modules`, install the skins. The CLI **asks for approval** before it writes (`--yes` accepts). There is **no script path**: the template's `update_kwik.sh`/`.bat` were retired (Q5), `--installer` was removed, and passing it is a usage error. This supersedes "the CLI does not reimplement it". |
+| **D-K** | A **wrapped external tool** is allowed when a native port would expand the thin host (PSD writing, TTF rasterizing): `kwik psd` wraps `python3`, the way `kwik record` wraps `ffmpeg`. `doctor` checks the tool. |
+| **D-L** | Every external download is **pinned and sha256-verified** (the plugin asset, the fonts). A mismatch is exit 4, never a silent file. |
+| **§17 (amended)** | Non-goals lose "reimplementing module installation" and "PSD authoring"; PSD authoring is a wrapper (D-K), and module installation is native (D-E revised). |
+
+### 27.2 `kwik install [path]`
+
+```
+kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules] [--no-skins]
+                    [--yes] [--force] [--dry-run] [--json]
+```
+
+0. **Ask for approval** before writing (installing touches the machine-global skins dir): the
+   prompt names the tag, the digest prefix, the target `lua_modules` and the skins dir; the default
+   is no. `--yes` accepts non-interactively (this gives `--yes` a meaning — ISSUES #7); `--dry-run`
+   never prompts; a non-TTY without `--yes` proceeds and logs that it assumed yes.
+1. Resolve the release: `--tag` pins it, otherwise the **newest release that publishes
+   `kwik5-plugin.tgz`** (the B2 guard, walking `/releases`, not `/releases/latest`). None → **5**.
+2. Download the asset to a temp file with its `digest` as `sha256` → **4** on mismatch.
+3. Extract to a temporary tree, then replace `Solar2D/lua_modules/kwiksher` (all-or-nothing; a
+   failed extraction leaves the old tree intact).
+4. Copy the release source tarball's `Solar2D/lua_modules` (everything except `kwiksher`), unless
+   `--no-modules`.
+5. Install the 4 `Scripts/kwikEditor*_mac.lua` skins into `kwik.skins_dir()`, unless `--no-skins`
+   (**fixes the `--no-skins` gap, ISSUES #15**).
+6. Record `plugin.tag`, **`plugin.digest`** and `plugin.installedAt` in the manifest (ISSUES #23).
+
+`--plugin <file.tgz>` installs a local tarball and skips steps 1–2 (offline/dev). `--force`
+reinstalls even when the tag matches. `kwik new` step 4 and `kwik update` call this; `kwik update`
+gains `--tag`, `--force` and `--no-skins`. There is no script installer: the flag is gone.
+
+Host addition: **`kwik.archive.extract(tgz, dest, {strip = N})`** (Go `archive/tar` +
+`compress/gzip`, no new dependency), which rejects path escapes and returns `{files, bytes, skipped}`.
+
+Only the plugin-tree swap (step 3) is atomic. The `lua_modules` copy is **additive — a module
+removed upstream lingers** (the shell script pruned it; this spec does not) — and the skins are
+copied last, so a failure there leaves the new plugin tree in place with the previous manifest; the
+next run reinstalls because the recorded tag/digest no longer matches.
+
+### 27.3 `kwik font [list | fetch]`
+
+```
+kwik font [list] [--json]                       # the pinned catalog
+kwik font fetch [--font <name>]… [--target <dir>] [--book <b>] [--force] [--dry-run] [--json]
+```
+
+The catalog lives in `lua/lib/fonts.lua` as `{name, file, url, sha256}` and keeps the **script's
+exact file names** (`Roboto-Regular.ttf`, `Roboto-Bold.ttf`, `Roboto-Italic.ttf`,
+`Roboto-Medium.ttf`, `NotoSansJP-{Regular,Bold,Medium}.ttf`); `--font` selects the file stem
+(`Roboto-Regular`). `fetch` downloads through `kwik.http.download` with `sha256`; a file already
+matching is `skipped`; `--font` is repeatable; the default target is
+`Solar2D/App/<book>/assets/fonts` when a book resolves, else `Solar2D/fonts` (script parity, with a
+warning). `list` works offline. The current `fetch_google_fonts.sh` URLs are **404 (verified)**; the
+catalog pins a source that still serves the **static** files (UTILITIES §1.4).
+
+### 27.4 `kwik psd [new | check]`
+
+```
+kwik psd [new] <config.yaml> [--out <scene.psd>] [--layers-dir <dir>]
+                    [--size WxH] [--script <path>] [--dry-run] [--json]
+kwik psd check <config.yaml> [--json]
+```
+
+`check` is native: parse the YAML layer list, validate the schema, resolve the canvas from
+`build.settings` orientation (default **1920×1280** / **1280×1920**, not the script's 1920×1080),
+and report out-of-bounds layers. `new` runs the Python toolchain (`psd-tools`/`Pillow`/`PyYAML`) on
+the **CLI-bundled** copy of `create_layered_psd.py` (embedded under `share/`, extracted with
+`kwik.resource.read`); `--script <path>` overrides. A missing interpreter/dependency is a
+diagnosed failure (`doctor` reports it); a Python error is **8**; a bad config is **1**/**3**.
+
+### 27.5 Errors and flags
+
+SPEC §13's taxonomy, unchanged: **1** usage, **3** conflict (target exists without `--force`),
+**4** network/API/checksum, **5** no usable release asset, **8** install/tool failure, **9** not a
+project. All three commands take `--dry-run` and `--json`; `--force` where they overwrite;
+`kwik install` takes `--yes` for the approval prompt.

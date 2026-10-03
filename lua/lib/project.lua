@@ -15,6 +15,12 @@ M.MANIFEST_VERSION = 1
 M.LOG_DIR = ".kwik/logs"
 M.LOG_FILE = ".kwik/logs/simulator.log"
 
+-- The Photoshop exporter bundle is ~25 MiB: gitignored so `kwik new`'s initial
+-- commit does not carry it and a later `kwik update --exporter` cannot dirty the
+-- tree (ISSUES #16). The manifest stays tracked; only the binary bundle is out.
+M.EXPORTER_IGNORE = "UXP/*.ccx"
+M.LOG_IGNORE = M.LOG_DIR .. "/"
+
 function M.manifest_path(root)
   return root .. "/" .. M.FILE
 end
@@ -47,11 +53,15 @@ end
 function M.require_project(root, hint)
   local manifest, err = M.load(root)
   if not manifest then
-    log.failure(
-      9,
-      string.format("%s is not a kwik project", root),
-      hint or ("create one with: kwik new " .. root)
-    )
+    -- `kwik new .` is not a usable command, so the current directory gets the
+    -- generic hint rather than interpolating the resolved root (ISSUES #11).
+    local default
+    if root == "." or root == "./" or root == "" then
+      default = "create one with: kwik new <name>"
+    else
+      default = "create one with: kwik new " .. root
+    end
+    log.failure(9, string.format("%s is not a kwik project", root), hint or default)
   end
   return manifest
 end

@@ -1,0 +1,1 @@
+{"book":"asset","clean":false,"counts":{"bad-entry":0,"broken":1,"dangling":0,"duplicate":0,"stale":1,"unlinked":0},"editorCanWriteModel":false,"findings":[{"kind":"broken","message":"videos/videos/ghost.mp4 is not a file under assets/"},{"kind":"stale","message":"videos/ghost.mp4 is not referenced by any class"}]}

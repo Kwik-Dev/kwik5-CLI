@@ -22,6 +22,8 @@ local M = {}
 
 local DEFAULT_DIRS = { "test/specs", "test/internal" }
 local DEFAULT_LUNATEST = "test/lunatest.lua"
+local DEFAULT_RECORD_FPS = 15
+local DEFAULT_RECORD_HOLD = 2
 
 local function find_lunatest(root, override)
   local candidates = {}
@@ -163,8 +165,43 @@ local function count(t)
   return n
 end
 
+-- configure_recording(ctx) -> { fps, hold } | nil, raises on a bad value
+--
+-- `kwik test --record` turns the e2e Simulator run into a recording run
+-- (SPEC.md §25.11). The values travel through the environment because
+-- `test/e2e/e2e_support.lua` is a spec module loaded in this same VM and has no
+-- access to `ctx`; it reads `KWIK_E2E_RECORD` / `_FPS` / `_HOLD`.
+local function configure_recording(ctx)
+  if not args.bool(ctx, "record") then
+    return nil
+  end
+
+  local function positive(name, value, default)
+    if value == nil then
+      return default
+    end
+    local n = tonumber(value)
+    if not n or n <= 0 then
+      log.failure(1, "--" .. name .. " needs a positive number, got " .. tostring(value))
+    end
+    return n
+  end
+
+  local fps = positive("record-fps", args.value(ctx, "record-fps"), DEFAULT_RECORD_FPS)
+  local hold = positive("record-hold", args.value(ctx, "record-hold"), DEFAULT_RECORD_HOLD)
+  pcall(os.setenv, "KWIK_E2E_RECORD", "1")
+  pcall(os.setenv, "KWIK_E2E_RECORD_FPS", tostring(fps))
+  pcall(os.setenv, "KWIK_E2E_RECORD_HOLD", tostring(hold))
+  return { fps = fps, hold = hold }
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
+  local recording = configure_recording(ctx)
+  if recording then
+    log.step("recording each e2e page: --record-fps %d --record-hold %s",
+      recording.fps, tostring(recording.hold))
+  end
   local dirs = args.list(ctx, "dir")
   if #dirs == 0 then
     dirs = DEFAULT_DIRS
@@ -172,7 +209,8 @@ function M.run(ctx)
   local specs = spec_files(ctx.positional, dirs)
   if #specs == 0 then
     log.failure(1, "no spec files found",
-      "usage: kwik test [<spec.lua>…] [--dir test/specs] [--dir test/internal]")
+      "usage: kwik test [<spec.lua>…] [--dir test/specs] [--dir test/internal] "
+        .. "[--record [--record-fps <n>] [--record-hold <s>]]")
   end
 
   local lunatest_path, tried = find_lunatest(root, args.value(ctx, "lunatest"))

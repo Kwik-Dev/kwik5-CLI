@@ -4,7 +4,7 @@ A feature handoff for a future session. Read `HANDOFF.md` first for the repo sta
 Paths are relative to the repository root unless they start with `docs/`; this document lives in
 `docs/`.
 
-**State: specified and fixture-verified; not implemented.** The contract, the CLI command surface
+**State: implemented and fixture-verified (ROADMAP Phase 2).** The contract, the CLI command surface
 and the editor-side changes are written down, and a real reference book
 (`test/reference-books`, book `asset`) has been built and rendered end-to-end in the Simulator
 (**9/9 pages, no errors**). What does not exist yet is the `kwik asset` command itself, the
@@ -35,8 +35,8 @@ anything that writes `model.lua`, which today is written only by the editor, des
 | **Reference book** | **built** — `test/reference-books/` (9 pages, real media, `model.lua`, scenes, classes), with `PLAN.md` (why) and `BUILD.md` (how) |
 | **E2E** | **green** — `KWIK_TEST_PROJECT=$PWD/test/reference-books ./kwik test test/e2e` → `9 passed, 0 failed` |
 | **Defects** | `ISSUES.md` #24–#29, all found by this work |
-| **`kwik asset`** | **not implemented** — no `lua/commands/asset.lua`, not in `lua/cli.lua`, not in `help.lua` |
-| **`--asset`** | **not implemented** on `layer add` / `layer set` |
+| **`kwik asset`** | **`show`/`list`/`check`/`link`/`unlink`/`sync` implemented** (`feat/asset`, ROADMAP 2.1–2.5), incl. the page-level `link --class audio` and the `--asset` shortcut |
+| **`--asset`** | **implemented** on `layer add` / `layer set` (ROADMAP 2.4) |
 | **Editor changes** | **not implemented** (the plugin spec is the plan) |
 
 ## 3. The contract (do not re-derive it)
@@ -136,15 +136,15 @@ Build order that keeps each step testable against the reference book:
    **except** `particles/`; a `videos/<dir>/` with no file is a folder asset). No cache.
 3. **`check`** — the read-only report (`broken`, `dangling`, `unlinked`, `stale`, `duplicate`,
    `bad-entry`); exit 3 on any. **First green run is the reference book.**
-4. **`link` / `unlink`** — the class-file write (generate via `lib/classes.lua`, else edit
-   textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua`
-   merge. Needs a `model.lua` writer: merge textually, preserve unknown sections/fields.
-5. **`sync`** — extract the per-class property from the scenes + class files and reconcile
-   (`missing`/`broken`/`stale`, `--prune`). Also fills `images`/`fonts`/`thumbnails`.
-6. **`--asset` on `layer add`/`layer set`** — steps 4's writer, invoked at class-creation time.
-7. **`test/internal/asset/`** — a support module that copies the reference book to `TMPDIR`,
-   symlinks/copies plugin templates from `KWIK_SAMPLE_BOOKS`, and runs the commands (model it on
-   `test/internal/layer/crud_support.lua`). Plus a Go golden test on `show --json`.
+4. **`link` / `unlink`** — **done**: the class-file write (generate via `lib/classes.lua`, else edit textually like `layer set`), the scene attach (`lib.scene.set_classes`), and the `model.lua` merge. The writer is section-granular: it re-renders only the edited section and splices it back, preserving every other section byte-for-byte. The page-level `--class audio` form is done too (component + `scene.insert_audio` + `{ page = … }` link).
+5. **`sync`** — **done**: extracts the per-class property from the scenes + class files and reconciles
+   (`missing`/`broken`/`stale`, `--prune`), and (re)fills `images`/`fonts`/`thumbnails` as plain
+   file lists. The same section-granular writer 2.3 introduced is reused.
+6. **`--asset` on `layer add`/`layer set`** — **done**: `lib.asset.class_tables` /
+   `resolve` are the one binding, so `layer … --asset` and `asset link` cannot drift.
+7. **`test/internal/asset/`** — **done** (ROADMAP 2.5): `show`/`list`/`check` (18), `link` (10),
+   `sync` (7) and `layer_asset` (9) specs, plus the Go golden `show --json` and the writer unit
+   tests. Model it on `test/internal/layer/crud_support.lua`.
 
 No new host primitive is needed: everything is `kwik.fs`, `kwik.json_decode` and the existing
 textual editors (`lib.scene`, `layer set`'s `set_key`).
@@ -180,11 +180,17 @@ layer name, which the file name alone cannot give.
 4. On a temp copy: delete `components/video/layers/rect_0_video.lua`, `kwik asset link
    kwikplanet.mp4 rect_0 --class video --book asset --pages video` → the class file and the link
    come back; `check` is green again.
-5. `kwik asset sync --prune` on a book with one entry removed → reports exactly that one
-   `missing` and restores it; on a book with a class property deleted → reports `stale`.
+5. `kwik asset sync` on a book with one entry removed → reports exactly that one `missing` and
+   restores it (byte-identical to the fixture); on a book with a class property deleted → reports
+   that entry `stale`, and `--prune` drops it. **done**
 6. `kwik layer add rect_0 --class video --asset kwikplanet.mp4` produces the same class file +
-   link in one pass.
-7. `test/internal/asset/` passes under `./kwik test`; `test/reference-books` e2e still `9 passed`.
+   link in one pass, and then makes `asset link` a no-op. **done**
+7. `test/internal/asset/` passes under `./kwik test` (53 specs); `test/reference-books` e2e still
+   `9 passed`. **done**
+8. Page-level audio: `kwik asset link Thunder.wav --class audio --type short --page <p>` writes
+   the component, the scene's `components.audios.short`, and the `{ page = … }` model link; a
+   re-link is byte-identical, and `unlink … --class audio --page <p>` clears the component and
+   drops the link, `check` green either way. **done**
 
 ## 8. Gotchas
 

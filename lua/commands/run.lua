@@ -147,7 +147,7 @@ function M.run(ctx)
   if not custom_log then
     -- Only the project's own log needs ignoring; a custom path is the caller's
     -- business.
-    project.ensure_gitignored(root, project.LOG_DIR .. "/")
+    project.ensure_gitignored(root, project.LOG_IGNORE)
   end
 
   log.step("launching %s", simpath)

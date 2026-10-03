@@ -137,13 +137,18 @@ func marshalLua(tbl *lua.LTable) (string, error) {
 }
 
 // httpDownloadFn implements
-// kwik.http.download(url, dest, opts) -> {sha256, bytes} | nil, err.
+// kwik.http.download(url, dest, opts) -> {sha256, bytes, resumed} | nil, err.
 //
 // opts.sha256  — expected digest; a mismatch is an error.
 // opts.progress — print a progress line to stderr (default true).
+// opts.resume   — continue a partial download (default true).
 //
-// The body is written to dest via a temporary file in the same directory, so a
-// failed download never leaves a truncated file behind.
+// The body is written to `<dest>.partial` and renamed into place only when it is
+// complete and (when asked) matches sha256, so a failed download never leaves a
+// truncated `dest` behind. A `.partial` left by a previous run is continued with
+// an HTTP Range request, so a dropped 25 MiB download does not start over
+// (ISSUES #12); a server that ignores the range (answers 200) restarts the file
+// rather than appending. `resume = false` always starts from zero.
 func httpDownloadFn(L *lua.LState) int {
 	url := L.CheckString(1)
 	dest := L.CheckString(2)
@@ -151,6 +156,7 @@ func httpDownloadFn(L *lua.LState) int {
 
 	wantSHA := ""
 	progress := true
+	resume := true
 	if opts != nil {
 		if v := opts.RawGetString("sha256"); v != lua.LNil {
 			wantSHA = lua.LVAsString(v)
@@ -158,51 +164,127 @@ func httpDownloadFn(L *lua.LState) int {
 		if v := opts.RawGetString("progress"); v != lua.LNil {
 			progress = lua.LVAsBool(v)
 		}
-	}
-
-	client := &http.Client{Timeout: downloadTimeout}
-	resp, err := client.Get(url)
-	if err != nil {
-		return fail(L, "download failed: %v", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		return fail(L, "download failed: HTTP %s for %s", resp.Status, url)
+		if v := opts.RawGetString("resume"); v != lua.LNil {
+			resume = lua.LVAsBool(v)
+		}
 	}
 
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return fail(L, "%v", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".kwik-download-*")
-	if err != nil {
-		return fail(L, "%v", err)
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op once renamed
 
-	hasher := sha256.New()
-	written, err := copyWithProgress(io.MultiWriter(tmp, hasher), resp.Body, resp.ContentLength, dest, progress)
-	closeErr := tmp.Close()
+	partial := dest + ".partial"
+	var offset int64
+	if resume {
+		if info, statErr := os.Stat(partial); statErr == nil && info.Size() > 0 {
+			offset = info.Size()
+		}
+	}
+
+	client := &http.Client{Timeout: downloadTimeout}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
 		return fail(L, "download failed: %v", err)
 	}
+	if offset > 0 {
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fail(L, "download failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	switch {
+	case resp.StatusCode == http.StatusOK:
+		offset = 0 // full body: the server ignored the range, so start over
+	case resp.StatusCode == http.StatusPartialContent:
+		// resume from what is already on disk
+	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && offset > 0:
+		// the `.partial` is already the whole file (or longer): verify and install it
+		return finishPartial(L, partial, dest, wantSHA, offset)
+	default:
+		return fail(L, "download failed: HTTP %s for %s", resp.Status, url)
+	}
+
+	hasher := sha256.New()
+	if offset > 0 {
+		existing, openErr := os.Open(partial)
+		if openErr != nil {
+			return fail(L, "download failed: %v", openErr)
+		}
+		if _, copyErr := io.Copy(hasher, existing); copyErr != nil {
+			existing.Close()
+			return fail(L, "download failed: %v", copyErr)
+		}
+		existing.Close()
+	}
+
+	flags := os.O_CREATE | os.O_WRONLY
+	if offset > 0 {
+		flags |= os.O_APPEND
+	} else {
+		flags |= os.O_TRUNC
+	}
+	out, err := os.OpenFile(partial, flags, 0o644)
+	if err != nil {
+		return fail(L, "download failed: %v", err)
+	}
+
+	written, copyErr := copyWithProgress(io.MultiWriter(out, hasher), resp.Body, resp.ContentLength, dest, progress)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return fail(L, "download failed: %v", copyErr)
+	}
 	if closeErr != nil {
-		return fail(L, "%v", closeErr)
+		return fail(L, "download failed: %v", closeErr)
 	}
 
 	gotSHA := hex.EncodeToString(hasher.Sum(nil))
 	if wantSHA != "" && !equalSHA(wantSHA, gotSHA) {
+		os.Remove(partial)
 		return fail(L, "checksum mismatch for %s: expected %s, got %s", filepath.Base(dest), wantSHA, gotSHA)
 	}
 
-	if err := os.Rename(tmpName, dest); err != nil {
+	if err := os.Rename(partial, dest); err != nil {
 		return fail(L, "%v", err)
 	}
 
 	result := L.NewTable()
 	result.RawSetString("sha256", lua.LString(gotSHA))
-	result.RawSetString("bytes", lua.LNumber(written))
+	result.RawSetString("bytes", lua.LNumber(offset+written))
+	result.RawSetString("resumed", lua.LBool(offset > 0))
+	return ok(L, result)
+}
+
+// finishPartial installs a `.partial` the server says is already complete (it
+// answered 416 to our Range request), after verifying its digest. A mismatch
+// removes it so the next call starts clean.
+func finishPartial(L *lua.LState, partial, dest, wantSHA string, size int64) int {
+	file, err := os.Open(partial)
+	if err != nil {
+		return fail(L, "download failed: %v", err)
+	}
+	hasher := sha256.New()
+	_, copyErr := io.Copy(hasher, file)
+	file.Close()
+	if copyErr != nil {
+		return fail(L, "download failed: %v", copyErr)
+	}
+
+	gotSHA := hex.EncodeToString(hasher.Sum(nil))
+	if wantSHA != "" && !equalSHA(wantSHA, gotSHA) {
+		os.Remove(partial)
+		return fail(L, "checksum mismatch for %s: expected %s, got %s", filepath.Base(dest), wantSHA, gotSHA)
+	}
+	if err := os.Rename(partial, dest); err != nil {
+		return fail(L, "%v", err)
+	}
+
+	result := L.NewTable()
+	result.RawSetString("sha256", lua.LString(gotSHA))
+	result.RawSetString("bytes", lua.LNumber(size))
+	result.RawSetString("resumed", lua.LBool(true))
 	return ok(L, result)
 }
 

@@ -29,6 +29,11 @@ else
   M.suite_teardown = function()
     S.stop()
     S.restore()
+    local rec = S.record_summary()
+    if rec then
+      print(string.format("recording: %d page(s), %d failed (fps %d, hold %s s)",
+        rec.recorded, rec.failed, rec.fps, tostring(rec.hold)))
+    end
   end
 
   -- one case per page, so a broken page names itself in the report

@@ -5,7 +5,7 @@ runnable project with the Kwik modules installed, then keeps it updated:
 
 - clone `kwiksher/kwik5-project-template` (`develop`, `--depth 1`) into a folder you name
 - strip what a user's project doesn't need (`.github/`, `img/`, `UXP/kwik-exporter/`)
-- install the Kwik modules by running the template's own `update_kwik.sh` / `.bat`
+- install the Kwik modules with the CLI's own native installer (`kwik install`)
 - download the Photoshop exporter `.ccx` into `UXP/` for you to double-click
 - write `.kwik/project.json`, then create a single clean initial commit
 - launch `Solar2D/main.lua` in the Solar2D Simulator
@@ -34,21 +34,40 @@ go build -o kwik ./cmd/kwik
 K=$PWD/kwik    # shorthand used throughout this document
 ```
 
+## Install
+
+A released binary, without a Go toolchain:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kwiksher/kwik5-CLI/main/install.sh | sh
+# or pin a version / choose the directory:
+KWIK_VERSION=0.1.0 KWIK_INSTALL_DIR=$HOME/.local/bin sh install.sh
+```
+
+`install.sh` detects the host (`uname`) and downloads
+`kwik_<version>_<os>_<arch>.tar.gz` from GitHub Releases. Releases are built by
+GoReleaser on a `v*` tag (`.github/workflows/release.yml`); CI builds, vets and runs both
+test suites on every push and PR (`.github/workflows/ci.yml`).
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `kwik new <name>` | create a project from the template; `--force` merges into an existing directory without overwriting |
 | `kwik update [path]` | re-install/update modules (and optionally the exporter) |
+| `kwik install [path]` | install/refresh the plugin modules and the Simulator skins from a verified release; asks first (`--yes`), and `--tag`/`--plugin`/`--no-modules`/`--no-skins` (SPEC.md §27.2) |
 | `kwik run [path]` | launch `Solar2D/main.lua` in the Simulator, logging its output; `--editor` adds the book-development workflow |
 | `kwik book` / `kwik book new` | list the project's books / create one, with its first pages |
 | `kwik layer` / `kwik layer add` | list a page's layers / add one (a shape by default, or an image) |
 | `kwik layer set` / `kwik layer remove` | set layer or class properties / remove a layer, or one class |
-| `kwik layer get` / `kwik layer diff` | show a layer's files (path, size, digest) / diff them against another project |
+| `kwik layer get` / `kwik layer diff` | show a layer's files, or a semantic `--summary` of its class / diff them against another project (line diff or `--summary`) |
 | `kwik command` / `kwik command add` | list a page's command actions / add one (rendered from an action list, or imported) |
 | `kwik command set` / `kwik command remove` | edit a command's action list / remove a command action from pages |
-| `kwik asset` / `kwik asset link` | *(planned, SPEC.md §23)* list a book's asset files / bind one to a layer's class and update `assets/model.lua` |
-| `kwik asset check` / `kwik asset sync` | *(planned, SPEC.md §23)* report broken links and inconsistencies / reconcile `assets/model.lua` with the code and the files |
+| `kwik command diff` | diff a command's module and model against another project |
+| `kwik asset` / `kwik asset show` | list a book's asset files, linked and unreferenced / print `assets/model.lua`: entries, paths, links |
+| `kwik asset check` | report broken/dangling/unlinked/stale/duplicate entries across `model.lua`, the code and the files (exit 3, writes nothing) |
+| `kwik asset link` / `kwik asset unlink` | bind a file to a layer's class and update `assets/model.lua` / drop the link (**SPEC.md §23**) |
+| `kwik asset sync` | reconcile `assets/model.lua` with the code and the files (`--prune` drops what nothing references) (**SPEC.md §23**) |
 | `kwik page` / `kwik page add` | list a book's pages / add pages, with a layer and classes |
 | `kwik book remove` / `kwik page remove` | detach a book from `main.lua` (`--force` deletes it) / delete pages, their files and their `index.lua` entries |
 | `kwik book rename` / `kwik page rename` | rename a book / a page, following the files and the references that name it |
@@ -56,7 +75,10 @@ K=$PWD/kwik    # shorthand used throughout this document
 | `kwik interact` / `kwik interact send` | list the layer objects an event can target / dispatch a synthetic event to the interaction endpoint |
 | `kwik request <method> <url>` | send one HTTP request and print the response (the generic verb `interact` uses) |
 | `kwik screenshot [path]` | save a PNG of the running Simulator's screen (for UI inspection) |
-| `kwik record [path]` | *(planned, SPEC.md §25)* record the running Simulator to a video file |
+| `kwik editor` | drive the editor controller: one `noun [verb]` command, or `--headless` for a JSONL session (**docs/EDITOR.md**) |
+| `kwik record [path]` | record the running Simulator to a video file (SPEC.md §25) |
+| `kwik font [list]` / `kwik font fetch` | list the pinned Google fonts / download them into the project, sha256-verified (SPEC.md §27.3) |
+| `kwik psd [new]` / `kwik psd check` | build a layered PSD from a YAML scene spec with the bundled Python tool / validate the spec and report out-of-bounds layers (**SPEC.md §27.4**) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
 | `kwik doctor [path]` | check the environment, the project and the release channel |
 | `kwik version` | print CLI/host/project versions |
@@ -65,25 +87,29 @@ K=$PWD/kwik    # shorthand used throughout this document
 Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `interact`; `delete`/`rm` →
 `remove` and `mv` → `rename` on `page`, `book` and `layer`.
 
-`kwik asset` and the `--asset` flag are specified in **[SPEC.md](SPEC.md) §23** and are **not
-implemented yet** — the **Asset library** section below is the planned usage, kept next to the
-commands it completes.
+`kwik asset`'s `list`, `show`, `check`, `link`, `unlink` and `sync` (including the page-level
+`link --class audio`), and the `--asset` shortcut on `layer add`/`layer set`, are implemented
+(**SPEC.md §23**).
 
 Most commands require a project created by `kwik new` (a directory containing
 `.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
-`request`, `test` and `version`.
+`request`, `test` and `version`, plus `editor`'s live forms (bare and a live command; an offline
+`editor` row still needs a project).
 
 ### Flags
 
 ```
 new     --dir <path>   --branch <ref>   --template <url>   --git <reinit|keep|none>
         --no-modules   --no-exporter    --force            --dry-run   --json
-update  --exporter     --dry-run
+update  --exporter   --dry-run   --json   --tag <tag>   --force   --no-skins   --yes
+install [path]   --tag <tag>   --plugin <file.tgz>   --no-modules   --no-skins   --yes
+        --force   --dry-run   --json
 run     --solar2d <path>   --console   --follow   --log-file <path>
         --editor   --scale <1x|2x>   --skin <name>   --singleton
         --refresh <on|off>   --open-log   --no-activate   --http-server
 test    --dir <path>   --lunatest <path>   --verbose   --json
-doctor  --solar2d <path>   --offline
+        --record   --record-fps <n>   --record-hold <s>
+doctor  --solar2d <path>   --offline   --json
 book    --project <path>   --json
 book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --replace <from>=<to>   --no-replace   --force   --force-index
@@ -100,15 +126,16 @@ layer rename <layer> <newName> --pages <a,b>   --book <b>   --force   --dry-run 
              --project <path>
 layer     --book <b>   --pages <a,b>   --json   --project <path>
 layer add  --shape <new_rectangle|new_ellipse|new_text>   --image   --type <png|jpg>
+           --parent <parent>
            --size <ss|s|m|l|ll|WxH>   --x <n>   --y <n>   --rotation <deg>
            --dummy-size <same>   --color <name|#rrggbb[aa]>
            --dummy-color <name|#rrggbb[aa]>   --action <key>=<value>   --asset <file>
            --no-dummy   --force   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 layer set  <layer> key=value…   --props-file <path>   --unset <key>…   --class <name>
            --asset <file>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
-layer get  <layer>   --class <name>   --content   --json
+layer get  <layer>   --class <name>   --summary   --content   --json
            --book <b>   --pages <a,b>   --project <path>
-layer diff <layer>   --against <project>   --class <name>   --json
+layer diff <layer>   --against <project>   --class <name>   --summary   --json
            --book <b>   --pages <a,b>   --project <path>
 layer remove <layer>   --class <name>   --images
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
@@ -118,8 +145,10 @@ command add <name>   --from <module.lua> | --actions <json> | --actions-file <pa
 command set <name>   --from <module.lua> | --actions <json> | --actions-file <path> | --empty
            --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
 command remove <name>   --book <b>   --pages <a,b>   --dry-run   --json   --project <path>
-asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --json   --project <path>
-asset show [<book>] [<folder>]   --json   --project <path>
+command diff <name>   --against <project>   --pages <a,b>   --json   --project <path>
+asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --folder <name>
+           --json   --project <path>
+asset show [<book>] [<folder>]   --folder <name>   --json   --project <path>
 asset check [<book>]   --json   --project <path>
 asset link <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
            --type <short|long|sync>   --copy   --no-attach   --force   --dry-run   --json
@@ -140,6 +169,14 @@ screenshot [path]   --out <file>   --url <base>   --book <b>   --page <p>
 record    [path]   --out <file>   --url <base>   --book <b>   --page <p>
            --fps <n>   --seconds <s> | --frames <n>   --keep-frames   --timeout <s>
            --force   --stop   --json   --project <path>
+font      [list]   --json
+font fetch   --font <name>   --target <dir>   --book <b>   --force   --dry-run   --json   --project <path>
+psd       [new] <config.yaml>   --out <scene.psd>   --layers-dir <dir>   --size WxH
+           --script <path>   --dry-run   --json   --project <path>
+psd check <config.yaml>   --size WxH   --json   --project <path>
+editor    [<noun> [<verb>] [<name>] [key=value…]]   --project <path>   --url <base>   --timeout <s>
+           --book <b>   --page <p>   --layer/--class/--command/--asset <name>
+           --dry-run   --json   --headless   --continue   --out <file>
 version --json
 help      [topic]   bare `kwik help` is the usage page; the §24 topics are commands,
            command <class.verb>, classes, class <name>
@@ -197,6 +234,10 @@ git -C MyBook log --oneline                      # exactly one commit
 ls MyBook/Solar2D/lua_modules/ | wc -l           # 40
 ls -l MyBook/Solar2D/lua_modules/kwiksher/kwik.lua
 ```
+
+`--git keep` keeps the template's history instead of creating a fresh initial commit. Its only
+remote (`origin`, pointing at the template) is renamed to `template`, so a `git push` from the
+new project can never target the template; add your own with `git remote add origin <url>`.
 
 ### Creating into a directory that already has files (`--force`)
 
@@ -396,6 +437,9 @@ $K layer set hat --class linear --book MyBook --pages page1 --props-file props.j
 $K layer set star --book MyBook --pages page1 --unset alpha
 $K layer remove star --book MyBook --pages page1
 $K layer remove logo --images --book MyBook --pages page1
+$K layer add en --parent readMe --book MyBook --pages button --class button   # a nested layer
+$K layer get readMe/en --book MyBook --pages button      # a nested layer is addressed `parent/child`
+$K layer remove readMe --book MyBook --pages button      # …and removing the parent takes the subtree
 $K layer get star --book MyBook --pages page1            # path, size and digest of each file
 $K layer get star --book MyBook --pages page1 --content  # …and the file itself
 $K layer diff star --book MyBook --pages page1 --against <reference>   # line diff, built vs reference
@@ -408,6 +452,12 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   `--color <name|#rrggbb>` the fill. Generated layers **tile the
   page** (2×2 for the default `m`), so they do not stack; `--x`/`--y`/`--rotation` place one
   explicitly instead.
+- **`--parent` nests a layer** under an existing top-level layer (SPEC.md §26). `kwik layer add
+  en --parent readMe` writes `components/<page>/layers/readMe/en.lua` (and its class under the
+  same directory, plus the parent's `index.lua` stub) and inserts the child into the parent's
+  scene entry. The layer's address — and its class's `properties.target` — is `readMe/en`, so
+  `set`/`get`/`diff`/`remove` all take that path (`parent/child`); `kwik layer remove readMe`
+  takes the whole subtree with it.
 - **From scratch is the default; importing an exporter's file is opt-in.** `--layer
   <file.lua>[@<class>,…]` copies an existing layer file and its class siblings, the same
   semantics as `page add --layer`. That is the only way the CLI ever reads an
@@ -464,6 +514,12 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   `--content`, `--json`), and `layer diff <layer> --against <project>` compares the layer's
   code, `_properties` and class files between two projects and prints a unified line diff for
   each one that differs. `diff` exits 0 either way; the summary says how many differ.
+- **`--summary` compares meaning, not bytes.** `layer get --summary` prints the class's
+  `M.properties` and `M.actions` read textually; `layer diff --summary` compares those maps, so a
+  reformatted file with the same values is `identical` and each difference is `only here`,
+  `only against` or `changed`. Both read **each project's own scene** for its class list and
+  compare the union, so a class only the reference declares (or only this project does) is still
+  reported rather than invisible.
 - Every verb takes `--dry-run` and `--json`. `set` and `remove` need `--pages`; `add`
   defaults to every page in the book.
 - A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than
@@ -488,6 +544,7 @@ $K command add actEn --book MyBook --pages page1 \
 $K command set actEn --book MyBook --pages page1 \
    --actions '[{"command":"animation.play","params":{"target":"star"}}]'  # edit its actions
 $K command remove nextPage --book MyBook --pages page1
+$K command diff actEn --book MyBook --against <reference>   # module + model vs another project
 ```
 
 - **`--actions <json>` / `--actions-file <path>`** renders `commands/<page>/<name>.lua` from the
@@ -502,6 +559,10 @@ $K command remove nextPage --book MyBook --pages page1
 - **`command set`** re-renders the module and model from the new action list and leaves the scene
   entry alone — the editor's edit path. `add` is all-or-nothing across `--pages` and refuses
   (exit 3) unless `--force` when the command is already there; the list is a set.
+- **`command diff <name> --against <project>`** prints a unified line diff for the command's
+  module and its model between two projects, like `layer diff`. It reads both projects' files
+  directly (so a command only one side has is still reported), takes `--pages` and `--json`, and
+  exits 0 either way; the summary says how many files differ.
 
 ### Syntax help (`kwik help`)
 
@@ -532,9 +593,9 @@ defaults) or the editor's unrelated `editor/action/_model.lua`.
 
 ## Asset library (`kwik asset`)
 
-> **Not implemented yet.** This is the specified usage, kept here next to `layer`/`command`
-> because it completes them. Until it ships, a class that names an audio/video/particle asset
-> (`M.properties.url`, `M.properties.filename`) and `<book>/assets/model.lua` are edited by hand.
+> **`list`, `show`, `check`, `link`, `unlink`, `sync` and the `--asset` shortcut on
+> `layer add`/`layer set` are implemented, including the page-level `link --class audio` form.**
+> `check` never writes and exits 3 when it finds anything; `sync` repairs.
 
 A book's **asset library** is `Solar2D/App/<book>/assets/` — `audios/{short,long,sync}`, `videos`,
 `particles`, `sprites`, `www`, `images/<page>`, … — plus `Solar2D/App/<book>/assets/model.lua`,
@@ -567,8 +628,8 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   works even before `model.lua` exists.
 - **`<asset>` may be a bare filename, a path under `assets/` (`videos/kwikplanet.mp4`), or an
   absolute path.** A bare name that matches more than one file is refused (exit 3) and lists the
-  candidates; add the folder or the full path to disambiguate. `--copy` copies a file from
-  outside `assets/` in, which is the one place this command writes a media file.
+  candidates; add the folder or the full path to disambiguate. `--copy` (planned) copies a file
+  from outside `assets/` in, which will be the one place this command writes a media file.
 - **`asset link` does what the editor does**: it writes the class file (generated from the
   plugin's defaults when it is new, edited in place when it exists), attaches the class in the
   scene, and records the page/layer link in `<book>/assets/model.lua` — removing the layer from
@@ -583,7 +644,8 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   `{ name = "my_png_seq", path = "videos/my_png_seq" }` with `properties.url` = the folder.
   **Audio** is a page component, not a layer: it is `components/<page>/audios/<type>/<name>.lua`
   plus the name in the scene's `components.audios.<type>` list, so it takes `--page` and
-  `--type short|long|sync` instead of a layer.
+  `--type short|long|sync` instead of a layer, and the model link is `{ page = … }` with no
+  `layers`. A `sync` language folder is preserved in `properties.folder` (`sync/en`).
 - **The easy path is `--asset` on `layer add`/`layer set`**, which links in the same pass it
   creates or edits the class:
 
@@ -593,26 +655,34 @@ $K asset sync --book MyBook --prune              # …and drop entries nothing r
   ```
 
   `layer add` writes the class with the asset already in it; `layer set` re-points an existing
-  one ("choose a different video for this layer"). Both update `model.lua`.
+  one ("choose a different video for this layer"). Both update `model.lua`, and produce exactly
+  what `kwik asset link` would. `--asset` needs `--class`, is exit 1 with `--image`/`--shape`/`--layer`
+  (where it cannot mean anything), and when the named class does not reference an asset it warns
+  and is ignored.
 - **`asset check` reports without writing.** It flags `broken` (an entry's file is gone),
   `dangling` (a link to a page/layer that no longer exists), `unlinked` (a class names an asset
   `model.lua` does not have), `stale` (nothing references the entry/link) and `duplicate`
   (two entries with one key, or a layer in two entries of a section). Exit 3 when anything is
   found — the consistency check the editor never had.
+- **The model writer is textual at the section granularity.** `link`/`unlink`/`sync` re-render only
+  the section they edit and splice it back, so every other section survives byte-for-byte and entry
+  order is kept; a field the writer does not model is carried over. A `model.lua` that does not
+  parse is exit 3 with the line to fix, like `index.lua`.
 - **`asset sync` repairs `model.lua`** after a hand edit, an export or a merge: it reads the
-  scenes and class files, adds entries/links that are missing, reports entries whose file is gone
-  or that nothing references, and — only with `--prune` — drops those. It merges the file
-  textually, like `index.lua`; a `model.lua` it cannot parse is exit 3 with the line to fix. It
-  also fills the `images`/`fonts`/`thumbnails` sections as plain file lists (`links = {}`).
+  scenes and class files, adds the entries/links that are missing (`missing`), reports entries
+  whose file is gone (`broken`, exit 3) or that nothing references (`stale`), and — only with
+  `--prune` — drops those. Without `--prune` it adds only and prints what it would drop. It merges
+  the file textually, like `index.lua`, and (re)fills the `images`/`fonts`/`thumbnails` sections as
+  plain file lists (`links = {}`), which are never link-checked.
 - **One writer at a time.** The Kwik editor re-renders `model.lua` whole from a template that
   carries only `videos` (SPEC.md §23.1.2), so it must be told to leave the file alone while the
   CLI owns it: `env.props.assetModelWrite = false` in `Solar2D/main.lua`. Until that flag ships,
-  `kwik asset` warns rather than pretending the sections survive.
+  `kwik asset check` warns rather than pretending the sections survive.
 - **Nothing is deleted.** `unlink` only removes the reference; a media file may be shared or
   expensive to regenerate, so `asset` has no delete verb.
 - Every verb takes `--json`; `link`/`unlink`/`sync` also take `--dry-run` and are all-or-nothing
-  across the selected pages and `model.lua`. `check` never writes and is the one that exits 3 on
-  an inconsistency.
+  across the selected pages and `model.lua`. `check` never writes and is the report that exits 3
+  on any finding; `sync` exits 3 only while a `broken` entry remains (i.e. unless `--prune`).
 
 ## Interaction dispatch (`kwik interact`)
 
@@ -707,30 +777,39 @@ exit 4 when it is unreachable. The route lives in the plugin (`kwik/server/index
 
 ### Simulator recording (`kwik record`)
 
-> **Not implemented yet.** Specified in **[SPEC.md](SPEC.md) §25** and designed in
-> [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md).
+> Implemented (ROADMAP 3.2–3.3). The contract is **[SPEC.md](SPEC.md) §25**; the design background
+> is [`docs/HANDOFF-recording.md`](docs/HANDOFF-recording.md).
 
 Record the Simulator to a video so an animation or interaction can be reviewed (and analyzed by
 an AI) afterwards. Like `screenshot`, the capture happens **inside** the Simulator — its server
-saves a PNG every frame — and the CLI reads the frames and assembles them with `ffmpeg`. No
-Screen Recording permission, no window chrome, exact stage pixels.
-
-Planned usage:
+captures a frame on a timer for `GET /api/recording/{start,stop,status}` — and the CLI reads the
+PNGs and assembles them with `ffmpeg`. No Screen Recording permission, no window chrome, exact
+stage pixels.
 
 ```bash
 $K record test/sample-books --book animation --page blink --fps 15 --seconds 3 --out /tmp/blink.mp4
-$K test test/e2e --record                 # one .kwik/logs/record/<page>.mp4 per page
+$K record --stop                         # stop and report a hand-run recording (no assembly)
+$K record --book animation --page blink --frames 60 --keep-frames --json
 ```
 
-The plugin side adds `GET /api/recording/{start,stop,status}` and `DELETE /api/recording`; the CLI
-waits `--seconds` (or `--frames`), stops the loop, runs `ffmpeg`, and deletes the frames unless
-`--keep-frames`. Exit 3 when the server or `ffmpeg` fails, exit 4 when the server is unreachable.
+- `--seconds <s>` (default 5) or `--frames <n>`; `--frames` wins. `maxFrames` is capped at 1800.
+  `--fps` defaults to 15 (60 will drop frames — `captureScreen` is synchronous).
+- Default `--out` is `<project>/.kwik/logs/recording.mp4`; an `.mov` output keeps H.264 in mov.
+  Missing `ffmpeg` is exit 3 with the frames kept (the directory is named).
+- `--json` prints `{path, frames, fps, requestedFps, seconds, bytes, frames_dir}`; the effective
+  `fps` and `frames` are reported, so dropped frames are visible but not a failure.
+- The frames are deleted after a successful assembly unless `--keep-frames`. Exit 3 when the
+  server or `ffmpeg` fails, exit 4 when the server is unreachable.
+- **`kwik test test/e2e --record`** records every e2e page: `--record` (with `--record-fps`, default
+  15, and `--record-hold`, default 2 s) makes `test/e2e/e2e_support.lua` record each page around its
+  `kwik run` and write `<project>/.kwik/logs/record/<page>.mp4`. The e2e result is unchanged; a
+  failed recording is a warning, not a page failure.
 
 ## Run, inspect, update
 
 ```bash
 $K doctor MyBook ; echo "exit=$?"        # all ok, exit 0
-$K update MyBook --dry-run               # "would run: bash update_kwik.sh", exit 0
+$K update MyBook --dry-run               # would install the newest plugin release, exit 0
 $K update MyBook                         # idempotent: "modules are up to date (20260518-1743)"
 $K update MyBook --exporter              # also refresh the .ccx
 $K run MyBook ; echo "exit=$?"
@@ -926,18 +1005,20 @@ SPEC.md            locked decisions, verified background, open questions
 
 ## Notes and rough edges
 
-- **`new` writes outside your project.** Module installation runs the template's
-  `update_kwik.sh`, which installs 4 skin files into the global
-  `~/Library/Application Support/Corona/Simulator/Skins`.
-- **`.kwik/project.json` and the `.ccx` are tracked** in the project's initial commit, so
-  `kwik update` reports the manifest as modified. That is accurate — it records the plugin
-  tag. `.kwik/logs/` is added to `.gitignore` so runs stay clean.
+- **`new` installs natively.** Module installation runs `kwik install` (the CLI's own installer:
+a pinned/digest-verified release, `Solar2D/lua_modules`, the 4 global skin files, and the
+recorded `plugin.digest`). There is no script installer any more — the template's `update_kwik.sh`
+/ `.bat` were retired and passing `--installer` is a usage error. The skins go to
+`~/Library/Application Support/Corona/Simulator/Skins`.
+- **The `.ccx` and the run log are gitignored.** `kwik new` appends `UXP/*.ccx` (the ~25 MiB
+exporter bundle) and `.kwik/logs/` to the project's `.gitignore` before the initial commit, so
+neither lands in git and `kwik update --exporter` / `kwik run` never dirty the tree. The
+**manifest stays tracked**: `kwik update` reporting `.kwik/project.json` as modified is accurate,
+since it records the plugin tag and digest.
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--json` for `new`/`doctor`/`update`
-  (#4, #8), `--yes` (#7), `--force`/`--no-skins` for `update` (#8, #15), exit codes 4 and 5 are
-  documented but never raised (#3), and Windows/Linux support.
+- **Not implemented yet** (tracked in `docs/ISSUES.md`): Windows/Linux support.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator

@@ -1,8 +1,7 @@
 -- lib.shell — running external commands.
 --
--- The CLI shells out to git, curl and the template's update_kwik scripts
--- (SPEC.md D-E). Quoting is platform-aware because a Windows build must still
--- work when it runs `cmd /c`.
+-- The CLI shells out to git and curl (SPEC.md D-E). Quoting is platform-aware
+-- because a Windows build must still work when it runs `cmd /c`.
 
 local log = require("lib.log")
 

@@ -242,6 +242,60 @@ body (exit 3), a silent dispatch (`--expect-events`, exit 3) and an unreachable
 one (exit 4). `host/http_test.go` covers the `kwik.http.request` binding
 directly.
 
+## `test/internal/editor/`
+
+`kwik editor` — the editor controller (`lua/lib/editor_controller.lua`), the
+headless JSONL session (`lua/lib/editor_session.lua`) and the command
+(`lua/commands/editor.lua`). The design is `../docs/EDITOR.md`; the test contract
+is `../docs/EDITOR-TESTING.md`.
+
+```
+editor/
+├── editor_support.lua   builds a throwaway project (no reference checkout needed)
+├── controller_spec.lua  attach/dispatch, target normalization, the catalog, writes
+├── required_spec.lua    a missing address is a usage error; find/close
+├── matrix_spec.lua      the §4.7 matrix: one happy + one diagnosed failure per row
+├── invariants_spec.lua  no fixed timers, result-or-raise, no print
+├── equality_spec.lua    controller data == the real `kwik <noun> --json` document
+└── cli_spec.lua         cli.main: `kwik editor …`, exit codes, the equality case
+```
+
+The live adapter (select/right-click/interact/screenshot) is stubbed in the **Go**
+tests — `test/go/editor_live_test.go` (httptest) and the protocol in
+`test/go/editor_test.go` — so `./kwik test` stays network- and Simulator-free. The
+argv layer of the headless session (`--out`, `--continue`, `--dry-run`, the bare
+`kwik editor` form) is `test/go/editor_cli_test.go`. `matrix_spec.lua`'s three
+rendered rows need the plugin template tree from `KWIK_SAMPLE_BOOKS` and skip with
+a reason without it, like the `layer`/`class` specs.
+`equality_spec.lua` and `cli_spec.lua` are the "one writer" guardrail: the
+controller's `data` must equal what `kwik layer get … --json` prints on the same
+project.
+
+## `test/internal/font/`
+
+`kwik font` — the pinned catalog and where `fetch` would put it (SPEC.md §27.3):
+
+```
+font/
+├── font_support.lua   two throwaway projects: one book (target resolves) and two (fallback)
+└── font_spec.lua      list shape, the target rule, --font selection, usage errors, dry run
+```
+
+`list` reads nothing but the catalog, so its specs need no project; every `fetch`
+here is `--dry-run`, so no spec downloads a font and none needs the network
+(`font_spec.lua` asserts that a dry run creates neither the target directory nor
+a file in it).
+
+The download half is `test/go/font_test.go`: an `httptest` stub serves the
+pinned paths and the spec patches `lib.fonts.catalog` so one entry expects the
+stub's digest (the stub cannot serve the real 146 KB font). It asserts that the
+first fetch writes the pinned bytes, the second is `skipped` **without a
+request** (the digest of the file on disk, via `kwik.fs.sha256`), that `--force`
+re-downloads and that bytes the catalog does not pin are exit 4 with no file
+left behind. `KWIK_TEST_FONT_BASE` is **test-only**: it replaces each catalog entry's
+scheme+host, so the stub stands in for the origin while the CLI still asks for
+the pinned path. Nothing in `kwik help` or `README.md` mentions it.
+
 ## `test/specs/interaction/`
 
 Command actions (`kwik command`) on the reference **`interaction`** book, laid out like

@@ -354,6 +354,28 @@ function M.render(root, class, layer_name, opts)
     end
   end
 
+  -- `--asset` fills the class's file reference: `properties.url`,
+  -- `properties.filename`, `properties.sheetInfo`, `audioProps.filename`,
+  -- `textProps.sentenceDir` … (SPEC.md §23.4, §23.6). The override merges into
+  -- the defaults' table, so every other key the template renders survives.
+  if opts and opts.tables then
+    for name, values in pairs(opts.tables) do
+      context[name] = context[name] or {}
+      for key, value in pairs(values) do
+        context[name][key] = value
+      end
+    end
+  end
+
+  -- `--type` and similar top-level template fields (the page `audio` component
+  -- renders `type = "{{type}}"`, which is unrelated to the short/long/sync
+  -- subclass — SPEC.md §23.4).
+  if opts and opts.fields then
+    for key, value in pairs(opts.fields) do
+      context[key] = value
+    end
+  end
+
   -- the class animates or reacts to this layer
   local properties = context.properties or {}
   properties.target = layer_name

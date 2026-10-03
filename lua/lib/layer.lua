@@ -163,6 +163,25 @@ function M.shape_dir(root)
   return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/shape"
 end
 
+-- layer_dir(root) -> the plugin's `pageX/layer` template directory
+function M.layer_dir(root)
+  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/layer"
+end
+
+-- nested_index(root) -> source | nil, reason
+--
+-- The module stub the exporter writes into a nested layer's directory
+-- (`layers/<parent>/index.lua`, SPEC.md §26.5). It has no placeholders, so it
+-- is read verbatim.
+function M.nested_index(root)
+  local path = M.layer_dir(root) .. "/index.lua"
+  local template = kwik.fs.read(path)
+  if not template then
+    return nil, "template missing: " .. path
+  end
+  return template
+end
+
 -- render(root, template_name, context) -> source | nil, reason
 function M.render(root, template_name, context)
   local path = M.shape_dir(root) .. "/" .. template_name .. ".lua"

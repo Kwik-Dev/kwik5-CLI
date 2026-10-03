@@ -1,9 +1,8 @@
 -- commands/new — create a project from the template.
 --
 -- Pipeline (SPEC.md §6):
---   clone --depth 1  ->  strip  ->  install modules via the template's
---   update_kwik script  ->  fetch the Photoshop exporter  ->  write the manifest
---   ->  one initial commit.
+--   clone --depth 1  ->  strip  ->  install modules (the native `kwik install`)
+--   ->  fetch the Photoshop exporter  ->  write the manifest  ->  one initial commit.
 --
 -- Two shapes, depending on the target:
 --
@@ -16,6 +15,7 @@
 --                            project whose earlier `kwik new` failed partway.
 
 local args = require("lib.args")
+local install = require("lib.install")
 local log = require("lib.log")
 local project = require("lib.project")
 local release = require("lib.release")
@@ -31,6 +31,41 @@ local ALWAYS_STRIP = { ".github", "img", "UXP/kwik-exporter" }
 
 local function opts(cwd)
   return { cwd = cwd }
+end
+
+-- install_modules(dir) -> the installer's record | raises
+--
+-- Step 4 (SPEC.md §27.2): the native installer resolves the release, verifies
+-- the asset, swaps the plugin tree, copies lua_modules and installs the skins;
+-- `kwik new` *is* the user asking for a project, so it installs without the
+-- approval prompt the bare `kwik install` shows (the equivalent of `--yes`).
+--
+-- The returned table is the record the installer wrote into the manifest it was
+-- given (plugin.tag, plugin.digest and plugin.installedAt) — step 6 copies it
+-- into the manifest this command writes. A record rather than the manifest,
+-- because a new project has no manifest file yet.
+--
+-- A failure keeps the installer's own exit code (4 network, 5 no usable asset,
+-- 8 install) and its diagnosis, with `new`'s next step appended: only the
+-- install is left to fix, because the checkout is kept.
+local function install_modules(dir)
+  local record = {}
+  local ok, result = pcall(install.install, dir, {
+    manifest = record,
+    approve = function()
+      log.note("installing without a prompt: kwik new is the request")
+      return true
+    end,
+  })
+  if not ok then
+    if type(result) == "table" and result.kwikError then
+      log.failure(result.code, result.message,
+        (result.hint and (result.hint .. " — ") or "")
+          .. "the checkout was kept at " .. dir .. "; fix the cause, then run: kwik update " .. dir)
+    end
+    error(result, 0) -- not a diagnosed failure: a CLI bug (exit 10)
+  end
+  return record
 end
 
 local function dir_is_empty(path)
@@ -76,6 +111,12 @@ local function merge_template(tmp, dir)
 end
 
 function M.run(ctx)
+  -- --json is the machine-readable contract: nothing but the JSON document on
+  -- stdout (ISSUES #4). Progress stays useful otherwise.
+  if ctx.flags.json == true then
+    log.set_quiet(true)
+  end
+
   local name = ctx.positional[1]
   if name == nil or name == "" then
     log.failure(1, "kwik new needs a project name", "usage: kwik new <project-name>")
@@ -89,6 +130,9 @@ function M.run(ctx)
   local dry_run = args.bool(ctx, "dry-run")
   local with_modules = not args.bool(ctx, "no-modules")
   local with_exporter = not args.bool(ctx, "no-exporter")
+  -- `--installer` was removed with the template's script (Q5); the native
+  -- installer is the only path.
+  install.reject_removed(ctx)
 
   local target_is_empty = dir_is_empty(dir)
   if not target_is_empty and not force then
@@ -122,10 +166,9 @@ function M.run(ctx)
       log.note("would clone directly into %s", dir)
     end
     log.note(
-      "then strip %s, git %s, install modules: %s, exporter: %s",
+      "then strip %s, git %s, install modules and fetch the exporter: %s",
       table.concat(ALWAYS_STRIP, " "),
       gitmode,
-      tostring(with_modules),
       tostring(with_exporter)
     )
     return 0
@@ -185,25 +228,22 @@ function M.run(ctx)
     log.ok("removed %s", table.concat(removed, ", "))
   end
 
+  -- A kept clone's only remote is the template, so a `git push` from the new
+  -- project would target the template. Rename it: the history and the template
+  -- stay reachable, but never as the default push target (ISSUES #9).
+  if not merge_mode and gitmode == "keep" and not had_git then
+    if shell.run("git remote rename origin template", opts(dir)) == 0 then
+      log.ok("renamed the template remote to 'template' (origin is free for your own repository)")
+    end
+  end
+
   -- 4. modules --------------------------------------------------------------
+  -- `installed` is the installer's record (plugin.tag/digest); step 6 copies it
+  -- into the manifest it writes. `--no-modules` skips the step entirely.
+  local installed = {}
   if with_modules then
     log.step("installing modules (downloads the latest plugin release)")
-    local code = shell.stream(release.installer_command(), opts(dir))
-    if code ~= 0 then
-      local reason, advice = release.diagnose_install_failure(dir)
-      log.failure(
-        8,
-        "module installation failed (update_kwik exit code " .. code .. ")" .. (reason and (": " .. reason) or ""),
-        advice or ("the checkout was kept at " .. dir .. "; fix the cause, then run: kwik update " .. dir)
-      )
-    end
-    if not kwik.fs.is_file(dir .. "/Solar2D/lua_modules/kwiksher/kwik.lua") then
-      log.failure(
-        8,
-        "update_kwik finished but Solar2D/lua_modules/kwiksher/kwik.lua is missing",
-        "run it manually to see what happened: cd " .. dir .. " && sh update_kwik.sh"
-      )
-    end
+    installed = install_modules(dir)
     log.ok("modules installed")
   end
 
@@ -221,13 +261,26 @@ function M.run(ctx)
   end
 
   -- 6. manifest -------------------------------------------------------------
-  local latest = release.latest()
+  -- What step 4 installed (SPEC.md §27.2 step 6, ISSUES #23): the tag the
+  -- release resolved to, and the verified asset digest and install time.
+  -- `--no-modules` installs nothing, so the release channel supplies the tag
+  -- alone, the way it always did, and there is no digest or install time to
+  -- record.
+  local recorded = installed.plugin or {}
+  local plugin_tag = recorded.tag
+  if not plugin_tag then
+    local latest = release.latest()
+    plugin_tag = latest and latest.tag or nil
+  end
   local simpath = sim.resolve({})
 
   -- `kwik run` writes its log here. Ignoring the log directory keeps the tree
   -- clean after a run without untracking the manifest, and this line is picked
-  -- up by the initial commit below.
-  project.ensure_gitignored(dir, project.LOG_DIR .. "/")
+  -- up by the initial commit below. The exporter bundle is ~25 MiB, so it is
+  -- ignored too — unconditionally, so a `.ccx` installed later (or refreshed by
+  -- `kwik update --exporter`) also stays out of the tree (ISSUES #16).
+  project.ensure_gitignored(dir, project.LOG_IGNORE)
+  project.ensure_gitignored(dir, project.EXPORTER_IGNORE)
 
   local manifest = {
     manifestVersion = project.MANIFEST_VERSION,
@@ -236,7 +289,12 @@ function M.run(ctx)
     createdAt = project.stamp(),
     updatedAt = project.stamp(),
     template = { repo = release.REPO, url = template, ref = ref, commit = commit },
-    plugin = { source = release.REPO, tag = latest and latest.tag or nil },
+    plugin = {
+      source = release.REPO,
+      tag = plugin_tag,
+      digest = recorded.digest,
+      installedAt = recorded.installedAt,
+    },
     exporter = exporter_file and { file = exporter_file } or nil,
     solar2d = simpath and { path = simpath, log = project.LOG_FILE } or nil,
   }

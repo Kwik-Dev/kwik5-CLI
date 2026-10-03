@@ -1,7 +1,8 @@
 -- commands/doctor — check the environment and the project.
 --
 -- Every check prints ok / warn / fail with the next step. Exit 0 when healthy,
--- 2 when any check failed (SPEC.md §9).
+-- 2 when any check failed (SPEC.md §9). --json emits the same checks as a
+-- machine-readable document (ISSUES #8).
 
 local args = require("lib.args")
 local log = require("lib.log")
@@ -21,23 +22,77 @@ local SKINS = {
 
 function M.run(ctx)
   local root = ctx.positional[1] or "."
+  local json = ctx.flags.json == true
   local failures = 0
+  local checks = {}
 
-  local function ok(fmt, ...) log.ok(fmt, ...) end
-  local function warn(fmt, ...) log.warn(fmt, ...) end
+  -- --json is the machine-readable contract: nothing but the JSON document on
+  -- stdout (ISSUES #8).
+  if json then
+    log.set_quiet(true)
+  end
+
+  local current = nil
+
+  local function start(name)
+    current = { name = name, status = "ok", notes = {} }
+    checks[#checks + 1] = current
+  end
+
+  local function note(fmt, ...)
+    local msg
+    if select("#", ...) > 0 then
+      msg = string.format(fmt, ...)
+    else
+      msg = tostring(fmt)
+    end
+    current.notes[#current.notes + 1] = msg
+    log.note("%s", msg)
+  end
+
+  local function ok(fmt, ...)
+    current.status = "ok"
+    current.message = string.format(fmt, ...)
+    log.ok(fmt, ...)
+  end
+
+  local function warn(fmt, ...)
+    current.status = "warn"
+    current.message = string.format(fmt, ...)
+    log.warn(fmt, ...)
+  end
+
   local function bad(fmt, ...)
     failures = failures + 1
+    current.status = "fail"
+    current.message = string.format(fmt, ...)
     log.fail(fmt, ...)
   end
 
   log.step("environment")
 
+  start("git")
   if shell.run("git --version") == 0 then
     ok("git is available")
   else
     bad("git is not available on PATH")
   end
 
+  -- `kwik psd new` runs the bundled PSD tool through python3 (SPEC.md §27.4);
+  -- a missing interpreter is a warn, not a failure, since nothing else needs it.
+  start("python3")
+  if shell.run("python3 --version") == 0 then
+    ok("python3 is available (kwik psd new)")
+    if shell.run('python3 -c "import psd_tools, PIL, yaml, numpy"') ~= 0 then
+      warn("python3 is present but the PSD packages are not importable")
+      note("install them: pip3 install psd-tools pillow pyyaml numpy")
+    end
+  else
+    warn("python3 is not available; `kwik psd new` needs it")
+    note("install Python 3 and the PSD packages: pip3 install psd-tools pillow pyyaml numpy")
+  end
+
+  start("simulator")
   local simpath, source = sim.resolve({ flag = args.value(ctx, "solar2d") })
   if simpath and kwik.fs.is_file(simpath) then
     ok("Solar2D Simulator: %s (%s)", simpath, source)
@@ -46,30 +101,44 @@ function M.run(ctx)
   else
     bad("Solar2D Simulator not found")
     for _, c in ipairs(sim.candidates()) do
-      log.note("looked for: %s", c)
+      note("looked for: %s", c)
     end
-    log.note("set KWIK_SOLAR2D_PATH or pass --solar2d <path>")
+    note("set KWIK_SOLAR2D_PATH or pass --solar2d <path>")
+  end
+
+  -- The release check and the `--installer script` fallback shell out to curl,
+  -- so a missing curl must not read as a network failure (ISSUES #5).
+  start("curl")
+  if shell.available("curl") then
+    ok("curl is available")
+  else
+    warn("curl is not available; the release channel and --installer script need it")
+    note("the native installer (kwik install / kwik update) does not need curl")
   end
 
   log.step("project")
   local manifest = project.load(root)
   if not manifest then
+    start("project")
     warn("%s is not a kwik project (no %s)", root, project.FILE)
-    log.note("create one with: kwik new <name>")
+    note("create one with: kwik new <name>")
   else
+    start("main.lua")
     if kwik.fs.is_file(root .. "/Solar2D/main.lua") then
       ok("Solar2D/main.lua is present")
     else
       bad("Solar2D/main.lua is missing from %s", root)
     end
 
+    start("modules")
     if kwik.fs.is_file(root .. "/Solar2D/lua_modules/kwiksher/kwik.lua") then
       ok("Kwik modules are installed")
     else
       bad("Kwik modules are not installed")
-      log.note("run: kwik update %s", root)
+      note("run: kwik update %s", root)
     end
 
+    start("skins")
     local skins = kwik.skins_dir()
     local missing = {}
     for _, name in ipairs(SKINS) do
@@ -81,20 +150,27 @@ function M.run(ctx)
       ok("Simulator skins are installed")
     else
       warn("%d skin file(s) missing from %s", #missing, skins)
-      log.note("run: kwik update %s", root)
+      note("run: kwik update %s", root)
     end
 
+    start("exporter")
     if manifest.exporter and manifest.exporter.file then
       if kwik.fs.is_file(root .. "/" .. manifest.exporter.file) then
         ok("Photoshop exporter is in %s", manifest.exporter.file)
       else
         warn("exporter %s is missing", manifest.exporter.file)
-        log.note("run: kwik update %s --exporter", root)
+        note("run: kwik update %s --exporter", root)
       end
+    else
+      current.status = "skip"
+      current.message = "no Photoshop exporter recorded"
     end
   end
 
+  start("release")
   if args.bool(ctx, "offline") then
+    current.offline = true
+    current.message = "release channel not checked (--offline)"
     log.step("release channel (skipped: --offline)")
   else
     log.step("release channel")
@@ -105,16 +181,40 @@ function M.run(ctx)
       ok("latest release %s publishes kwik5-plugin.tgz", tostring(latest.tag))
     else
       bad("latest release %s has no kwik5-plugin.tgz asset", tostring(latest.tag))
-      log.note("module installation will fail until the release is fixed")
+      note("module installation will fail until the release is fixed")
     end
 
     if latest and manifest and manifest.plugin then
       local installed = tostring(manifest.plugin.tag)
       if latest.tag and installed ~= tostring(latest.tag) then
         warn("modules are at %s, latest is %s", installed, tostring(latest.tag))
-        log.note("run: kwik update %s", root)
+        note("run: kwik update %s", root)
+      end
+
+      -- The recorded digest catches a re-uploaded asset under the same tag
+      -- (ISSUES #23). A mismatch is a warn, not a failure: the fix is the same
+      -- `kwik update`, and the modules check above is what fails when nothing is
+      -- installed at all. A manifest written by the script installer records no
+      -- digest, so there is nothing to compare there.
+      local digest = manifest.plugin.digest
+      if digest and latest.digest and digest ~= latest.digest then
+        warn("the installed plugin digest %s does not match release %s's %s",
+          tostring(digest):sub(1, 12), tostring(latest.tag), tostring(latest.digest):sub(1, 12))
+        note("the same tag was re-uploaded; run: kwik update %s", root)
       end
     end
+  end
+
+  if json then
+    print(kwik.json_encode({
+      ok = failures == 0,
+      failures = failures,
+      checks = checks,
+    }))
+    if failures > 0 then
+      return 2
+    end
+    return 0
   end
 
   print("")
