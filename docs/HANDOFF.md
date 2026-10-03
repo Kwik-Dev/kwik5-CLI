@@ -4,42 +4,40 @@ Read this first, then `../README.md` (usage) → `../SPEC.md` (design) → `ISSU
 Paths in this document are relative to the repository root unless they start with `docs/`; this
 handoff lives in `docs/`.
 
-**State as of 2026-10-02.** `main` = Phase 0 only. Phases 1–7 are implemented on **pushed**
-branches, **not merged** (see §2). The stack is `feat/asset` → `feat/record` →
-`feat/nested-layers` → `chore/polish` → `feat/editor` → `feat/utilities`.
+**State as of 2026-10-03.** `main` = `acd5d70`. **Phases 0–7 are landed on `main`** — phases 1–7
+were merged on 2026-10-03 (PRs #16/#17, then the whole Phase 2–7 stack as merge commits), and the
+GitButler workspace's merged branches were removed. Every CLI-side `ISSUES.md` entry is closed; see
+§8 for the little that is left.
 
-- **Phase 1 — the documented CRUD family** (`feat/crud-completion`, PR #16): `page`/`book remove`,
-  `book`/`page`/`layer rename`.
-
-- **Phase 2 — asset library** (`feat/asset`): `asset show`/`list`/`check`/`link`/`unlink`/`sync`
-  (incl. page-level `--class audio`), the `model.lua` writer, and `layer add/set --asset`.
-- **Phase 3 — `kwik record`** (`feat/record`): the plugin routes (`a1b1485`) + the capture-timer
-  fix (`4716602`), the CLI `kwik record`/ffmpeg, and `kwik test test/e2e --record`. Real-Simulator
-  verified: 36 frames over 3 s, one multi-frame `.mp4` per e2e page.
-- **Phase 4 — structural scene work** (`feat/nested-layers`): **4.1** nested layers (SPEC §26:
-  scene `children`, `layer add --parent`, `parent/child` addressing, `target = "readMe/en"`, the
-  reference `interaction/button` nesting) and **4.2** `layer get`/`diff` other-side class
-  discovery + `--summary`, and `command diff --against`.
-
-- **Phase 5 — polish** (`chore/polish`): exit codes **4**/**5** are now raised (#3), `new --json`
-  is pure JSON and `doctor`/`update` gained `--json` (#4/#8), `page add --layer` reports
-  `source = "exporter"`, and the lunatest runner sorts suites (deterministic order; `zz_` last by
-  guarantee).
-- **Phase 6 — `kwik editor`** (`feat/editor`): the **editor controller**. `lua/lib/{layer,command,asset}_ops.lua`
-  extracted from the three commands (now thin wrappers; 27 goldens pin `--json` byte-for-byte),
+- **Phase 1 — the documented CRUD family** (PR #16): `page`/`book remove`, `book`/`page`/`layer
+  rename`.
+- **Phase 2 — asset library**: `asset show`/`list`/`check`/`link`/`unlink`/`sync` (incl. page-level
+  `--class audio`), the `model.lua` writer, and `layer add/set --asset`.
+- **Phase 3 — `kwik record`**: the plugin routes + the capture-timer fix, the CLI `kwik record`/ffmpeg,
+  and `kwik test test/e2e --record`. Real-Simulator verified: 36 frames over 3 s, one multi-frame
+  `.mp4` per e2e page.
+- **Phase 4 — structural scene work**: **4.1** nested layers (SPEC §26: scene `children`,
+  `layer add --parent`, `parent/child` addressing, `target = "readMe/en"`, the reference
+  `interaction/button` nesting) and **4.2** `layer get`/`diff` other-side class discovery +
+  `--summary`, and `command diff --against`.
+- **Phase 5 — polish**: exit codes **4**/**5** are raised (#3), `new --json` is pure JSON and
+  `doctor`/`update` gained `--json` (#4/#8), `page add --layer` reports `source = "exporter"`, and
+  the lunatest runner sorts suites (deterministic order; `zz_` last by guarantee).
+- **Phase 6 — `kwik editor`**: the **editor controller**. `lua/lib/{layer,command,asset}_ops.lua`
+  extracted from the three commands (thin wrappers; 27 goldens pin `--json` byte-for-byte),
   `lua/lib/editor_controller.lua` (offline catalog + `lib/http` live adapter), `kwik editor` +
-  `lua/lib/editor_session.lua` (JSONL), and the test matrix. Plugin side (`~/GitHub/kwik5-plugin`
-  branch `feat/editor-controller`, **pushed**): `kwik/editor/controller/api.lua` (an adapter over
-  `interactionManager`), the panel seam (`editor.api`/`kwikGlobal.editorApi`/`props.api`/`harness.api`),
-  and the `test.helper` decoupling. **B.2 (live preview) was dropped** (D12: a scene/router update
-  needs a Simulator reload). The `Solar2D/Test` suite and its `helper.lua` are **preserved as-is by
-  decision**.
-- **Phase 7 — utility commands** (`feat/utilities`): `kwik font [list|fetch]` (a pinned, sha256-verified
-  catalog), `kwik.archive.extract` + `kwik.fs.sha256` (host), `kwik install` (the native module/skins
-  installer; **D-E revised**, approval prompt + `--yes`), `kwik new`/`kwik update` wired to it, and
-  `kwik psd [new|check]` (native check + the bundled Python tool). SPEC §27 / `docs/UTILITIES.md`.
+  `lua/lib/editor_session.lua` (JSONL), and the test matrix. Plugin side (still branch
+  `feat/editor-controller`, not in the released tarball): `kwik/editor/controller/api.lua`, the panel
+  seam, and the `test.helper` decoupling. **B.2 (live preview) dropped** (D12); the `Solar2D/Test`
+  suite and its `helper.lua` are preserved as-is by decision.
+- **Phase 7 — utility commands**: `kwik font [list|fetch]` (pinned, sha256-verified catalog),
+  `kwik.archive.extract` + `kwik.fs.sha256` (host), `kwik install` (native module/skins installer;
+  approval prompt + `--yes`), the `new`/`update` wiring, and `kwik psd [new|check]`. SPEC §27 /
+  `docs/UTILITIES.md`.
 
-**Test coverage: 524 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test`).
+**Test coverage: 585 pass, 0 failed, 0 error, 3 skipped** (`go test ./...` + `./kwik test` with the
+reference checkout; the reference-gated specs skip without it). CI runs both suites
+(`.github/workflows/ci.yml`).
 **Design docs** — `docs/EDITOR.md` is the `kwik editor` design (the editor controller, the JSONL
 protocol, the live transport; §9 records the first-draft review corrections, Appendix A the control
 surface, Appendix B the `helper.lua` critique) and `docs/EDITOR-TESTING.md` its test contract;
@@ -62,23 +60,24 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 | | |
 |---|---|
 | Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
-| `main` | `77e76fe` = `origin/main` — **Phase 0 merged** (PRs #12/#13/#15) |
-| Open PRs | **#16** `feat/crud-completion` → main (Phase 1: `page`/`book remove`, `book`/`page`/`layer rename`); **#17** `fix/class-render` → main (generator-side valid Lua for `sprite`/`sync`/`canvas`/`scroll`/`joint`) |
-| Local branches | one stack: `feat/asset` (2) → `feat/record` (3) → `feat/nested-layers` (4) → `chore/polish` (5) → `feat/editor` (6) → `feat/utilities` (7); plus `docs/handoff`. **All pushed**; the only open PRs are #16/#17. |
+| `main` | `acd5d70` = `origin/main` — Phase 0 + PRs #16/#17 + the merged Phase 2–7 stack (2026-10-03) |
+| Open PRs | none |
+| Local branches | none — the workspace's applied branches were all removed once merged upstream |
 | Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
-| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `4716602` — the recording routes + the `-1` timer fix and the `canvas`/`scroll`/`joint`/`video_png` template fixes; plus **branch `feat/editor-controller`** (`d9c5680` A.1 + `475c46f` B.1 + `6be1b66` test.helper decoupling, **pushed**) = `kwik/editor/controller/api.lua` + the panel seam. `test/sample-books/…/kwiksher` is a **symlink** to it (§5 gotcha 20) |
-| Tests | `go test ./...` ok; `./kwik test` → **311 pass on `main`**, **524** with the Phase 2–7 branches applied (`feat/crud-completion` is 373); `./kwik test test/e2e` drives the real Simulator |
-| Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done**); `docs/ISSUES.md` = the defect list (the Highs are the upstream plugin fixes #24–#29, #33 fixed); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |
+| Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `3863a31` — recording routes + the `-1` timer fix, `a1b1485` (#24/#30–#32), `bd95508` (#28) and the `video_png` component fix (#27); the **re-uploaded** `kwik5-plugin.tgz` (`953388ba…`) carries them. **Branch `feat/editor-controller`** (`6be1b66`) = `kwik/editor/controller/api.lua` + the panel seam (not in the released tarball). `test/sample-books/…/kwiksher` is a **symlink** to the checkout (§5 gotcha 20) |
+| Tests | `go test ./...` ok; `./kwik test` → **585 pass, 0 failed, 3 skipped** with the reference checkout (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. `./kwik test test/e2e` drives the real Simulator |
+| Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done and landed**); `docs/ISSUES.md` = the defect list (CLI-side entries closed; the open ones are upstream template/plugin: #1, #17–#20); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |
 
-**This session** — Phases 6 and 7. Phase 6 (`feat/editor`): extracted `lua/lib/{layer,command,asset}_ops.lua`,
-built `lua/lib/editor_controller.lua` (offline + live), `kwik editor` + `lua/lib/editor_session.lua`, and
-the test matrix; on the plugin side (`feat/editor-controller`, pushed) added `kwik/editor/controller/api.lua`,
-the panel seam, and decoupled the plugin from `test.helper`. B.2 was dropped (D12); the `Solar2D/Test`
-suite is preserved as-is. Phase 7 (`feat/utilities`): `kwik font`, `kwik.archive.extract`/`kwik.fs.sha256`,
-`kwik install` (D-E revised), the `new`/`update` wiring, and `kwik psd` (SPEC §27 / `docs/UTILITIES.md`).
-The plugin also carries the recording routes and the `canvas`/`scroll`/`joint`/`video_png` fixes. **#3**,
-**#4**, **#33** fixed; #27 and #29 are fixed in the generator on `feat/run-http-server`-era work and
-`fix/class-render` (PR #17), with #27 also merged plugin-side; the two open PRs are #16/#17.
+**This session** — landed the work: PRs #16/#17 merged, the Phase 2–7 stack merged onto `main`
+(`acd5d70`, merge commits), the workspace branches removed. Along the way: `--installer` removed
+(native installer only), `kwik run --http-server`, the nameless-interact-event fix, `http.download`
+resume, CI + GoReleaser + `install.sh`, the exporter `.ccx` gitignored, and the ISSUES backlog closed.
+The plugin's `#27` fix was merged to `develop` and the `kwik5-plugin.tgz` asset re-uploaded.
+
+**This session** — landed the stack (see §2), and closed the CLI-side backlog: `--installer`
+removed with the template's scripts (Q5), `kwik run --http-server` (Q30), `layer rename` ported into
+`lib/layer_ops`, the interact nameless-event fix, `http.download` resume, CI + release packaging,
+and the `.ccx` gitignore. The plugin `#27` fix is on `develop` and in the re-uploaded tarball.
 
 ## 3. What works today (implemented and verified)
 
@@ -239,8 +238,9 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
 ### Test status
 
 `go test ./...` — **2 packages ok**, `go vet`/`gofmt` clean.
-`./kwik test` — **524 passed, 0 failed, 0 error(s), 3 skipped** with the Phase 2–7 branches
-applied; `311` on `main`. Every spec also passes **on its own**. `./kwik test test/e2e` — the real
+`./kwik test` — **585 passed, 0 failed, 0 error(s), 3 skipped** with the reference checkout
+(`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. Every spec also passes
+**on its own**. `./kwik test test/e2e` — the real
 Simulator (not in the default scan); the last run on `test/sample-books` was **18 passed / 1 failed**,
 the failure being that scratch project's own missing `book/assets` (its git shows ~160 deleted
 files), not a CLI defect.
@@ -306,10 +306,13 @@ checks added previously):
 
 ## 4. What is only spec'd (no code yet)
 
+Nothing — every spec through §27 is implemented and on `main`. The rows below are kept as the
+per-spec status.
+
 | Spec | Scope | Questions |
 |---|---|---|
-| §20 | `kwik page remove`, `kwik book remove`, the `.bak` policy — implemented on `feat/crud-completion` (PR #16) | Q19–Q24 |
-| §21 | `kwik book`/`page`/`layer rename` — ports the editor's rename templates; implemented on `feat/crud-completion` (PR #16) | Q25–Q29 |
+| §20 | **done** — `kwik page remove`, `kwik book remove`, the `.bak` policy | Q19–Q24 |
+| §21 | **done** — `kwik book`/`page`/`layer rename` (ports the editor's rename templates) | Q25–Q29 |
 | §22 | done (`interact`/`request`/`screenshot`); `--http-server` now sets `env.props.httpServer` (Q30 resolved) | Q30 resolved |
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
@@ -356,9 +359,9 @@ These cost real time. All were hit in this or the previous session.
 3. **`git add -A <pathspec>` that matches an ignored path exits 1 but still stages the rest.**
    Don't chain it with `&&` — a following `git status`/`commit` will be skipped or run on a stale
    file. Stage explicit paths.
-4. **Direct pushes to `main` are blocked by the harness.** Work on a branch; the previous session
-   used `gh pr create … --body-file <file>` → `gh pr merge --rebase --delete-branch`. This
-   session's branch is **local only**.
+4. **`main` accepts direct pushes here.** `but land <branch> --yes` (and `git push origin HEAD:main`)
+   both worked on 2026-10-03; the old "blocked by the harness" note no longer held. A change that
+   should be reviewed first still goes through `gh pr create` → `gh pr merge --rebase`.
 5. **The `gh_create_pr` tool does not work** (wants `.pi/settings.json` with a
    `githubOrchestrator` key). Use the `gh` CLI.
 6. **Every `gh` call on this private repo needs the keyring login**; the active PAT cannot see the
@@ -555,10 +558,12 @@ These cost real time. All were hit in this or the previous session.
 
 **Upstream facts**
 
-- **Plugin source `~/GitHub/kwik5-plugin` @ `develop`** (pushed this session): `bd95508`
-  `resources/template/components/pageX/shape/new_image.lua` now calls `M:setProps` (was
+- **Plugin source `~/GitHub/kwik5-plugin` @ `develop` = `3863a31`**: `bd95508`
+  `resources/template/components/pageX/shape/new_image.lua` calls `M:setProps` (was
   `setPropsFromDisplayObject`, no scale); `87e0ffd` adds `GET /api/screenshot` to
-  `kwik/server/index.lua`. The interaction endpoint is `kwik/server/controller/interactionManager.lua`
+  `kwik/server/index.lua`; `a1b1485` fixes the `canvas`/`scroll`/`joint` templates and the
+  `video_png` component (#24/#27/#30–#32). The interaction endpoint is
+  `kwik/server/controller/interactionManager.lua`
   (routes wired in `doPost.lua`: `/api/interaction/{dispatch,sequence}`). The endpoint spec is
   `kwik/server/SPEC_interaction_endpoint.md`; its acceptance harness is
   `Solar2D/Test/verify_interaction_endpoint.py` in `~/GitHub/kwik5-sample-books` (untracked there).
@@ -579,85 +584,46 @@ These cost real time. All were hit in this or the previous session.
 
 ## 7. Open work
 
-`ISSUES.md`: the open **Highs are the upstream plugin defects #24–#29** (#28 is fixed upstream but
-unreleased); the Medium/Low list is the Phase 5 polish backlog; #2/#6/#21/#33 fixed; #1 (release
-pipeline) parked. The ones most worth doing:
+**Nothing CLI-side.** Every `ISSUES.md` entry is closed and merged (#5–#16, #22, #23, #28
+fixed/resolved). What remains is upstream: **#1** (the template's release workflow does not build
+`kwik5-plugin.tgz`), **#17–#20** (template scripts/skins, now largely moot since the CLI no longer
+runs the scripts), and the plugin's `feat/editor-controller` branch (not merged, not in the released
+tarball).
 
-**Layer fidelity / inspection (this session's findings — the most valuable next work):**
+Notes kept for future work:
 
-- **Nested layers.** **Done** — SPEC.md §26 / ROADMAP 4.1: the scene model, `layer add --parent`,
-  `parent/child` addressing, and the class `target` are implemented, and the `interaction/button`
-  spec builds the reference's nesting.
-- **Class ↔ actionCommand check.** **Done (Phase 0.3)** — `book new`/`page add`/`layer add` validate
-  a class's `M.actions` against the page's commands (`lib.binding`) and `layer get` reports them.
-- **`layer get`/`diff` other-side classes** — **done (4.2)**: each side's own scene supplies its
-  class list and the union is compared, so a reference-only class is reported; `--summary` prints
-  or compares each class's `M.properties`/`M.actions` semantically rather than by bytes. Nested
-  paths are handled too (§26).
-- **`kwik command diff <name> --against <project>`** — **done (4.2)**: the command's module and its
-  `ActionCommand.model` are unified-diffed between two projects, like `layer diff`.
-- **`--expect-events` was fooled by a nameless event.** **Done** — `sceneEvents = [""]` is not
-  evidence in either direction now (SPEC §22.4; `TestInteractNamelessEventIsNotEvidence`).
-- **Q30** — **done**: `kwik run --http-server` writes `env.props.httpServer = true` in
-  `Solar2D/main.lua` (SPEC §8 / §22.8, Q30 resolved), idempotent, exit 3 when the assignment is
-  absent. The live-endpoint tests no longer need a hand edit.
-- **Endpoint quirks (plugin side):** `sceneEvents` comes back `[""]` (captures `params.name` of the
-  relay, not the action), and `error` is the string `"nil"`. `evidence`/`silent` are the reliable
-  fields.
-
-**Repo / ISSUES:**
-
-- **#3** — **fixed**: exit codes 4 (API unreachable) and 5 (release has no plugin asset) are now
-  raised by `new`/`update`.
-- **#22** — **resolved**: the native installer is the default, so a stale `update_kwik.sh` never
-  runs and `new --force` on an old project installs cleanly
-  (`TestNewForceSurvivesAStaleInstallerScript`). The `--installer script` fallback is gone (Q5),
-  so nothing runs the script at all.
-- **#23** — **fixed**: the installer records `plugin.digest`, `doctor` compares it, and a
-  re-uploaded asset under the same tag is visible.
-- Done: `page add --layer` now reports `source = "exporter"` the way `layer add` does
-  (`lua/lib/scaffold.lua`), and the test runner sorts lunatest suites (deterministic order).
-- Not in ISSUES: **`animation/linear`'s imported `eventPlay` command targets a layer the page does
-  not have.** `commands/linear/eventPlay.lua` does `UI.animations["rect_0_linear4center"]`, but
-  the scene declares only `class = { "linear" }` (`linear4center` is commented out in the
-  reference too), so the animation is `nil`. It does not fire on page open — `test/e2e` passes —
-  and it breaks when the command runs. A page-contract check (every scene command resolving to an
-  animation/layer the page has) would catch it; so would dropping the unused command in the spec.
+- **Endpoint quirks (plugin side):** `sceneEvents` comes back `[""]` (the relay's `params.name`, not
+  the action) and `error` is the string `"nil"`; `evidence`/`silent` are the reliable fields. The CLI
+  treats an empty event name as no evidence (SPEC §22.4).
+- **Not in ISSUES — `animation/linear`'s imported `eventPlay` command** targets
+  `rect_0_linear4center`, which the page's scene does not declare (`linear4center` is commented out
+  in the reference too), so the animation is `nil` when the command runs. A page-contract check
+  (every scene command resolving to an animation/layer the page has) would catch it; so would
+  dropping the unused command in the spec.
+- **Merge provenance:** a `--force` merge stamps the manifest with the freshly cloned template commit
+  even when older template files were kept, so it can overstate what is on disk.
 
 ## 8. Suggested next steps
 
-**Phases 0–7 are complete.** Phase 6 (`kwik editor`) shipped the editor controller (offline
-`lua/lib/editor_controller.lua` + the `lib/http` live adapter), `kwik editor` + the JSONL session,
-and the test matrix; on the plugin side (`feat/editor-controller`, pushed) the `controller/api.lua`
-(adapter over `interactionManager`), the panel seam, and the `test.helper` decoupling. **B.2 (live
-preview) is dropped** (D12: a scene/router update needs a Simulator reload), and the `Solar2D/Test`
-suite + its `helper.lua` are **preserved as-is by decision** — `kwik editor`'s controller is a
-separate, better path. Phase 7 (`feat/utilities`, SPEC §27 / `docs/UTILITIES.md`) shipped `kwik font`,
-`kwik.archive.extract` + `kwik.fs.sha256`, `kwik install` (D-E revised), the `new`/`update` wiring,
-and `kwik psd` (native check + the bundled Python tool).
-
-Remaining is **housekeeping** (land the pushed stack). The product decisions are settled: Q30
+**Phases 0–7 are complete and landed on `main`.** The whole stack was merged on 2026-10-03 (see
+§2), and every CLI-side `ISSUES.md` entry is closed: #5/#7/#8/#9/#10/#11/#12 (resume)/#13 (CI +
+release)/#14/#15/#16/#23/#28 fixed, #22 resolved. The product decisions are settled: Q30
 (`kwik run --http-server`), Q5 (`--installer` removed — the native installer is the only path),
 Q6 (`psd`/`font` accepted), and Q7 (a non-TTY install with no answer proceeds without `--yes`).
-Every CLI-side ISSUES entry is now closed: #5/#7/#8/#9/#10/#11/#12 (resume)/#13 (CI + release)/#14/
-#15/#16/#23 fixed, and #22 resolved. The exporter `.ccx` is gitignored (#16), and `http.download`
-resumes a `.partial` with a Range request (#12).
 
-Housekeeping — land the pushed stack and keep the applied-stack count low:
+What is left:
 
-1. **Land PRs #16 (`feat/crud-completion`) and #17 (`fix/class-render`)**, then open PRs for the
-   Phase 2–7 stack (`feat/asset` → `feat/record` → `feat/nested-layers` → `chore/polish` →
-   `feat/editor` → `feat/utilities`, in stack order). All branches, and `docs/handoff`, are pushed.
-2. **The plugin is pushed**: `~/GitHub/kwik5-plugin` `develop` = `3863a31` — the capture-timer fix
-   (`4716602`) plus the `video_png` component fix (#27, merged from `fix/video-png-component`), on
-   top of `a1b1485` (the #24/#30–#32 template fixes) and `bd95508` (#28). The editor controller is
-   still its own branch `feat/editor-controller` (`6be1b66`).
+1. **Cut a plugin release.** `~/GitHub/kwik5-plugin` `develop` = `3863a31` carries #27 plus the
+   `a1b1485`/`bd95508` fixes, and the `kwik5-plugin.tgz` under tag `20260518-1743` was re-uploaded
+   (`953388ba…`) so installed projects get them via the recorded digest (#23). What is still missing
+   is the *automated* release: ISSUES **#1** (the template's workflow does not build the tarball).
+2. **The editor controller** (plugin `feat/editor-controller`, `6be1b66`) is not merged — and is not
+   in the released tarball. Decide whether to land it and ship it.
 3. **Deferred real-Simulator checks** once the Simulator is free: the interaction endpoint harness
    on the nested `button` page (T3/T4/T7/T14), and a full `kwik test test/e2e --record` (the last e2e
    run was 18/1 because `test/sample-books` lost its `book/assets`; the owner wants that project
    left as-is).
-4. **#27/#29** — the `video_png` component and `layerMod` fixes are in the generator on
-   `fix/class-render` (PR #17) and #27 is also merged plugin-side into `develop`.
+4. **Upstream template housekeeping** (not CLI code): #17/#18/#19/#20.
 
 ## 9. Quick reference
 
@@ -665,7 +631,7 @@ Housekeeping — land the pushed stack and keep the applied-stack count low:
 cd /Users/ymmtny/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
-./kwik test                           # public recipes + internal tests: 524 (311 on main)
+./kwik test                           # public recipes + internal tests: 585 (reference checkout)
 ./kwik test test/specs/interaction/   # one group (a directory works)
 ./kwik test test/internal/            # the internal tests
 ./kwik --lua-dir lua test             # run Lua from disk, no rebuild (dev loop)
