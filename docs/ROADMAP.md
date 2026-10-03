@@ -304,5 +304,6 @@ ownership) should be answered before 6.A.3 writes the live adapter.
 **Phase 7** (utility commands, `docs/UTILITIES.md` / SPEC §27) is independent and parallelizable:
 **7.1** (`kwik font`) and **7.2** (`archive.extract`) have no dependencies, so they can start at any
 time. **D-E is approved** (native install, with an approval prompt + `--yes`), and Q1/Q2/Q3 are
-resolved in UTILITIES §6; only Windows (Q5), the names (Q6) and the prompt's non-TTY default (Q7)
-remain open. Also outstanding: landing the open PRs #16/#17 and the pushed Phase 2–5 stack.
+resolved in UTILITIES §6; Q5 (Windows), Q6 (the names) and Q7 (the prompt's non-TTY default) were
+settled 2026-10-03 — see `docs/UTILITIES.md` §6. Also outstanding: landing the open PRs #16/#17 and
+the pushed Phase 2–5 stack.

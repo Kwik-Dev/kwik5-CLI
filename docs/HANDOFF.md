@@ -313,7 +313,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
-| §27 | **done** — 7.1 `kwik font`, 7.2 `kwik.archive.extract`/`kwik.fs.sha256`, 7.3 `kwik install`, 7.4 (wiring), 7.5 `kwik psd`, 7.6 tests (ROADMAP Phase 7; `docs/UTILITIES.md`). D-E revised/approved (native install by default); `--installer script` is the fallback and refuses the native-only flags. The plugin-tree swap is all-or-nothing; the `lua_modules` copy is a **merge, not a prune**. Font sources pinned + sha256-verified; `kwik psd` bundles the Python tool (D-K) with a native check | UTILITIES §6 (Q5 Windows, Q6 names, Q7 prompt default) |
+| §27 | **done** — 7.1 `kwik font`, 7.2 `kwik.archive.extract`/`kwik.fs.sha256`, 7.3 `kwik install`, 7.4 (wiring), 7.5 `kwik psd`, 7.6 tests (ROADMAP Phase 7; `docs/UTILITIES.md`). D-E revised/approved (native install by default); `--installer script` is the macOS/Linux fallback (Windows refused — Q5 removed the `.bat`) and refuses the native-only flags. The plugin-tree swap is all-or-nothing; the `lua_modules` copy is a **merge, not a prune**. Font sources pinned + sha256-verified; `kwik psd` bundles the Python tool (D-K) with a native check | UTILITIES §6 (Q5–Q7 settled) |
 | `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done plus B.1**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. B.2 was dropped (D12). IDE integration dropped | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
@@ -632,9 +632,9 @@ separate, better path. Phase 7 (`feat/utilities`, SPEC §27 / `docs/UTILITIES.md
 `kwik.archive.extract` + `kwik.fs.sha256`, `kwik install` (D-E revised), the `new`/`update` wiring,
 and `kwik psd` (native check + the bundled Python tool).
 
-Remaining is **housekeeping** (land the pushed stack) and **product decisions**: Q5 (Windows), Q6
-(the command names `psd`/`font`), and Q7 (the approval prompt's non-TTY default). Q30 is resolved
-(`kwik run --http-server`, SPEC §8 / §22.8). A batch of ISSUES polish also landed: #5 (curl
+Remaining is **housekeeping** (land the pushed stack). The product decisions are settled: Q30
+(`kwik run --http-server`), Q5 (the template's `.bat` is gone — Windows uses the native installer),
+Q6 (`psd`/`font` accepted), and Q7 (a non-TTY install with no answer proceeds without `--yes`). A batch of ISSUES polish also landed: #5 (curl
 detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
 (a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
 #14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests). `kwik version` now reports
