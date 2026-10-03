@@ -562,9 +562,12 @@ These cost real time. All were hit in this or the previous session.
   (routes wired in `doPost.lua`: `/api/interaction/{dispatch,sequence}`). The endpoint spec is
   `kwik/server/SPEC_interaction_endpoint.md`; its acceptance harness is
   `Solar2D/Test/verify_interaction_endpoint.py` in `~/GitHub/kwik5-sample-books` (untracked there).
-- Plugin asset `kwik5-plugin.tgz` @ tag `20260518-1743`: re-uploaded 2026-09-29, 13,626,921 B,
-  sha256 `1589466a…`, 1195 entries (was 13,219,575 / `f7903264…` / 1013, +182 under
-  `resources/template/`). Invisible to tag-based version checks (ISSUES #23).
+- Plugin asset `kwik5-plugin.tgz` @ tag `20260518-1743`: **re-uploaded again 2026-10-03**,
+  13,682,918 B, sha256 `953388ba…`, 1200 entries — the released tarball now carries the plugin
+  `develop` fixes (#24/#27/#28/#30–#32 templates, the recording timer, the screenshot route).
+  The previous uploads were 13,626,921 / `1589466a…` / 1195 entries and 13,219,575 /
+  `f7903264…` / 1013. Invisible to tag-based version checks, which is what ISSUES #23's recorded
+  digest is for (`kwik install`/`doctor` now compare it).
 - Template branch `develop`; installer asset name `kwik5-plugin.tgz`; Simulator
   `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`; skins
   `~/Library/Application Support/Corona/Simulator/Skins`.
