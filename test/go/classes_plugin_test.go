@@ -97,9 +97,10 @@ func TestGeneratedClassesCompile(t *testing.T) {
 	t.Logf("rendered and compiled %s classes; no template for: %s", lines[0], lines[2])
 }
 
-// TestGeneratedClassRegressions pins the three classes whose templates needed a
-// fix: `canvas`'s brushColor triple-brace typo, `scroll`'s `{{width}}/4` with an
-// unset width, and `joint`'s missing separators plus its empty-name guard.
+// TestGeneratedClassRegressions pins the classes whose templates needed a fix:
+// `canvas`'s brushColor triple-brace typo, `scroll`'s `{{width}}/4` with an unset
+// width, `joint`'s missing separators plus its empty-name guard, and
+// `video_png`'s wrong runtime component (ISSUES #30–#32, #27).
 func TestGeneratedClassRegressions(t *testing.T) {
 	L := newLuaState(t)
 	L.SetGlobal("ROOT", lua.LString(classProject(t, pluginRoot(t))))
@@ -112,6 +113,7 @@ func TestGeneratedClassRegressions(t *testing.T) {
 			return s
 		end
 		local canvas, scroll, joint = src("canvas"), src("scroll"), src("joint")
+		local video_png = src("video_png")
 		return table.concat({
 			tostring(canvas:find("brushColor = { 0, 0, 1, 1 }", 1, true) ~= nil),
 			tostring(canvas:find("{{{", 1, true) == nil),
@@ -124,6 +126,8 @@ func TestGeneratedClassRegressions(t *testing.T) {
 			tostring(joint:find("maxTorque = 0.028,", 1, true) ~= nil),
 			tostring(joint:find("springDampingRatio = 1,", 1, true) ~= nil),
 			tostring(joint:find("maxLength = 200,", 1, true) ~= nil),
+			tostring(video_png:find('require("components.kwik.layer_video_png")', 1, true) ~= nil),
+			tostring(video_png:find('require("components.kwik.layer_video")', 1, true) == nil),
 		}, "\n")
 	`)
 	if err != nil {
@@ -133,5 +137,76 @@ func TestGeneratedClassRegressions(t *testing.T) {
 		if got != "true" {
 			t.Errorf("regression check %d = %q, want true", i+1, got)
 		}
+	}
+}
+
+// TestVideoPngLayerModIsPinned covers ISSUES #29: `newModule` derives
+// `M.layerMod` by stripping one trailing `_word`, so a class whose own name has
+// an underscore (`rect_0_video_png`) resolves to the wrong layer module. The
+// renderer pins the real one when the caller knows it — and only then, so a
+// class without an underscore still matches the exporter's own files.
+func TestVideoPngLayerModIsPinned(t *testing.T) {
+	L := newLuaState(t)
+	L.SetGlobal("ROOT", lua.LString(classProject(t, pluginRoot(t))))
+
+	err := L.DoString(`
+		local classes = require("lib.classes")
+		local function render(class, layer, opts)
+			local s, reason = classes.render(ROOT, class, layer, opts)
+			if s == nil then error(reason, 0) end
+			return s
+		end
+		local pin = "App.asset.components.video_png.layers.rect_0"
+
+		local pinned = render("video_png", "rect_0", { layer_mod = pin })
+		local plain = render("video_png", "rect_0")
+		local video = render("video", "rect_0", { layer_mod = "App.asset.components.video.layers.rect_0" })
+
+		return table.concat({
+			tostring(pinned:find('M.layerMod = "' .. pin .. '"', 1, true) ~= nil),
+			tostring(plain:find('M.layerMod = "', 1, true) == nil),
+			tostring(video:find('M.layerMod = "', 1, true) == nil),
+			tostring(loadstring(pinned) ~= nil),
+		}, "\n")
+	`)
+	if err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	for i, got := range strings.Split(lua.LVAsString(L.Get(-1)), "\n") {
+		if got != "true" {
+			t.Errorf("layerMod check %d = %q, want true", i+1, got)
+		}
+	}
+}
+
+// TestLayerAddPinsTheRealLayerModule drives the real `layer add` call site: the
+// generated `rect_0_video_png.lua` must pin `M.layerMod` to the layer module and
+// require the `layer_video_png` runtime (ISSUES #27, #29).
+func TestLayerAddPinsTheRealLayerModule(t *testing.T) {
+	project := classProject(t, pluginRoot(t))
+	mustWriteLua(t, filepath.Join(project, "Solar2D", "App", "asset", "index.lua"),
+		"local scenes = {\n  \"video_png\",\n}\nreturn scenes\n")
+	mustWriteLua(t, filepath.Join(project, "Solar2D", "App", "asset", "video_png.lua"),
+		"local sceneName = ...\n"+
+			"local scene = { components = { layers = { { bg = {} } } }, commands = { } }\n"+
+			"return scene\n")
+
+	code, out := runCLI(t, "layer", "add", "rect_0",
+		"--book", "asset", "--pages", "video_png", "--class", "video_png",
+		"--shape", "new_rectangle", "--project", project)
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0 (%s)", code, out)
+	}
+
+	class := mustRead(t, filepath.Join(project, "Solar2D", "App", "asset",
+		"components", "video_png", "layers", "rect_0_video_png.lua"))
+	if !strings.Contains(class, `M.layerMod = "App.asset.components.video_png.layers.rect_0"`) {
+		t.Errorf("generated class does not pin layerMod:\n%s", class)
+	}
+	if !strings.Contains(class, `require("components.kwik.layer_video_png")`) {
+		t.Errorf("generated class requires the wrong component:\n%s", class)
+	}
+	if strings.Contains(class, `require("components.kwik.layer_video")`) {
+		t.Errorf("generated class still requires layer_video:\n%s", class)
 	}
 }

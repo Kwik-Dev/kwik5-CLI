@@ -339,7 +339,18 @@ only shipped default with a 3-element array that `lib.classes` scans: `particles
 `<group>/defaults/` path. `TestClassRenderNormalizesPositionalColours` in `test/go/classes_test.go`
 asserts the render and that it still parses.
 
-## #27 — `video_png` class requires the wrong component  [Medium] [verified]
+## #27 — `video_png` class requires the wrong component  [Medium] [FIXED]
+
+**Fixed in the generator** (`lua/lib/classes.lua`, `fix/class-render`): after rendering, a class
+whose file requires a `components.kwik.layer_<x>` other than its own `layer_<class>` is rewritten
+to the right component when the plugin ships it. For `video_png` that turns
+`require("components.kwik.layer_video")` into `require("components.kwik.layer_video_png")`.
+The shared animation templates (`layer_animation`, …) are untouched — `layer_<class>` does not
+exist for them, so they keep their own component. The plugin template is still worth fixing, but
+a generated class is now correct either way. Pinned by `TestGeneratedClassRegressions` and
+`TestLayerAddPinsTheRealLayerModule`.
+
+The original report follows for reference.
 
 `replacement/layer_video_png.lua` ends with
 
@@ -374,7 +385,23 @@ broken layer. Same shape as #19: the fix exists, the artifact does not. The refe
 calls `setProps` as the workaround; once the next release ships it is what `layer add --image`
 will produce anyway.
 
-## #29 — a class name containing `_` breaks `layerMod`  [High] [verified]
+## #29 — a class name containing `_` breaks `layerMod`  [High] [FIXED]
+
+**Fixed in the generator** (`lua/lib/classes.lua` + its `layer add` call site, `fix/class-render`):
+when the class name carries an underscore, the renderer pins the layer's real module right after
+`newModule(...)`:
+
+```lua
+M.layerMod = "App.asset.components.video_png.layers.rect_0"
+```
+
+The caller supplies it (`opts.layer_mod`), so the derivation never has to guess. A class without
+an underscore still derives the right module and is left alone, matching the exporter's own files.
+Pinned by `TestVideoPngLayerModIsPinned` and `TestLayerAddPinsTheRealLayerModule`. The plugin-side
+improvement (take `layerMod` from the scene's `class={ … }` entry) would help other generators,
+but the CLI no longer needs it.
+
+The original report follows for reference.
 
 A class file opens with `local layerProps = require(M.layerMod).layerProps or {}`. The plugin
 derives `layerMod` by stripping **one** trailing `_<word>`, so for `rect_0_video_png` it resolves

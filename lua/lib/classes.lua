@@ -264,18 +264,29 @@ local function repair(rendered)
 end
 
 -- A class file must hand the runtime a module it can call `create`/`didShow`/…
--- on, which is what `require("components.kwik.layer_<x>").set(M)` provides. Every
--- class template except `animation/layer_filter.lua` ends with that wrapper, so
--- append it when the template forgot and the plugin ships the component (the
--- exporter's own files do the same for the filters that matter). `return M` must
--- stay the last statement in the chunk, so the bare return is replaced.
-local function wrap(rendered, root, class)
-  if rendered:find('require("components.kwik.', 1, true) then
-    return rendered
-  end
+-- on, which is what `require("components.kwik.layer_<x>").set(M)` provides. The
+-- module belongs to the class, so a template that requires a *different* layer
+-- component is wrong: the plugin's `replacement/layer_video_png.lua` ends with
+-- `require("components.kwik.layer_video")`, loading the plain-video runtime
+-- instead of the sequence one (ISSUES #27). Rewrite it when the class's own
+-- component ships. A template with no component call at all gets appended one
+-- the same way, except where the plugin has no such component (the shared
+-- `animation/layer_animation.lua` used by every blink/pulse/… class).
+local function bind_component(rendered, root, class)
   local component = root .. "/Solar2D/lua_modules/kwiksher/kwik/components/kwik/layer_"
     .. class .. ".lua"
-  if not kwik.fs.is_file(component) then
+  local ships = kwik.fs.is_file(component)
+
+  local current = rendered:match('require%("components%.kwik%.(layer_[%w_]+)"%)')
+  if current then
+    if not ships or current == "layer_" .. class then
+      return rendered
+    end
+    return (rendered:gsub('require%("components%.kwik%.' .. current .. '"%)',
+      'require("components.kwik.layer_' .. class .. '")'))
+  end
+
+  if not ships then
     return rendered
   end
   local replaced, count = rendered:gsub(
@@ -290,7 +301,9 @@ end
 -- render(root, class, layer_name[, opts]) -> source | nil, reason
 --
 -- `opts.path_filename` fills `path.filename` for the `path` class, whose runtime
--- reads that file at `create` time.
+-- reads that file at `create` time. `opts.layer_mod` is the layer module the
+-- class should read its `layerProps` from; it is pinned into the file when the
+-- class name carries an underscore (ISSUES #29).
 function M.render(root, class, layer_name, opts)
   local found, reason = M.locate(root, class)
   if not found then
@@ -359,7 +372,18 @@ function M.render(root, class, layer_name, opts)
   if not ok then
     return nil, "cannot render " .. found.template .. ": " .. tostring(rendered)
   end
-  return wrap(repair(rendered), root, class)
+
+  -- `newModule` derives `M.layerMod` by stripping one trailing `_word`, so a
+  -- class whose own name carries an underscore resolves to the wrong layer
+  -- module: `rect_0_video_png` -> `…layers.rect_0_video` (ISSUES #29). Pin the
+  -- real one when the caller knows it; a class without an underscore derives the
+  -- right module and is left alone, matching the exporter's own files.
+  if opts and opts.layer_mod and class:find("_", 1, true)
+    and rendered:find("M.layerMod", 1, true) then
+    rendered = rendered:gsub("\n", "\nM.layerMod = \"" .. opts.layer_mod .. "\"\n", 1)
+  end
+
+  return bind_component(repair(rendered), root, class)
 end
 
 -- printable(value[, depth]) -> value
