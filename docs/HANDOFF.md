@@ -83,12 +83,12 @@ The plugin also carries the recording routes and the `canvas`/`scroll`/`joint`/`
 
 | Command | State |
 |---|---|
-| `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules with the **native `kwik install`** (`--installer script` restores the template's `update_kwik.sh`) → fetch the `.ccx` into `UXP/` (gitignored, ~25 MiB) → write `.kwik/project.json` (with `plugin.digest`) → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
-| `kwik update [path]` | done — delegates the module step to `kwik install`; `--tag`/`--force`/`--no-skins`/`--installer`, `--exporter` refreshes the `.ccx`, `--dry-run`/`--json`, rewrites the manifest |
-| `kwik install [path]` (§27.2) | done — the native module/skins installer: newest-release-**with**-asset resolution, digest-verified download, extract+swap `lua_modules/kwiksher` (all-or-nothing), the source tarball's other modules, the 4 skins; records `plugin.tag/digest/installedAt`. `--tag/--plugin/--no-modules/--no-skins/--yes/--force/--dry-run/--json/--installer script`. Asks before writing (D-E) |
+| `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules with the **native `kwik install`** → fetch the `.ccx` into `UXP/` (gitignored, ~25 MiB) → write `.kwik/project.json` (with `plugin.digest`) → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
+| `kwik update [path]` | done — delegates the module step to `kwik install`; `--tag`/`--force`/`--no-skins`, `--exporter` refreshes the `.ccx`, `--dry-run`/`--json`, rewrites the manifest |
+| `kwik install [path]` (§27.2) | done — the native module/skins installer: newest-release-**with**-asset resolution, digest-verified download, extract+swap `lua_modules/kwiksher` (all-or-nothing), the source tarball's other modules, the 4 skins; records `plugin.tag/digest/installedAt`. `--tag/--plugin/--no-modules/--no-skins/--yes/--force/--dry-run/--json`. Asks before writing (D-E) |
 | `kwik font [list\|fetch]` (§27.3) | done — the pinned catalog (Roboto @ a `google/fonts` commit; Noto Sans JP @ versioned `fonts.gstatic.com`) with sha256; `fetch` verifies, skips a matching file, `--font/--target/--book/--force/--dry-run/--json` |
 | `kwik psd [new\|check]` (§27.4) | done — native `check` (YAML subset, the real canvas from `build.settings`, bounds/out-of-bounds → 3) and `new` running the CLI-bundled `share/create_layered_psd.py` via `python3` (`--script` overrides); `kwik.resource.read` |
-| `kwik install [path]` (§27.2) | done — the native module/skins installer: newest-release-**with**-asset resolution, digest-verified download, extract+swap `lua_modules/kwiksher` (all-or-nothing), the source tarball's other modules, the 4 skins; records `plugin.tag/digest/installedAt`. `--tag/--plugin/--no-modules/--no-skins/--yes/--force/--dry-run/--json/--installer script`. Asks before writing (D-E) |
+| `kwik install [path]` (§27.2) | done — the native module/skins installer: newest-release-**with**-asset resolution, digest-verified download, extract+swap `lua_modules/kwiksher` (all-or-nothing), the source tarball's other modules, the 4 skins; records `plugin.tag/digest/installedAt`. `--tag/--plugin/--no-modules/--no-skins/--yes/--force/--dry-run/--json`. Asks before writing (D-E) |
 | `kwik book` / `kwik page` (§19) | done — bare nouns list; `book new` / `page add` scaffold the editor's book skeleton, page directories, default `bg.lua` (or `--layer`/`--class`), the scene, a merged `index.lua`, `assets/model.lua`. Assets are never touched. `--select`, `--force`, `--force-index`, `--dry-run`, `--json`. `--layer` is repeatable (`file@class` per layer) and `--command` fills the scene's commands |
 | `kwik layer` (§19.9, §20, §26) | done — `list`, `add` (incl. `--parent <p>` for a nested child), `set`, `remove`, `get`, `diff` (below). A nested layer is addressed as `parent/child`; its files live under `layers/<parent>/` and its class `target` is the full path. `get`/`diff` take `--summary` (semantic `M.properties`/`M.actions`, not bytes) and compare each project's **own** scene classes (a reference-only class is reported) |
 | `kwik command` (§19.10) | done — `list`, `add`, `set`, `remove`, and `diff <name> --against <project>` (unified-diffs the module and its `ActionCommand.model`); `--pages`, `--json` |
@@ -313,7 +313,7 @@ checks added previously):
 | §25 | **done and verified**: `kwik record` (3.2), the plugin routes + capture-timer fix (3.1), the e2e `--record` (3.3) | resolved in §25.9 |
 | §23 | **done**: `list`/`show`/`check`/`link`/`unlink` (layer classes and page-level audio)/`sync`, `layer add/set --asset` | Q31–Q36 settled |
 | nested layers | **done** — SPEC.md §26 (ROADMAP 4.1): the scene model's `children`, `layer add --parent`, `parent/child` addressing, and the reference `interaction/button` nesting reproduced | — |
-| §27 | **done** — 7.1 `kwik font`, 7.2 `kwik.archive.extract`/`kwik.fs.sha256`, 7.3 `kwik install`, 7.4 (wiring), 7.5 `kwik psd`, 7.6 tests (ROADMAP Phase 7; `docs/UTILITIES.md`). D-E revised/approved (native install by default); `--installer script` is the macOS/Linux fallback (Windows refused — Q5 removed the `.bat`) and refuses the native-only flags. The plugin-tree swap is all-or-nothing; the `lua_modules` copy is a **merge, not a prune**. Font sources pinned + sha256-verified; `kwik psd` bundles the Python tool (D-K) with a native check | UTILITIES §6 (Q5–Q7 settled) |
+| §27 | **done** — 7.1 `kwik font`, 7.2 `kwik.archive.extract`/`kwik.fs.sha256`, 7.3 `kwik install`, 7.4 (wiring), 7.5 `kwik psd`, 7.6 tests (ROADMAP Phase 7; `docs/UTILITIES.md`). D-E revised/approved (native install only); the `--installer script` fallback was **removed** (Q5) so passing `--installer` is a usage error. The plugin-tree swap is all-or-nothing; the `lua_modules` copy is a **merge, not a prune**. Font sources pinned + sha256-verified; `kwik psd` bundles the Python tool (D-K) with a native check | UTILITIES §6 (Q5–Q7 settled) |
 | `kwik editor` | `docs/EDITOR.md` — rewritten: the editor controller (`noun verb`, offline-first, extracted `*_ops` cores), JSONL headless protocol, live select/screenshot via the existing interaction route. **All of 6.A is done plus B.1**: A.1 plugin `controller/api.lua` (`feat/editor-controller`), A.2–A.6 here. B.2 was dropped (D12). IDE integration dropped | EDITOR.md §10 Q1–Q7 |
 
 **Blocking before implementation:**
@@ -607,8 +607,8 @@ pipeline) parked. The ones most worth doing:
   raised by `new`/`update`.
 - **#22** — **resolved**: the native installer is the default, so a stale `update_kwik.sh` never
   runs and `new --force` on an old project installs cleanly
-  (`TestNewForceSurvivesAStaleInstallerScript`). Only the transitional `--installer script`
-  fallback still executes the script.
+  (`TestNewForceSurvivesAStaleInstallerScript`). The `--installer script` fallback is gone (Q5),
+  so nothing runs the script at all.
 - **#23** — **fixed**: the installer records `plugin.digest`, `doctor` compares it, and a
   re-uploaded asset under the same tag is visible.
 - Done: `page add --layer` now reports `source = "exporter"` the way `layer add` does
