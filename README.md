@@ -898,14 +898,15 @@ SPEC.md            locked decisions, verified background, open questions
 a pinned/digest-verified release, `Solar2D/lua_modules`, the 4 global skin files, and the
 recorded `plugin.digest`) — `--installer script` restores the template's `update_kwik.sh`
 fallback. The skins go to `~/Library/Application Support/Corona/Simulator/Skins` either way.
-- **`.kwik/project.json` and the `.ccx` are tracked** in the project's initial commit, so
-  `kwik update` reports the manifest as modified. That is accurate — it records the plugin
-  tag. `.kwik/logs/` is added to `.gitignore` so runs stay clean.
+- **The `.ccx` and the run log are gitignored.** `kwik new` appends `UXP/*.ccx` (the ~25 MiB
+exporter bundle) and `.kwik/logs/` to the project's `.gitignore` before the initial commit, so
+neither lands in git and `kwik update --exporter` / `kwik run` never dirty the tree. The
+**manifest stays tracked**: `kwik update` reporting `.kwik/project.json` as modified is accurate,
+since it records the plugin tag and digest.
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet** (tracked in `docs/ISSUES.md`): `--no-skins` (#15) is upstream-gated for the
-  *script* installer (the native installer honours it), and Windows/Linux support.
+- **Not implemented yet** (tracked in `docs/ISSUES.md`): Windows/Linux support.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator

@@ -12,7 +12,7 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#21** and **#23** are fixed, **#12** is
+**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#16**, **#21** and **#23** are fixed, **#12** is
 partial, and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
@@ -231,11 +231,15 @@ honour `--no-skins` themselves (the skins write is the installer's own step, so 
 script's unconditional B5 behaviour no longer applies). `kwik new` deliberately does not expose
 `--no-skins` — creating a project installs the skins as part of standing it up.
 
-## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [inspection]
+## #16 — The 25 MB `.ccx` is committed into the new project  [Low] [FIXED]
 
-The initial commit is created last so `git status` is clean, which means `.kwik/` and the
-`.ccx` are tracked. Deliberate (SPEC.md §18.2) but debatable; `.git/info/exclude` would
-keep both out of git.
+**Fixed.** `kwik new` appends `UXP/*.ccx` (and `.kwik/logs/`) to the project's `.gitignore`
+before the initial commit, so the ~25 MiB exporter bundle is not tracked and the tree stays
+clean after `kwik update --exporter`; `update --exporter` calls the same helper for projects
+created before the line existed. The manifest stays tracked (SPEC §18.2).
+
+The original note follows for reference. The initial commit is created last so
+`git status` is clean, which meant `.kwik/project.json` and the `.ccx` were tracked.
 
 ---
 

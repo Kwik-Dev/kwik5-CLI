@@ -530,15 +530,13 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 ### 18.2 Ordering decision made during implementation
 
 The initial commit is created **last**, after the exporter download and the manifest
-write, so `kwik new` leaves a clean `git status`. Consequence: `.kwik/project.json` and
-the `.ccx` are tracked (the ccx is 25 MiB), and `kwik update` will show
-`.kwik/project.json` as modified — which is accurate, since it records the plugin tag.
-An alternative is to add `.kwik/` to `.git/info/exclude`; not done.
-
-`kwik run` writes `<project>/.kwik/logs/simulator.log`, which would otherwise dirty the tree,
-so `new` appends `.kwik/logs/` to the project's `.gitignore` (idempotently, via
-`project.ensure_gitignored`) and the initial commit picks it up. The manifest itself stays
-tracked. `run` calls the same helper for projects created before this existed.
+write, so `kwik new` leaves a clean `git status`. Two files would otherwise dominate that
+commit and are therefore ignored before it happens: `.kwik/logs/` (the run log) and
+`UXP/*.ccx` (the ~25 MiB exporter bundle). `new` appends both lines to the project's
+`.gitignore` idempotently, via `project.ensure_gitignored`, and the initial commit picks the
+`.gitignore` up; `run` and `update --exporter` call the same helper for projects created
+before this existed. The **manifest stays tracked** — `kwik update` showing
+`.kwik/project.json` as modified is accurate, since it records the plugin tag and digest.
 
 ### 18.3 Repo layout as built
 

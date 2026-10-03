@@ -284,8 +284,11 @@ function M.run(ctx)
 
   -- `kwik run` writes its log here. Ignoring the log directory keeps the tree
   -- clean after a run without untracking the manifest, and this line is picked
-  -- up by the initial commit below.
-  project.ensure_gitignored(dir, project.LOG_DIR .. "/")
+  -- up by the initial commit below. The exporter bundle is ~25 MiB, so it is
+  -- ignored too — unconditionally, so a `.ccx` installed later (or refreshed by
+  -- `kwik update --exporter`) also stays out of the tree (ISSUES #16).
+  project.ensure_gitignored(dir, project.LOG_IGNORE)
+  project.ensure_gitignored(dir, project.EXPORTER_IGNORE)
 
   local manifest = {
     manifestVersion = project.MANIFEST_VERSION,

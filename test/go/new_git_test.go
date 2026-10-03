@@ -41,3 +41,39 @@ func TestNewGitKeepRenamesTheTemplateRemote(t *testing.T) {
 		t.Errorf("template remote url = %q, want the template path %q", url, template)
 	}
 }
+
+// TestNewGitignoresTheExporterBundle covers ISSUES #16: the ~25 MiB .ccx must not
+// be committed, and a later (or refreshed) bundle must not dirty the tree.
+func TestNewGitignoresTheExporterBundle(t *testing.T) {
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}},
+		pluginTGZ(t), sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	template := localTemplateRepo(t)
+	root := filepath.Join(t.TempDir(), "NoExporter")
+
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"new", "NoExporter", "--dir", root, "--template", template,
+		"--no-modules", "--no-exporter")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+
+	ignore := mustRead(t, filepath.Join(root, ".gitignore"))
+	for _, line := range []string{"UXP/*.ccx", ".kwik/logs/"} {
+		if !strings.Contains(ignore, line) {
+			t.Errorf(".gitignore = %q, want %q", ignore, line)
+		}
+	}
+
+	// A bundle that appears after creation (a hand install or `update
+	// --exporter`) is ignored, so `git status` stays clean.
+	ccx := filepath.Join(root, "UXP", "com.kwiksher.kwik5.exporter_PS.ccx")
+	mustWriteLua(t, ccx, "not really a bundle")
+	if got := runGit(t, root, "check-ignore", "UXP/com.kwiksher.kwik5.exporter_PS.ccx"); got == "" {
+		t.Error("the .ccx bundle is not ignored")
+	}
+	if got := strings.TrimSpace(runGit(t, root, "status", "--porcelain")); got != "" {
+		t.Errorf("git status is dirty after the bundle appeared: %q", got)
+	}
+}

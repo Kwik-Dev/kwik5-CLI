@@ -115,6 +115,9 @@ function M.run(ctx)
       manifest.exporter = manifest.exporter or {}
       manifest.exporter.file = "UXP/" .. release.EXPORTER_NAME
       report.exporter = true
+      -- A project created before the ignore line existed must not start showing a
+      -- 25 MiB untracked bundle after a refresh (ISSUES #16).
+      project.ensure_gitignored(root, project.EXPORTER_IGNORE)
       log.ok("saved %s", manifest.exporter.file)
     else
       log.warn("could not download the exporter: %s", tostring(err))

@@ -15,6 +15,12 @@ M.MANIFEST_VERSION = 1
 M.LOG_DIR = ".kwik/logs"
 M.LOG_FILE = ".kwik/logs/simulator.log"
 
+-- The Photoshop exporter bundle is ~25 MiB: gitignored so `kwik new`'s initial
+-- commit does not carry it and a later `kwik update --exporter` cannot dirty the
+-- tree (ISSUES #16). The manifest stays tracked; only the binary bundle is out.
+M.EXPORTER_IGNORE = "UXP/*.ccx"
+M.LOG_IGNORE = M.LOG_DIR .. "/"
+
 function M.manifest_path(root)
   return root .. "/" .. M.FILE
 end
