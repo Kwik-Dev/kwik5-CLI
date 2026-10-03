@@ -635,7 +635,8 @@ Remaining is **housekeeping** (land the pushed stack) and **product decisions**:
 (`kwik run --http-server`, SPEC §8 / §22.8). A batch of ISSUES polish also landed: #5 (curl
 detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
 (a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
-#14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests).
+#14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests). `kwik version` now reports
+the embedded Lua runtime (#10), and #15 (`--no-skins`) is closed by the native installer.
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
 
