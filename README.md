@@ -151,7 +151,7 @@ asset     [<book>] [<folder>]   --page <p>   --linked   --orphans   --folder <na
 asset show [<book>] [<folder>]   --folder <name>   --json   --project <path>
 asset check [<book>]   --json   --project <path>
 asset link <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
-           --type <short|long|sync>   --copy   --no-attach   --force   --dry-run   --json
+           --type <short|long|sync>   --copy (planned)   --no-attach   --force   --dry-run   --json
 asset unlink <asset> [<layer>]   --class <c>   --book <b>   --pages <a,b>   --page <p>
            --force   --dry-run   --json   --project <path>
 asset sync [<book>]   --prune   --dry-run   --json   --project <path>
@@ -524,6 +524,84 @@ $K layer diff star --book MyBook --pages page1 --against <reference>   # line di
   defaults to every page in the book.
 - A scene the CLI cannot read (`layers = { … }` missing) is **refused** (exit 3) rather than
   rewritten, and `remove` is all-or-nothing across pages.
+
+### Nested layers (advanced)
+
+A layer can live **inside** another one — the editor/exporter groups a set of translations this way
+(the reference `interaction/button` page has `readMe` holding `en`, `ja`, `pt`, `sp`) — and the
+runtime addresses the child by its **full path**, `readMe/en`. `kwik layer` reads, creates and edits
+those layers; everywhere else a nested layer is just a layer named `parent/child`.
+
+```bash
+# one container per translated object, one child per language
+$K layer add readMe --book MyBook --pages page1                 # the parent, a normal layer
+$K layer add en --parent readMe --book MyBook --pages page1 --class text
+$K layer add ja --parent readMe --book MyBook --pages page1 --class text
+$K layer add pt --parent readMe --book MyBook --pages page1 --class text
+$K layer add sp --parent readMe --book MyBook --pages page1 --class text
+
+$K layer --book MyBook --pages page1                     # readMe, then readMe/en, readMe/ja, …
+$K layer set readMe/en --class text --book MyBook --pages page1 fontSize=48
+$K layer get readMe/en --book MyBook --pages page1 --content
+$K layer diff readMe/en --against <reference> --book MyBook --pages page1 --summary
+$K layer remove readMe/en --book MyBook --pages page1    # one child
+$K layer remove readMe --book MyBook --pages page1       # the parent and every child
+```
+
+Everything lands beside the parent, named after the **basename**, and the child's class carries
+`target = "readMe/en"`:
+
+```
+components/page1/layers/readMe/en.lua
+components/page1/layers/readMe/en_text.lua
+components/page1/layers/readMe/index.lua          the directory's module stub
+assets/images/page1/readMe/en.png                  an image child's asset
+```
+
+Two rules to know:
+
+- the parent must be a **top-level** layer, and must exist before its children; a child cannot be a
+  parent (`--parent` takes a top-level name), so the CLI creates one level of nesting.
+- a parent that holds children has **no class of its own** — a class clause and a child list are two
+  different scene shapes. Put the class on the child (`--class …`), not on the container; the CLI
+  refuses a class on a layer that holds children.
+
+#### Nested layers in a group
+
+A group is a separate scene entry — `components/<page>/groups/<group>.lua` — whose `members` list
+names layers; the reference `page/group` has `members = { "ellipse_0", "rect_0" }`. `kwik layer`
+does not manage that list (there is no `kwik group` verb), so a member is added by editing the file,
+and a nested layer is named by its **path**:
+
+```lua
+local props = {
+  name = "group0",
+  -- a nested layer is its full path, the same address `layer get` uses
+  members = { "readMe/en", "readMe/ja" },
+  -- …
+}
+return require("components.kwik.page_group").set(props)
+```
+
+The editor's group panel writes the same list. (The CLI can generate a layer that *carries* the
+`group` class — `kwik layer add myGroup --class group` — but it does not fill `members`.)
+
+#### Multi-lingual books
+
+A translated object is one parent per language set and one child per language, as above. The CLI
+builds and edits the children; the **language switch** itself — the exporter/editor's
+`father_lang.lua` (`class = "layer"`, which shows one child and hides the others) — is not a CLI
+class: `kwik layer add … --class lang` is refused (`lang`, like `textinput`/`properties`, is not in
+the generator's class catalog). The usual split is:
+
+- the CLI creates the container and the language children, and attaches a supported content class
+  to each child (`--class sync` for a synchronized sentence, `--class text`, `--class button`, …);
+- the switch class comes from the editor/exporter — or is imported verbatim with `--layer
+  <file.lua>` if you need to reproduce an exported one.
+
+The `interaction/button` recipe is the canonical example: `test/specs/interaction/button_spec.lua`
+builds the reference's `readMe/{en,ja,pt,sp}` from scratch with `layer add --parent`, and checks each
+child's class carries `target = "readMe/en"` and the reference geometry.
 
 ### Command actions
 
@@ -1020,7 +1098,9 @@ since it records the plugin tag and digest.
 - **The plugin tarball is published manually.** `kwik5-project-template`'s release workflow
   does not build or upload it, so a future release can omit it; `doctor` and the failure
   diagnosis both catch that case.
-- **Not implemented yet** (tracked in `docs/ISSUES.md`): Windows/Linux support.
+- **Platform support** (SPEC §12): macOS is the primary, verified target. Windows is covered by
+  the native installer (`kwik.archive.extract`), but has not been exercised on the ground. Linux is
+  unsupported.
 - **`kwik run` launches the Simulator detached.** The launch path is verified with a
   stand-in command (`--solar2d /bin/echo`): the log captures the exact argv, `--follow`
   streams and tees, and the tree stays clean. What has *not* been observed is the Simulator
