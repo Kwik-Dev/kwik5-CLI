@@ -708,6 +708,10 @@ local function add_page(root, book, page, name, opts)
     -- one file per class, rendered from the plugin's defaults
     for _, c in ipairs(opts.classes or {}) do
       local class_opts = { actions = opts.actions }
+      -- the layer module this class reads its `layerProps` from; pinned into the
+      -- file when the class name has an underscore (ISSUES #29)
+      class_opts.layer_mod = "App." .. book .. ".components." .. page .. ".layers."
+        .. (name:gsub("/", "."))
       local found = classes.locate(root, c)
       if found and found.template and found.template:match("layer_path%.lua$") then
         -- the path class reads `path.filename` at create time and fails when the
