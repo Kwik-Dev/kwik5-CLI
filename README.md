@@ -212,6 +212,10 @@ ls MyBook/Solar2D/lua_modules/ | wc -l           # 40
 ls -l MyBook/Solar2D/lua_modules/kwiksher/kwik.lua
 ```
 
+`--git keep` keeps the template's history instead of creating a fresh initial commit. Its only
+remote (`origin`, pointing at the template) is renamed to `template`, so a `git push` from the
+new project can never target the template; add your own with `git remote add origin <url>`.
+
 ### Creating into a directory that already has files (`--force`)
 
 Without `--force` a non-empty target is refused (exit 3). With it, the template is **merged**

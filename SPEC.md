@@ -198,7 +198,8 @@ must be a `kwik` project (D-I).
 2. git clone --depth 1 --branch <ref> <template-url> <dir>        (default ref: develop)
 3. Strip: .git  .github/  img/  UXP/kwik-exporter/                    (D-D)
 4. git init && git add -A && git commit -m "kwik: new project <name>"
-   (--git=keep keeps template history; --git=none removes and does not re-init)
+   (--git=keep keeps template history and renames its `origin` to `template`, so a push cannot
+   target the template — ISSUES #9; --git=none removes and does not re-init)
 5. Install modules: the native installer (§27.2) without an approval prompt —
    `kwik new` is the request — or `update_kwik.sh` | `update_kwik.bat` with
    `--installer script`. Records `plugin.tag`/`plugin.digest` (ISSUES #23)

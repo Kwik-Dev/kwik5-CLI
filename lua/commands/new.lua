@@ -235,6 +235,15 @@ function M.run(ctx)
     log.ok("removed %s", table.concat(removed, ", "))
   end
 
+  -- A kept clone's only remote is the template, so a `git push` from the new
+  -- project would target the template. Rename it: the history and the template
+  -- stay reachable, but never as the default push target (ISSUES #9).
+  if not merge_mode and gitmode == "keep" and not had_git then
+    if shell.run("git remote rename origin template", opts(dir)) == 0 then
+      log.ok("renamed the template remote to 'template' (origin is free for your own repository)")
+    end
+  end
+
   -- 4. modules --------------------------------------------------------------
   -- `installed` is the installer's record (plugin.tag/digest); step 6 copies it
   -- into the manifest it writes. `--no-modules` skips the step entirely.

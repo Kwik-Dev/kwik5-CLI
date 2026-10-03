@@ -12,7 +12,7 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#11**, **#14**, **#21** and **#23** are fixed, **#12** is partial, and issue
+**#7**, **#8**, **#9**, **#11**, **#14**, **#21** and **#23** are fixed, **#12** is partial, and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
@@ -173,9 +173,15 @@ delegates to (SPEC §27.2; `--tag`/`--installer` too). Covered by `TestUpdateIns
 `TestUpdateNoSkinsLeavesTheSkinsAlone`, `TestUpdateIsUpToDateUnlessForced` and
 `TestUpdateInstallerScriptAndUsageErrors` in `test/go/install_test.go`.
 
-## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [inspection]
+## #9 — `--git=keep` leaves the template's `origin` remote  [Low] [FIXED]
 
-With `--git keep` the project keeps the template's history *and* its `origin`, which points
+**Fixed.** After a kept clone, the only remote (the template) is renamed from `origin` to
+`template`, so the history and the template stay reachable but a `git push` can never target the
+template; the CLI says so and README documents it (SPEC §6 step 4). Merge mode copies no `.git`,
+so there is no remote to rename there.
+
+The original note follows for reference. With `--git keep` the project keeps the template's
+history *and* its `origin`, which points
 at `kwik5-project-template` — a `git push` from the new project would target the template.
 Not mentioned in the README.
 
