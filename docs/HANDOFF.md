@@ -83,7 +83,7 @@ The plugin also carries the recording routes and the `canvas`/`scroll`/`joint`/`
 
 | Command | State |
 |---|---|
-| `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules with the **native `kwik install`** (`--installer script` restores the template's `update_kwik.sh`) → fetch the `.ccx` into `UXP/` → write `.kwik/project.json` (with `plugin.digest`) → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
+| `kwik new <name>` | done — clone `kwik5-project-template@develop` (`--depth 1`) → strip `.github/img/UXP/kwik-exporter` → install modules with the **native `kwik install`** (`--installer script` restores the template's `update_kwik.sh`) → fetch the `.ccx` into `UXP/` (gitignored, ~25 MiB) → write `.kwik/project.json` (with `plugin.digest`) → one initial commit. `--force` merges into a non-empty directory **without overwriting anything** (§6.1) |
 | `kwik update [path]` | done — delegates the module step to `kwik install`; `--tag`/`--force`/`--no-skins`/`--installer`, `--exporter` refreshes the `.ccx`, `--dry-run`/`--json`, rewrites the manifest |
 | `kwik install [path]` (§27.2) | done — the native module/skins installer: newest-release-**with**-asset resolution, digest-verified download, extract+swap `lua_modules/kwiksher` (all-or-nothing), the source tarball's other modules, the 4 skins; records `plugin.tag/digest/installedAt`. `--tag/--plugin/--no-modules/--no-skins/--yes/--force/--dry-run/--json/--installer script`. Asks before writing (D-E) |
 | `kwik font [list\|fetch]` (§27.3) | done — the pinned catalog (Roboto @ a `google/fonts` commit; Noto Sans JP @ versioned `fonts.gstatic.com`) with sha256; `fetch` verifies, skips a matching file, `--font/--target/--book/--force/--dry-run/--json` |
@@ -636,7 +636,8 @@ Remaining is **housekeeping** (land the pushed stack) and **product decisions**:
 detection), #7 (`--yes` on the install prompt), #8 (`update`'s `--force`/`--no-skins`/`--yes`), #9
 (a kept clone's template remote is renamed to `template`), #11 (the `.` hint), #12's test gap,
 #14 (`new`/`update`/`run` tests) and #23 (recorded/compared digests). `kwik version` now reports
-the embedded Lua runtime (#10), and #15 (`--no-skins`) is closed by the native installer.
+the embedded Lua runtime (#10), #15 (`--no-skins`) is closed by the native installer, and the
+exporter `.ccx` is gitignored rather than committed (#16).
 
 Housekeeping — land the pushed stack and keep the applied-stack count low:
 
