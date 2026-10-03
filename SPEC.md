@@ -135,7 +135,7 @@ adding a `.lua` file.
 | `kwik.fs.exists/is_file/is_dir/read/write/mkdir/rm_rf/copy_tree/list` | cross-platform filesystem primitives |
 | `kwik.fs.sha256(path)` | `{sha256, bytes}` of a file already on disk — the same digest `kwik.http.download` verifies, so a pinned download can be skipped when the local copy already matches (§27.3) |
 | `kwik.archive.extract(tgz, dest, {strip = N})` | extract a `.tgz` (`archive/tar` + `compress/gzip`, no dependency); rejects absolute/escaping paths and outside symlinks; `{files, bytes, skipped}` (§27.2) |
-| `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify |
+| `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify, and **resume**: a `<dest>.partial` left by a failed run is continued with a Range request (a server that ignores it restarts); returns `{sha256, bytes, resumed}` |
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
 | `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` (currently `create_layered_psd.py`); a bundle-relative `name`, returning `content \| nil, err` (§27.4) |
@@ -473,8 +473,22 @@ project's own record of it.
 
 ## 16. Distribution
 
-Single static binary `kwik`; `go install github.com/<org>/kwik5-CLI/cmd/kwik@latest`;
-GoReleaser on tag → GitHub Releases (macOS first); Homebrew tap; `install.sh`.
+Single static binary `kwik` (CGO off).
+
+- **`go install github.com/kwiksher/kwik5-CLI/cmd/kwik@latest`** — the Go toolchain
+  path.
+- **Releases** — `.goreleaser.yaml` builds `kwik_<version>_<os>_<arch>.tar.gz` for
+  macOS (amd64/arm64) and Linux, with `checksums.txt`; `.github/workflows/release.yml`
+  runs it on a `v*` tag (and as a snapshot via `workflow_dispatch`). macOS is primary
+  (§12), Linux builds beside it.
+- **`install.sh`** — `curl … | sh`; picks the archive for the host (`uname`), downloads
+  it to a temp dir, and installs `kwik` into `KWIK_INSTALL_DIR` (default
+  `/usr/local/bin`). `KWIK_VERSION` pins a release.
+- **CI** — `.github/workflows/ci.yml` runs `go build`, `go vet`, `go test ./...` and
+  `./kwik test` on every push and pull request.
+
+A **Homebrew tap** is still a separate repository and is not set up; the
+`.goreleaser.yaml` has the place for a `brews:` block.
 
 ## 17. Non-goals (v1)
 
@@ -541,6 +555,9 @@ before this existed. The **manifest stays tracked** — `kwik update` showing
 ```
 kwik5-CLI/
 ├── go.mod, go.sum, .gitignore, SPEC.md, embed.go, preload.go
+├── .github/workflows/   ci.yml (build/vet/test), release.yml (GoReleaser on v*)
+├── .goreleaser.yaml      the release archives (SPEC §16)
+├── install.sh            curl | sh installer
 ├── cmd/kwik/main.go        Go host: VM, embed, preload, exit code
 ├── host/                   exec.go fs.go http.go platform.go json.go host.go
 ├── lua/

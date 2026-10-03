@@ -12,8 +12,8 @@ misleads or blocks a real use case. Low: rough edge or incompleteness.
 code, not executed.
 
 Summary: 26 listed — 6 High, 9 Medium, 11 Low. Issues **#2**, **#3**, **#4**, **#5**, **#6**,
-**#7**, **#8**, **#9**, **#10**, **#11**, **#14**, **#15**, **#16**, **#21** and **#23** are fixed,
-**#22** is resolved (the native installer removed its failure mode), **#12** is partial, and issue
+**#7**, **#8**, **#9**, **#10**, **#11**, **#12**, **#13**, **#14**, **#15**, **#16**, **#21** and **#23** are
+fixed, **#22** is resolved (the native installer removed its failure mode), and issue
 **#1** is parked as a future consideration; all are kept in place for reference.
 
 ---
@@ -210,21 +210,28 @@ Not mentioned in the README.
 current directory; `.`/`./`/`""` get `create one with: kwik new <name>` instead of the unusable
 `kwik new .` (SPEC §11).
 
-## #12 — `http.download` has no resume and no test  [Medium] [PARTIAL]
+## #12 — `http.download` has no resume and no test  [Medium] [FIXED]
 
-**The test gap is closed**: `host/http_test.go` now covers the primitive with an httptest
-server — the body and `{sha256, bytes}` result, a non-2xx response leaving no file and no
-`.kwik-download-*` temp file, and `opts.sha256` in both directions (mismatch → error, no file;
-match → installed).
+**Fixed.** The primitive writes to `<dest>.partial` and renames on completion, so a failed
+download still never leaves a truncated `dest`. When that `.partial` survives a previous run, the
+next call sends `Range: bytes=<size>-` and appends; a server that ignores the range answers 200
+and the file restarts from zero instead of corrupting. A 416 means the partial already covers the
+file and is verified and installed. `opts.resume = false` disables it, and `opts.sha256` is still
+verified over the whole file (a mismatch removes the partial).
 
-**Resume is still absent.** A failed 25 MB exporter download restarts from zero; the temp file
-plus rename does prevent a truncated file. Range/resume support stays unimplemented — no caller
-needs it yet.
+`host/http_test.go` covers it with an httptest server: the body + `{sha256, bytes, resumed}`
+result, a non-2xx response leaving no file or partial, `opts.sha256` in both directions, a resumed
+206 with the `Range` header asserted, a server ignoring the range restarting, `resume = false`,
+and a 416 installing a complete partial (ISSUES #12).
 
-## #13 — No CI, no release packaging  [Medium] [inspection]
+## #13 — No CI, no release packaging  [Medium] [FIXED]
 
-SPEC.md §16 (GoReleaser, Homebrew tap, `install.sh`) is unimplemented, and nothing runs
-`go test ./...` automatically. The repo has a single local branch and no remote.
+**Fixed.** `.github/workflows/ci.yml` builds, vets and runs both suites (`go test ./...`
+and `./kwik test`) on every push and pull request. `.goreleaser.yaml` +
+`.github/workflows/release.yml` publish `kwik_<version>_<os>_<arch>.tar.gz` (macOS
+amd64/arm64, Linux) plus `checksums.txt` on a `v*` tag, and `install.sh` installs the binary
+for the host via `curl | sh`. A Homebrew tap is still a separate repository (SPEC §16
+leaves the `brews:` block ready).
 
 ## #14 — The project commands have no automated tests  [Low] [FIXED]
 
