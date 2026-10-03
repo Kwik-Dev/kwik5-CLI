@@ -206,9 +206,10 @@ kwik screenshot [path] [--out <file>] [--url <base>] [--book b --page p] [--json
   2 skipped** on the reproduced `test/sample-books`. All 5 fails are the **nested `readMe/en`**
   cases (T3/T4/T7/T14) — see §7. T1 only reaches `sceneEvents = ["actWitch"]` because the class
   now binds `onTap` (`--action`); before that it was `[""]`.
-- **`--expect-events` is fooled by a nameless event.** With `onTap = ""` the endpoint returns
-  `sceneEvents = [""]`, which is a non-empty list, so the CLI reports success. An empty event
-  name should not count as evidence (small fix, §7).
+- **`--expect-events` no longer is fooled by a nameless event** (**fixed**). With `onTap = ""` the
+  endpoint returns `sceneEvents = [""]`, a non-empty list that fired nothing. Both `--expect-events`
+  and `--expect-no-events` now ignore an empty event name (SPEC §22.4; `fired_events` in
+  `lua/commands/interact.lua`).
 
 ### Verified
 
@@ -590,8 +591,8 @@ pipeline) parked. The ones most worth doing:
   paths are handled too (§26).
 - **`kwik command diff <name> --against <project>`** — **done (4.2)**: the command's module and its
   `ActionCommand.model` are unified-diffed between two projects, like `layer diff`.
-- **`--expect-events` is fooled by a nameless event.** `sceneEvents = [""]` is a non-empty list, so
-  a button with `onTap = ""` reads as success. Treat an empty event name as no evidence.
+- **`--expect-events` was fooled by a nameless event.** **Done** — `sceneEvents = [""]` is not
+  evidence in either direction now (SPEC §22.4; `TestInteractNamelessEventIsNotEvidence`).
 - **Q30** — a `kwik run` flag that writes `env.props.httpServer = true` before launching (the
   live-endpoint tests hand-edit `main.lua` today).
 - **Endpoint quirks (plugin side):** `sceneEvents` comes back `[""]` (captures `params.name` of the
