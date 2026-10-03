@@ -364,7 +364,7 @@ Checks, each printed as `ok` / `fail` / `warn` with the fix:
 | Skins installed | a skin file missing from the Simulator skins dir → `warn` |
 | **Simulator available** | path not found or not executable → `fail` (D-C) |
 | GitHub API reachable; latest release has a usable plugin asset | unreachable → `warn`; asset absent → `fail` (B1/B2, see §14). The CLI queries releases itself for this check, independently of what the installer scripts do. |
-| `curl` on PATH | missing → `warn`: the release check and the `--installer script` fallback need it; the native installer does not (ISSUES #5) |
+| `curl` on PATH | missing → `warn`: the release check needs it; the native installer does not (ISSUES #5) |
 | Exporter `.ccx` present in `UXP/` | missing → `warn` |
 
 Exit 0 healthy, 2 if any check failed.
