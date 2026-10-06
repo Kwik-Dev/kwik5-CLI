@@ -19,21 +19,24 @@ or tool reaches the CLI. The verbs and the result envelope are identical in both
 
 ## Running them
 
-They run against the stub in the sibling plugin repo — no Photoshop, no daemon:
+They run against the stub in the sibling plugin repo — no Photoshop, no daemon.
+`run.sh` here starts that stub and then runs every file, which is the thing CI
+would call:
 
 ```bash
-# 1. the stub (defaults to 127.0.0.1:8790)
-~/GitHub/kwik5-exporter/dev/rest-stub/run.sh
+test/http/exporter/run.sh
+```
+
+By hand, against a stub you keep running:
+
+```bash
+# 1. the stub (defaults to 127.0.0.1:8790) — the plugin repo has no runner of
+#    its own; this is the server, and run.sh above starts it the same way
+bun run ~/GitHub/kwik5-exporter/dev/rest-stub/server.ts --quiet
 
 # 2. the reference
 cd ~/GitHub/kwik5-CLI
 npx --yes httpyac send test/http/exporter/02-commands.http --all
-```
-
-`run.sh` here does both, and is the thing CI would call:
-
-```bash
-test/http/exporter/run.sh
 ```
 
 Override the stub's location with `KWIK5_EXPORTER_DIR`, its port with
