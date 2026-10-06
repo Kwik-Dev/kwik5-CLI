@@ -1,0 +1,244 @@
+# `POST /exporter/enqueue` — run one verb. This is the API's whole job.
+#
+# Request:
+#   { "protocol": 1, "verb": "<verb>", "args": { … }, "id": "optional", "wait": 120 }
+#
+#   protocol  required; must match the server's, else 400 protocol_mismatch
+#   verb      required; one of the §5 catalog (see 03-verbs.http)
+#   args      verb-specific; required fields are marked ** in the contract
+#   id        optional; the CLI assigns cmd-<n> when omitted, and ids are
+#             single-use
+#   wait      seconds. Omitted or 0 → answers 202 immediately (see 04-async.http).
+#             > 0 → blocks and answers 200 with the Result.
+#
+# Response (200):
+#   { "protocol", "id", "verb", "ok", "status", "duration_ms", "log", "data", "error" }
+#   status is done | error | timeout — a verb that ran and failed is still a 200
+#   with status "error", never a 500.
+#
+# Run: httpyac send test/http/exporter/02-commands.http --all
+
+@baseUrl = http://127.0.0.1:8790
+@contentType = application/json
+@wait = 10
+
+### ping — no args. Cheap liveness check through the plugin.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body protocol == 1
+?? body verb == ping
+?? body ok isTrue
+?? body status == done
+?? body data.pong isTrue
+
+### project.status — no args. What the panel currently has open.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "project.status", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.book == book01
+?? body data.psds isArray
+
+### project.open — args: root (required)
+# Binds the panel to a project root: reads its psd folder, book folder and
+# history. This is the verb behind "Select Folder".
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "project.open", "args": { "root": "/tmp/MyBook" }, "wait": {{wait}} }
+?? status == 200
+?? body data.root == /tmp/MyBook
+
+### project.new — args: dest (required), orientation, book, withSample
+# orientation is "landscape" | "portrait"; withSample copies the sample .psd.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "project.new",
+  "args": { "dest": "/tmp/NewBook", "orientation": "portrait", "book": "book01", "withSample": true },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.book == book01
+
+### project.show — args: what = root | book
+# Reveals a folder in the OS file manager. There is no "show psd" target: the
+# panel has no such action.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "project.show", "args": { "what": "book" }, "wait": {{wait}} }
+?? status == 200
+?? body data.path exists
+
+### book.new — args: name (required)
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "book.new", "args": { "name": "chapter02" }, "wait": {{wait}} }
+?? status == 200
+?? body data.book == chapter02
+
+### book.select — args: path (required)
+# Answers the book id, not the path.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "book.select",
+  "args": { "path": "/tmp/MyBook/Solar2D/App/book01" }, "wait": {{wait}} }
+?? status == 200
+?? body data.book == book01
+
+### psd.scan — args: folder (required)
+# Lists the .psd files in a folder. `alias` is the basename without .psd; which
+# ones are selected is panel state, not scan output.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "psd.scan", "args": { "folder": "/tmp/MyBook/Photoshop/book01" }, "wait": {{wait}} }
+?? status == 200
+?? body data.psds isArray
+?? body data.psds[0].alias == page01
+
+### history.list — no args
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "history.list", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.entries isArray
+?? body data.count isNumber
+
+### history.clear — no args
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "history.clear", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.count == 0
+
+### export.selections — args: selections, all, images, code, thumbnails, textRange†
+# The Publish button, with the settings popup flattened into flags:
+#   selections  [{ name, alias, selected }]
+#   all         ignore `selected` and publish every selection
+#   images      export PNGs          code   render Lua/scene files
+#   thumbnails  export page thumbs
+# † textRange is accepted for compatibility and ignored by the current handler.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{
+  "protocol": 1,
+  "verb": "export.selections",
+  "args": {
+    "selections": [{ "name": "page01.psd", "alias": "page01", "selected": true }],
+    "all": false,
+    "images": true,
+    "code": true,
+    "thumbnails": true,
+    "textRange": ""
+  },
+  "wait": {{wait}}
+}
+?? status == 200
+?? body data.pages isArray
+?? body data.images == 12
+
+### export.code — args: psds†, skipScenes
+# Renders the Lua for the psd list. skipScenes=false also rewrites index.lua and
+# main.lua. † psds only feeds the count message.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "export.code",
+  "args": { "psds": [{ "name": "page01.psd" }], "skipScenes": false },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.files isArray
+
+### export.images — args: psds†, selectionOnly
+# Exports the **active document**; † psds only feeds the count message.
+# selectionOnly=true narrows to the selected layers.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "export.images",
+  "args": { "psds": [{ "name": "page01.psd" }], "selectionOnly": true },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.images == 1
+
+### export.scenesIndex — args: selections, active
+# Rewrites the book's index.lua and main.lua. Usually implied by
+# export.selections with code=true.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "export.scenesIndex",
+  "args": { "selections": [{ "name": "page01.psd" }], "active": true },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.index == index.lua
+
+### validate.layers — no args
+# Renames layers, moves out-of-bounds layers and raises zero-opacity layers.
+# Returns no arguments because the handler takes none; `data` is a summary of
+# what changed.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "validate.layers", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.checked == 12
+?? body data.opacity_fixed == 1
+
+### groups.list — no args. Refresh the layer-group table.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "groups.list", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.groups isArray
+
+### groups.unmerge — args: groups (required)
+# groups: [{ name, parent, selected }] — the groups ticked in the panel.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "groups.unmerge",
+  "args": { "groups": [{ "name": "GroupA.SubA", "selected": true }] },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.groups isArray
+
+### groups.cancel — args: groups (required). Undo a pending unmerge.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "groups.cancel",
+  "args": { "groups": [{ "name": "GroupA.SubA", "selected": true }] },
+  "wait": {{wait}} }
+?? status == 200
+?? body data.removed == 1
+
+### safeArea.create — no args
+# 1920x1280 is hard-coded by the handler and swapped for portrait from the active
+# document, so the layer name follows the document rather than the request.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "safeArea.create", "args": {}, "wait": {{wait}} }
+?? status == 200
+?? body data.bounds.width == 1920
+
+### simulator.load — args: path (required)
+# Launches the Solar2D Simulator on a project root.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "simulator.load", "args": { "path": "/tmp/MyBook/Solar2D" }, "wait": {{wait}} }
+?? status == 200
+?? body data.launched isTrue

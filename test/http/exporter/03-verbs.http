@@ -1,0 +1,34 @@
+# `GET /exporter/verbs` — the machine-readable verb catalog.
+#
+# Same information as the table in `PROTOCOL.md` §5, in JSON, so a client (an
+# agent, a UI, a script) can discover what it may send instead of hard-coding it:
+#
+#   { "verb", "args": { "<name>": { "type", "required", "advisory" } },
+#     "data": ["<field>", …], "panel_action": "<the panel button it replaces>" }
+#
+#   required: true   → omitting it is a 400 bad_request
+#   advisory: true   → accepted but not honoured by the current handler
+#
+# Run: httpyac send test/http/exporter/03-verbs.http --all
+
+@baseUrl = http://127.0.0.1:8790
+
+### the whole catalog
+GET {{baseUrl}}/exporter/verbs
+?? status == 200
+?? body protocol == 1
+?? body verbs isArray
+
+### a client would read it like this: 20 verbs, one per panel action
+#
+# Not expressible as a plain assertion, but worth knowing when reading the JSON:
+# export.images is
+#   { "verb": "export.images",
+#     "args": { "psds": { "required": false, "advisory": true },
+#               "selectionOnly": { "required": false } },
+#     "data": ["images", "files"],
+#     "panel_action": "Export Images" }
+GET {{baseUrl}}/exporter/verbs
+?? status == 200
+?? body verbs[0].verb exists
+?? body verbs[0].panel_action exists

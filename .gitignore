@@ -20,6 +20,8 @@
 !/test/e2e/**
 !/test/go/
 !/test/go/**
+!/test/http/
+!/test/http/**
 
 # The golden fixture for `kwik asset` (SPEC.md §23.11) is hand-authored, not a
 # scratch project, so it is tracked.
