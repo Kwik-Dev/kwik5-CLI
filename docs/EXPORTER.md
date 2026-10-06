@@ -72,10 +72,19 @@ somebody clicks.
 
 * **`kwik new` does not create the mailbox**, and `.kwik/exporter/` is not in the
   project manifest's ignore list, so a first export leaves an untracked dir.
-* **The plugin side is not written.** `src/exporter/` needs: resolve the project
-  root (persisted folder token, else scan for `.kwik/project.json`), poll the
-  outbox, execute, write the result, delete the command, rewrite the heartbeat.
-  Nothing here needs a `network.domains` change.
+* **The plugin side is written, but only partly wired.** `src/exporter/` in
+  `kwik5-exporter` (branch `feat/mailbox-client`) resolves the project root, polls
+  the outbox, writes results and keeps the heartbeat. Fourteen of the twenty verbs
+  run today; `project.new`, `book.new`, `book.select` and the three `groups.*`
+  verbs return a result naming why they cannot — they need panel state a command
+  cannot carry (the ticked group rows, a native picker). `verbs.ts` reports the
+  gap in the panel's console at startup, and the catalog still lists them because
+  the catalog is the contract. No `network.domains` change was needed after all.
+* **No round trip against a real Photoshop has happened yet.** The mailbox is
+  verified by tests on both sides (the CLI's specs play the panel with a shell
+  loop; the plugin's `protocol.ts` is tested headlessly), but the last step —
+  install the `.ccx`, open the panel, run `kwik exporter status` / `ping` /
+  `export`, and record what happened — is manual and still outstanding.
 * **`kwik new` does not seed the mailbox.** Not needed (the CLI creates it on
   first write), but `.kwik/exporter/` is not gitignored in the project manifest
   yet, so a first export leaves an untracked directory.
