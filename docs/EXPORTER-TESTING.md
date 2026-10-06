@@ -96,6 +96,8 @@ than hanging — check that message reads that way.
 | `kwik exporter run project.open --arg root=/nope` | exit **3** with the panel's own message, not a timeout |
 | Open a second project folder from the panel | the old loop stops; `status` follows the new root |
 | `ls .kwik/exporter/` after a completed command | `outbox/` and `inbox/` both empty — results are reaped, commands removed |
+| Start a long export, then `kwik exporter status` **while it runs** | heartbeat age climbs past 30 s and the panel reads as disconnected. **This is expected** (one JS thread cannot beat during a verb); check that a second command with `--wait 0` is still accepted |
+| `cat .kwik/exporter/plugin.json` repeatedly during an export | the file must always exist — never absent, never half-written. A gap means the atomic write regressed to delete-then-rename |
 
 ## 5. The HTTP layer
 

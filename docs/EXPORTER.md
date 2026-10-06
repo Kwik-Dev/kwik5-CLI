@@ -72,12 +72,19 @@ somebody clicks.
 
 * **`kwik new` does not create the mailbox**, and `.kwik/exporter/` is not in the
   project manifest's ignore list, so a first export leaves an untracked dir.
+* **A verb longer than 30 s makes the panel look disconnected.** The panel is one
+  JS thread, so the heartbeat stops while a verb runs; a second blocking command
+  then fails `require_panel` with exit 12 although the panel is alive and working.
+  `--wait 0` queues without needing a heartbeat, which is the workaround. A real
+  fix means treating an unexpired outbox entry as liveness, which is a
+  PROTOCOL.md change (recorded there).
 * **The plugin side is written, but only partly wired.** `src/exporter/` in
   `kwik5-exporter` (branch `feat/mailbox-client`) resolves the project root, polls
   the outbox, writes results and keeps the heartbeat. Fourteen of the twenty verbs
-  run today; `project.new`, `book.new`, `book.select` and the three `groups.*`
-  verbs return a result naming why they cannot — they need panel state a command
-  cannot carry (the ticked group rows, a native picker). `verbs.ts` reports the
+  run today (the three `groups.*` verbs included, which the first cut wrongly
+  called unimplementable); `project.new`, `book.new` and `book.select`
+  verbs (`project.new`, `book.new`, `book.select`) return a result naming why they
+  cannot — a modal alert in the handler, or a native folder picker. `verbs.ts` reports the
   gap in the panel's console at startup, and the catalog still lists them because
   the catalog is the contract. No `network.domains` change was needed after all.
 * **No round trip against a real Photoshop has happened yet.** The mailbox is
