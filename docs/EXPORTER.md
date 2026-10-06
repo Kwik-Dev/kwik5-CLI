@@ -124,7 +124,33 @@ somebody clicks.
   means Photoshop was awaiting a modal dialog rather than the panel being stuck.
   The interrupted CLI did no harm — the result is collectable by id whenever it
   lands (`kwik exporter result <id>`), which is what the async path is for.
-* **Still not exercised by hand:** a complete export run to a result envelope. The
+* **A complete export, 2026-10-06** — `export cabin --images --code` on a copy of
+  the `TheLastSpark` book, queued with `--wait 0` and collected with
+  `kwik exporter result`: **exit 0**, `ok: true`, `status: "done"`,
+  `log: ["1 files are published in 30.231sec"]`, `data.pages: ["cabin"]`.
+
+  | | |
+  |---|---|
+  | files produced | 163 — 33 `models/`, 32 `components/`, 98 `assets/images/cabin/` |
+  | reference files missing from it | **0** |
+  | files differing from the reference | **0** |
+  | `cabin.lua`, `index.lua` | byte-identical |
+  | files it adds | 103, all images — the reference's `assets/images/*` folders are empty |
+
+  It also found a bug in the panel that had nothing to do with the mailbox:
+  `publishSelectionsHandler` closed the exported document from *outside* its
+  `executeAsModal` scope, so current Photoshop rejected the close with
+  "saveDocumentSelection may modify the state of Photoshop", and the handler's
+  catch-all turned that into a `"Error in publish all"` toast **after a
+  successful publish**. That is why the first attempt returned exit 3 with the
+  work already done and byte-perfect on disk. Fixed in `fix/close-without-modal`
+  (commit `xvx`); the panel's own Publish button was affected too.
+
+* **Not exercised:** a command issued while the panel sits on a folder the CLI
+  does not accept as a project. The panel's own folder choice and `project.open`
+  are separate: `project.open` moves the session, and a plugin reload restores
+  the panel's chosen folder, so a command queued under a root the panel has since
+  left will simply not be seen until it is pointed back. The
   scratch project had no book and no `.psd`, so `export.*` is verified only to
   fail honestly. A run against a real kwik book (`publish`, `export code`,
   `export images`) is the remaining gap, and it is where the `--wait 120` default
