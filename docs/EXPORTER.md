@@ -80,11 +80,11 @@ somebody clicks.
   PROTOCOL.md change (recorded there).
 * **The plugin side is written, but only partly wired.** `src/exporter/` in
   `kwik5-exporter` (branch `feat/mailbox-client`) resolves the project root, polls
-  the outbox, writes results and keeps the heartbeat. Fourteen of the twenty verbs
-  run today (the three `groups.*` verbs included, which the first cut wrongly
-  called unimplementable); `project.new`, `book.new` and `book.select`
-  verbs (`project.new`, `book.new`, `book.select`) return a result naming why they
-  cannot — a modal alert in the handler, or a native folder picker. `verbs.ts` reports the
+  the outbox, writes results and keeps the heartbeat. Seventeen of the twenty verbs
+  run today, the three `groups.*` verbs included — the first cut wrongly called
+  those unimplementable. The remaining three — `project.new`, `book.new` and
+  `book.select` — return a result naming why they cannot (a modal alert in the
+  handler, or a native folder picker). `verbs.ts` reports the
   gap in the panel's console at startup, and the catalog still lists them because
   the catalog is the contract. No `network.domains` change was needed after all.
 * **Verified against a real Photoshop, 2026-10-06** (Photoshop 2026 on macOS, the
@@ -146,15 +146,16 @@ somebody clicks.
   work already done and byte-perfect on disk. Fixed in `fix/close-without-modal`
   (commit `xvx`); the panel's own Publish button was affected too.
 
-* **Not exercised:** a command issued while the panel sits on a folder the CLI
-  does not accept as a project. The panel's own folder choice and `project.open`
-  are separate: `project.open` moves the session, and a plugin reload restores
-  the panel's chosen folder, so a command queued under a root the panel has since
-  left will simply not be seen until it is pointed back. The
-  scratch project had no book and no `.psd`, so `export.*` is verified only to
-  fail honestly. A run against a real kwik book (`publish`, `export code`,
-  `export images`) is the remaining gap, and it is where the `--wait 120` default
-  should be sanity-checked against a real export's duration.
+* **The panel holds the root, not the CLI.** Its chosen folder and `project.open`
+  are separate things: `project.open` moves the session, and a plugin reload
+  restores the panel's chosen folder. A command queued under a root the panel has
+  left is simply not seen until the panel is pointed back — which cost real time
+  during verification, and is worth knowing before it does again.
+* **Not exercised:** the standalone `export.code` and `export.images` verbs, and
+  `serve`'s HTTP endpoints against a live panel. The full `export.selections` path
+  was exercised against a real book, so the pipeline they share is covered; the
+  thinner verbs are not. A real export took ~30 s per page here, which is the
+  number to read the `--wait 120` default against.
 * **`kwik new` does not seed the mailbox.** Not needed (the CLI creates it on
   first write), but `.kwik/exporter/` is not gitignored in the project manifest
   yet, so a first export leaves an untracked directory.
