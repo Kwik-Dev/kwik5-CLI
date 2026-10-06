@@ -76,6 +76,21 @@ func Register(L *lua.LState, opts Options) {
 	set(resourceTbl, "read", resourceReadFn(opts.Resources))
 	mod.RawSetString("resource", resourceTbl)
 
+	exporterTbl := L.NewTable()
+	set(exporterTbl, "paths", exporterPathsFn)
+	set(exporterTbl, "heartbeat", exporterHeartbeatFn)
+	set(exporterTbl, "queue", exporterQueueFn)
+	set(exporterTbl, "run", exporterRunFn)
+	set(exporterTbl, "take_result", exporterTakeResultFn)
+	set(exporterTbl, "sweep", exporterSweepFn)
+	set(exporterTbl, "serve_start", exporterServeStartFn)
+	set(exporterTbl, "serve_wait", exporterServeWaitFn)
+	set(exporterTbl, "serve_stop", exporterServeStopFn)
+	mod.RawSetString("exporter", exporterTbl)
+
+	set(mod, "photoshop_candidates", photoshopCandidatesFn)
+	set(mod, "app_running", appRunningFn)
+
 	L.SetGlobal("kwik", mod)
 }
 

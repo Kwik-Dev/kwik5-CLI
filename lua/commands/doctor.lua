@@ -165,6 +165,20 @@ function M.run(ctx)
       current.status = "skip"
       current.message = "no Photoshop exporter recorded"
     end
+
+    -- The mailbox is a separate question from the .ccx on disk: the bundle can be
+    -- installed and the panel still never opened, which is the usual reason
+    -- `kwik exporter` commands do nothing. Report, never fail -- a project with
+    -- no Photoshop is normal (SPEC §28.4).
+    local hb = kwik.exporter.heartbeat(root)
+    if hb and hb.fresh then
+      ok("exporter panel is connected (plugin %s)", tostring(hb.plugin))
+    elseif hb then
+      warn("exporter panel is not polling (last heartbeat %ss ago)", tostring(hb.age_s))
+      note("open Photoshop and the Kwik Exporter panel")
+    else
+      note("exporter panel has not run in this project yet")
+    end
   end
 
   start("release")

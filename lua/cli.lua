@@ -27,6 +27,7 @@ local COMMANDS = {
   record = "commands.recording",
   font = "commands.font",
   psd = "commands.psd",
+  exporter = "commands.exporter",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
