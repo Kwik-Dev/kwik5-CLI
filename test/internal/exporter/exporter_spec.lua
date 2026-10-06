@@ -396,6 +396,54 @@ function M.test_publish_all_drops_the_page_list()
 end
 
 -- ---------------------------------------------------------------------------
+-- typed --arg
+--
+-- `--arg k=v` is a string and `--arg k:=<json>` is a real value, which is the
+-- only way to send the booleans and arrays the verbs take.
+-- ---------------------------------------------------------------------------
+
+function M.test_arg_equals_sends_a_string()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, out = S.run({ "run", "psd.scan", "--arg", "folder=/tmp/x", "--dry-run" }, root)
+  lunatest.assert_equal("/tmp/x", kwik.json_decode(out).args.folder)
+end
+
+function M.test_arg_colon_equals_sends_a_real_boolean()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  -- The string "false" is truthy in the panel's JS, so this has to be a boolean.
+  local _, _, out = S.run({ "run", "export.images", "--arg", "selectionOnly:=false", "--dry-run" }, root)
+  local args = kwik.json_decode(out).args
+  lunatest.assert_equal(false, args.selectionOnly)
+end
+
+function M.test_arg_colon_equals_sends_an_array()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  -- An array argument cannot be expressed as a string at all.
+  local _, _, out = S.run({
+    "run", "groups.cancel", "--arg", 'groups:=[{"name":"GroupA","selected":true}]', "--dry-run",
+  }, root)
+  local args = kwik.json_decode(out).args
+  lunatest.assert_equal("table", type(args.groups))
+  lunatest.assert_equal("GroupA", args.groups[1].name)
+  lunatest.assert_equal(true, args.groups[1].selected)
+end
+
+function M.test_arg_colon_equals_rejects_bad_json()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local code, err = S.run_err({ "run", "export.images", "--arg", "selectionOnly:={oops" }, root)
+  lunatest.assert_equal(1, code)
+  lunatest.assert_match("JSON", err)
+end
+
+-- ---------------------------------------------------------------------------
 -- the panel's own menus, by name
 --
 -- These are aliases onto verbs, so what matters is that each one reaches the

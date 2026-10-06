@@ -20,6 +20,8 @@ M.LOG_FILE = ".kwik/logs/simulator.log"
 -- tree (ISSUES #16). The manifest stays tracked; only the binary bundle is out.
 M.EXPORTER_IGNORE = "UXP/*.ccx"
 M.LOG_IGNORE = M.LOG_DIR .. "/"
+-- The exporter mailbox: written by the CLI and the panel, never source.
+M.MAILBOX_IGNORE = ".kwik/exporter/"
 
 function M.manifest_path(root)
   return root .. "/" .. M.FILE

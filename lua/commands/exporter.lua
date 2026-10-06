@@ -40,7 +40,7 @@ local USAGE = table.concat({
   "usage: kwik exporter status [--path <Photoshop.app>] [--json]",
   "       kwik exporter verbs [--json]",
   "       kwik exporter ping [--wait <s>] [--dry-run] [--json]",
-  "       kwik exporter run <verb> [--arg k=v ...] [--wait <s>] [--dry-run] [--json]",
+  "       kwik exporter run <verb> [--arg k=v | --arg k:=<json>] ... [--wait <s>] [--dry-run] [--json]",
   "       kwik exporter export <page>... [--images] [--code] [--thumbnails] [--all] [--wait <s>] [--dry-run]",
   "       kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>] [--dry-run]",
   "       kwik exporter code [--skip-scenes] [--wait <s>] [--dry-run]",
@@ -58,6 +58,8 @@ local USAGE = table.concat({
   "       kwik exporter launch [--path <Photoshop.app>]",
   "       kwik exporter serve [--port <n>] [--json]",
   "",
+  "  --arg k=v    a string; --arg k:=<json> a real value (false, 3, [a,b]), which",
+  "               is the only way to send the booleans and arrays the verbs take.",
   "  --wait <s>   seconds to wait for the panel (default " .. tostring(120) .. ").",
   "               --wait 0 queues the command and returns at once, so the panel",
   "               does not have to be open yet; read it later with `exporter result`.",
@@ -157,6 +159,10 @@ local function send(ctx, root, verb, verb_args, label)
   -- One sweep per command keeps the mailbox from accumulating stale entries
   -- without a read-only `status` ever deleting anything (PROTOCOL.md §2.6).
   exporter.sweep(root)
+
+  -- The mailbox is ours, so keep it out of the project's git status. Idempotent,
+  -- and it heals a project made before this line existed.
+  project.ensure_gitignored(root, project.MAILBOX_IGNORE)
 
   local wait = wait_of(ctx)
   if wait > 0 then
@@ -283,18 +289,36 @@ end
 -- running a verb
 -- ---------------------------------------------------------------------------
 
--- arg_pairs(list) -> a table of --arg k=v values
+-- arg_pairs(list, spec) -> a table of --arg values
 --
--- Values stay strings: the panel's contract is JSON, and a page number that
--- happens to look numeric should not silently become a number.
-local function arg_pairs(list)
+-- `--arg k=v` sends a string, which is the safe default: a page number that
+-- happens to look numeric must not silently become a number. `--arg k:=<json>`
+-- sends the parsed value, and is the only way to express a boolean, a number or
+-- an array — without it `--arg selectionOnly=false` transmits the string
+-- "false", which is truthy in the panel's JS, and an array argument cannot be
+-- sent at all. The catalog already knows each argument's type, so using `=` for
+-- something that is not a string gets a warning rather than silence.
+local function arg_pairs(list, spec)
   local out = {}
   for _, pair in ipairs(list or {}) do
-    local key, value = tostring(pair):match("^([^=]+)=(.*)$")
+    local key, op, value = tostring(pair):match("^([^:=]+)(:?=)(.*)$")
     if not key then
       log.failure(1, string.format("--arg %s is not k=v", tostring(pair)), USAGE)
     end
-    out[key] = value
+
+    if op == ":=" then
+      local decoded, derr = kwik.json_decode(value)
+      if derr then
+        log.failure(1, string.format("--arg %s:=%s is not valid JSON: %s", key, value, tostring(derr)), USAGE)
+      end
+      out[key] = decoded
+    else
+      out[key] = value
+      local want = exporter.arg_type(spec, key)
+      if want and want ~= "string" then
+        log.warn("--arg %s is a %s; use --arg %s:=<json> to send a real one", key, want, key)
+      end
+    end
   end
   return out
 end
@@ -313,7 +337,7 @@ local function run(ctx)
 
   -- The HTTP layer returns 400 for this; the CLI says so before writing a
   -- command, rather than letting the panel reject it (or waiting for one).
-  local verb_args = arg_pairs(args.list(ctx, "arg"))
+  local verb_args = arg_pairs(args.list(ctx, "arg"), spec)
   local missing = exporter.missing_args(spec, verb_args)
   if #missing > 0 then
     log.failure(1, string.format("%s requires --arg %s", verb,

@@ -2984,7 +2984,9 @@ and someone who knows the verbs should not care that these exist. `open` covers 
 History entry as well, because an entry *is* a psd folder path.
 
 `run` is the general door: any verb in the catalog with `--arg k=v`, so a new panel capability
-needs no CLI release. The named subcommands are the ones worth typing: `export`/`publish`/
+needs no CLI release. `--arg k=v` sends a string; `--arg k:=<json>` sends a parsed value, which
+is the only way to express the booleans and arrays the verbs take — the catalog types each
+argument, so using `=` for a non-string warns instead of passing silently. The named subcommands are the ones worth typing: `export`/`publish`/
 `code`/`images` are `export.selections`, `export.code` and `export.images` with their arguments
 filled in. `run` checks the catalog's own required arguments before writing anything, so a
 missing `--arg` is a usage error here rather than a plugin rejection later.

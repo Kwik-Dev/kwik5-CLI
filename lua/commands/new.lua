@@ -281,6 +281,7 @@ function M.run(ctx)
   -- `kwik update --exporter`) also stays out of the tree (ISSUES #16).
   project.ensure_gitignored(dir, project.LOG_IGNORE)
   project.ensure_gitignored(dir, project.EXPORTER_IGNORE)
+  project.ensure_gitignored(dir, project.MAILBOX_IGNORE)
 
   local manifest = {
     manifestVersion = project.MANIFEST_VERSION,

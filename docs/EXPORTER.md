@@ -150,6 +150,12 @@ somebody clicks.
   take a path instead of opening the panel's native picker, and set the working
   folders the way the panel's Open button and History tab do. The panel's own
   behaviour is unchanged: it still alerts, and still opens pickers.
+* **`--arg k=v` is a string; `--arg k:=<json>` is a real value.** The `:=` form is
+  the only way to send a boolean, a number or an array: `--arg selectionOnly=false`
+  transmits the string `"false"`, which is truthy in the panel's JS, and an array
+  cannot be expressed as a string at all. The catalog knows each argument's type,
+  so using `=` for something that is not a string warns rather than passing
+  silently. The named subcommands always build real types.
 * **The panel holds the root, and that is now remembered.** The panel's chosen
   folder and `project.open` are separate things, and a plugin reload used to
   revert to the panel's folder — so a command queued under a root the panel had
@@ -180,11 +186,6 @@ somebody clicks.
   starts the stub from the plugin repo; nothing runs it automatically.
 * **`--transport file` is not a flag.** The mailbox is the only transport, so
   there is nothing to choose; `PROTOCOL.md` §9 keeps the seam if that changes.
-* **`--arg` values are strings.** The catalog types each argument, but `run`
-  transmits every `--arg k=v` as a string, so `--arg selectionOnly=false` sends
-  `"false"` (truthy in the panel's JS) and an array argument cannot be expressed
-  at all. The named subcommands build real types; the general door needs a
-  convention (`--arg k:=<json>`) or a documented "strings only".
 * **`project` is the raw `--project` value**, so `/exporter/health` answers `"."`
   for the documented usage. The CLI has no absolute-path primitive; absolutising
   in `serve` would fix the API without changing anything else.
