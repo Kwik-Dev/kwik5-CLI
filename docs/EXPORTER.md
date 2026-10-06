@@ -156,9 +156,18 @@ somebody clicks.
   left was never seen. That cost real time to diagnose. The client now remembers
   the root it last polled, including one set by `project.open`, and resumes from
   it in `plugin.create()` and `PanelController.show()`, so a reload no longer
-  undoes where you were working. It is still true that the panel's own folder
-  picker and `project.open` name different things — the difference now shows up as
-  "which one wins after a reload", and the answer is the one you last used.
+  undoes where you were working.
+
+  The panel's folder picker and `project.open` still name different things, and
+  **whichever runs last wins after a reload**: `plugin.create()` resumes the
+  remembered root, and if the panel re-mounts, its own chosen folder takes over.
+  That is deliberate, not a bug to fix: the picker is the user's own selection and
+  the panel must stay the source of truth for what it displays, so `project.open`
+  is a session move rather than a preference. The practical rule is simple —
+  **keep the panel on the root you want to work on**, or issue `project.open`
+  again after a reload. The remembered root exists for the case where the panel is
+  not shown at all, which is the case that used to leave the plugin silently doing
+  nothing.
 * **Not exercised:** the standalone `export.code` and `export.images` verbs, and
   `serve`'s HTTP endpoints against a live panel. The full `export.selections` path
   was exercised against a real book, so the pipeline they share is covered; the
