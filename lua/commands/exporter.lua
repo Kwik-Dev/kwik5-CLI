@@ -96,7 +96,9 @@ end
 -- and maps to exit 3: the CLI worked, the panel refused.
 local function report(ctx, result, label)
   if args.bool(ctx, "json") then
-    print(kwik.json_encode(result))
+    -- The panel's own JSON when we have it: Lua cannot tell an empty array from
+    -- an empty table, so a re-encode would turn "psds": [] into "psds": {}.
+    print(result._json or kwik.json_encode(result))
     return exporter.code_for(result)
   end
 
@@ -214,9 +216,16 @@ local function status(ctx)
 
   local plugin = doc.plugin
   if plugin.connected then
-    log.ok("exporter panel connected (plugin %s, Photoshop %s, heartbeat %ss ago)",
-      tostring(plugin.plugin), tostring(plugin.photoshop), tostring(plugin.heartbeat_age_s))
-    if plugin.active_document then
+    -- The panel reports the Photoshop version only when it can read it; printing
+    -- an empty one reads as a broken value rather than an absent one.
+    local about = { "plugin " .. tostring(plugin.plugin) }
+    if plugin.photoshop and plugin.photoshop ~= "" then
+      about[#about + 1] = "Photoshop " .. tostring(plugin.photoshop)
+    end
+    about[#about + 1] = string.format("heartbeat %ss ago", tostring(plugin.heartbeat_age_s))
+    log.ok("exporter panel connected (%s)", table.concat(about, ", "))
+
+    if plugin.active_document and plugin.active_document ~= "" then
       log.note("active document %s", tostring(plugin.active_document))
     end
   else

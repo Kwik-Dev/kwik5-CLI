@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -726,5 +727,42 @@ func TestExporterResultPathTraversalIsRefused(t *testing.T) {
 	}
 	if _, err := os.Stat(outside); err != nil {
 		t.Errorf("the file outside the inbox was deleted: %v", err)
+	}
+}
+
+// TestExporterResultJsonKeepsEmptyArrays covers a silent contract break found by
+// driving a real panel: Lua cannot tell an empty JSON array from an empty table,
+// so re-encoding a result turns "psds": [] into "psds": {}. The result therefore
+// carries its own JSON text, and --json prints that.
+func TestExporterResultJsonKeepsEmptyArrays(t *testing.T) {
+	root := t.TempDir()
+	stop := make(chan struct{})
+	defer close(stop)
+	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+		return map[string]any{
+			"ok": true, "status": "done", "log": []any{},
+			"data": map[string]any{"psds": []any{}},
+		}
+	}, stop)
+
+	L := testState(t)
+	if err := L.DoString(fmt.Sprintf(`
+		result = kwik.exporter.run(%s, "psd.scan", {}, 5)
+	`, luaQuote(root))); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	tbl, isTable := L.GetGlobal("result").(*lua.LTable)
+	if !isTable {
+		t.Fatalf("result = %v, want a table", L.GetGlobal("result"))
+	}
+	raw := tbl.RawGetString("_json")
+	if raw == lua.LNil {
+		t.Fatal("result has no _json, so --json would re-encode and lose empty arrays")
+	}
+	for _, want := range []string{`"psds":[]`, `"log":[]`} {
+		if !strings.Contains(raw.String(), want) {
+			t.Errorf("_json = %s, want it to contain %s", raw.String(), want)
+		}
 	}
 }

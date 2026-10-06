@@ -460,6 +460,22 @@ func newClaimToken() string {
 	return hex.EncodeToString(b[:])
 }
 
+// withRawJSON attaches the result's own JSON text under "_json".
+//
+// Lua cannot represent an empty array: an empty JSON array decodes to an empty
+// table, which re-encodes as {}. Go can tell the difference, so the text is
+// captured here and `--json` prints it verbatim — otherwise a caller sees
+// "psds":{} where the wire said "psds":[].
+func withRawJSON(result map[string]any) map[string]any {
+	if _, exists := result["_json"]; exists {
+		return result
+	}
+	if encoded, err := json.Marshal(result); err == nil {
+		result["_json"] = string(encoded)
+	}
+	return result
+}
+
 // exporterStampResult fills the envelope fields a panel is not required to send,
 // so §4.2 holds whether the result came from a real plugin or a minimal one.
 func exporterStampResult(result map[string]any, id, verb string, started time.Time) map[string]any {
@@ -482,7 +498,7 @@ func exporterStampResult(result map[string]any, id, verb string, started time.Ti
 			result["status"] = "error"
 		}
 	}
-	return result
+	return withRawJSON(result)
 }
 
 // exporterTakeResultFn implements kwik.exporter.take_result(root, id) -> result | nil.
@@ -502,7 +518,7 @@ func exporterTakeResultFn(L *lua.LState) int {
 		return 1
 	}
 	_ = os.Remove(p.commandPath(id))
-	return ok(L, toLua(L, result))
+	return ok(L, toLua(L, withRawJSON(result)))
 }
 
 // exporterSweepFn implements kwik.exporter.sweep(root) -> {commands, results}.

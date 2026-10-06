@@ -87,11 +87,33 @@ somebody clicks.
   cannot — a modal alert in the handler, or a native folder picker. `verbs.ts` reports the
   gap in the panel's console at startup, and the catalog still lists them because
   the catalog is the contract. No `network.domains` change was needed after all.
-* **No round trip against a real Photoshop has happened yet.** The mailbox is
-  verified by tests on both sides (the CLI's specs play the panel with a shell
-  loop; the plugin's `protocol.ts` is tested headlessly), but the last step —
-  install the `.ccx`, open the panel, run `kwik exporter status` / `ping` /
-  `export`, and record what happened — is manual and still outstanding.
+* **Verified against a real Photoshop, 2026-10-06** (Photoshop 2026 on macOS, the
+  panel loaded from `dist/` through the Adobe UXP Developer Tool). The panel's
+  client polled a project, wrote a valid `plugin.json` (`protocol: 1`,
+  `plugin: "0.1.0"`) and executed a command. Driving it from the CLI on a scratch
+  project:
+
+  | Command | Result |
+  |---|---|
+  | `kwik exporter status` | exit 0 — "Photoshop is running (Adobe Photoshop 2026)", "exporter panel connected (plugin 0.1.0, heartbeat 0s ago)" |
+  | `kwik exporter ping` | exit 0, "pong" — a full blocking round trip |
+  | `run project.status` / `psd.scan` / `history.list` | `done`, 390–500 ms each |
+  | `export page01 --images` | exit 3, "no psdFolder and bookFolder in …" |
+  | `run groups.unmerge --arg groups=x` | exit 3 — and *not* "does not implement", which is what proves the verb is actually wired |
+  | `run safeArea.create` / `validate.layers` | exit 3 with Photoshop's own error (no document open) |
+
+  That run found three defects, all since fixed: the heartbeat reported an empty
+  Photoshop version (the DOM has no `app.version`), `kwik exporter status` printed
+  that empty value as if it were one, and — the real one — `--json` printed
+  `"psds": {}` where the wire said `"psds": []`, because Lua cannot tell an empty
+  array from an empty table. The result now carries its own JSON text and `--json`
+  prints that.
+
+* **Still not exercised by hand:** an actual export against a real page. The
+  scratch project had no book and no `.psd`, so `export.*` is verified only to
+  fail honestly. A run against a real kwik book (`publish`, `export code`,
+  `export images`) is the remaining gap, and it is where the `--wait 120` default
+  should be sanity-checked against a real export's duration.
 * **`kwik new` does not seed the mailbox.** Not needed (the CLI creates it on
   first write), but `.kwik/exporter/` is not gitignored in the project manifest
   yet, so a first export leaves an untracked directory.
