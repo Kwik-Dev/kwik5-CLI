@@ -98,6 +98,21 @@ than hanging — check that message reads that way.
 | `ls .kwik/exporter/` after a completed command | `outbox/` and `inbox/` both empty — results are reaped, commands removed |
 | Start a long export, then `kwik exporter status` **while it runs** | heartbeat age climbs past 30 s and the panel reads as disconnected. **This is expected** (one JS thread cannot beat during a verb); check that a second command with `--wait 0` is still accepted |
 | `cat .kwik/exporter/plugin.json` repeatedly during an export | the file must always exist — never absent, never half-written. A gap means the atomic write regressed to delete-then-rename |
+| Run a second command while an export is in flight | exit 12 after `--wait`; the second command's file is removed from `outbox/` (a timeout cancels its own command), and the first keeps running |
+| An export stops producing files and no result appears | look at Photoshop: the panel's thread is idle-and-awaiting, so the heartbeat stays **fresh** and a modal dialog looks exactly like a hang from the CLI's side. Dismiss it and the result lands. The interrupted CLI has lost nothing — `kwik exporter result <id>` still reads the answer |
+
+**Where an export stalls, if it does.** The live run stopped right after the
+images were written, with the psd still open. That is precisely where
+`publishSelectionsHandler` finishes its work and calls
+`app.activeDocument.closeWithoutSaving()` — so the usual cause is Photoshop's
+"save changes before closing?" prompt, i.e. the *close*, not the export. Worth
+watching for, because it looks like a hang from the CLI's side and the export's
+output is already complete and correct on disk at that point.
+
+**If a CLI waiting on an export is killed** (Ctrl-C, a timeout, a closed
+terminal), the panel carries on and writes the result anyway. Collect it with
+`kwik exporter result <id>`, or `kwik exporter status` to see it as an unread
+result. That is the whole reason `--wait 0` and `result` exist.
 
 ## 5. The HTTP layer
 

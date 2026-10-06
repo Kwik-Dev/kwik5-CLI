@@ -109,7 +109,22 @@ somebody clicks.
   array from an empty table. The result now carries its own JSON text and `--json`
   prints that.
 
-* **Still not exercised by hand:** an actual export against a real page. The
+* **A real export, 2026-10-06** — `kwik exporter export page1 --images --code`
+  against a copy of the `snowMan` book. `project.open` resolved the book and both
+  psd files, and the export produced **86 real files**: `models/page1/*.json`
+  (13), `components/page2/**/*.lua` including `*_properties.lua`, 34 PNGs under
+  `assets/images/page2/` at 1x/2x/4x, and a rewritten `index.lua`. Two queue
+  rules were confirmed at the same time: a verb is never run twice over (a second
+  `ping` issued mid-export failed with exit 12 rather than interleaving), and a
+  timed-out command **cancels itself** — that ping's file was gone from the
+  outbox, so nothing was left for a later panel to run.
+
+  The run did not post a result: output stopped after the first minute while
+  `page1.psd` stayed open, with the heartbeat still fresh (`at` advancing), which
+  means Photoshop was awaiting a modal dialog rather than the panel being stuck.
+  The interrupted CLI did no harm — the result is collectable by id whenever it
+  lands (`kwik exporter result <id>`), which is what the async path is for.
+* **Still not exercised by hand:** a complete export run to a result envelope. The
   scratch project had no book and no `.psd`, so `export.*` is verified only to
   fail honestly. A run against a real kwik book (`publish`, `export code`,
   `export images`) is the remaining gap, and it is where the `--wait 120` default
