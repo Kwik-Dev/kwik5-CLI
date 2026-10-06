@@ -160,14 +160,15 @@ local function send(ctx, root, verb, verb_args, label)
   -- without a read-only `status` ever deleting anything (PROTOCOL.md §2.6).
   exporter.sweep(root)
 
-  -- The mailbox is ours, so keep it out of the project's git status. Idempotent,
-  -- and it heals a project made before this line existed.
-  project.ensure_gitignored(root, project.MAILBOX_IGNORE)
-
   local wait = wait_of(ctx)
   if wait > 0 then
     exporter.require_panel(root)
   end
+
+  -- The mailbox is ours, so keep it out of the project's git status - but only
+  -- once a command is actually going out. Placed here rather than earlier so a
+  -- refused one (a stale panel, a bad --wait) cannot rewrite a tracked file.
+  project.ensure_gitignored(root, project.MAILBOX_IGNORE)
 
   local result, err = exporter.send(root, verb, verb_args, wait)
   if not result then
@@ -649,6 +650,13 @@ function M.run(ctx)
   end
   if verb == nil then
     log.failure(1, "exporter needs a subcommand", USAGE)
+  end
+
+  -- `--json` is the machine-readable contract: nothing but the document on
+  -- stdout (ISSUES #4). Every other command mutes log.* for it; the exporter never
+  -- did, so a warning - such as the typed-argument hint - landed in the JSON.
+  if args.bool(ctx, "json") then
+    log.set_quiet(true)
   end
 
   local handler = VERBS[verb]
