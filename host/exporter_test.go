@@ -70,6 +70,23 @@ func playPlugin(t *testing.T, root string, answer func(verb string, args map[str
 	}()
 }
 
+// waitForPanel blocks until playPlugin has published a heartbeat, so a blocking
+// enqueue is not refused for a panel that is one tick away from polling.
+func waitForPanel(t *testing.T, root string) {
+	t.Helper()
+	p := newExporterPaths(root)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if hb, err := readJSONFileMap(p.heartbeat); err == nil {
+			if exporterHeartbeatAge(hb) < exporterHeartbeatFresh {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the test panel never published a heartbeat")
+}
+
 func testState(t *testing.T) *lua.LState {
 	t.Helper()
 	L := newTestState(t)
@@ -279,8 +296,8 @@ func serveStart(t *testing.T, root string) (*lua.LState, int, int) {
 			root = %s,
 			project = %s,
 			verbs = {
-				{ verb = "ping", required = {}, advisory = {}, data = {"pong"}, panel_action = "—" },
-				{ verb = "project.open", required = {"root"}, data = {"root"}, panel_action = "Select Folder" },
+				{ verb = "ping", args = {}, data = {"pong"}, panel_action = "—" },
+				{ verb = "project.open", args = { root = { type = "string", required = true } }, data = {"root"}, panel_action = "Select Folder" },
 			},
 		}
 		ev = kwik.exporter.serve_wait(handle, 2000)
@@ -352,6 +369,9 @@ func TestExporterServeHealthAndVerbs(t *testing.T) {
 	if body["protocol"] != float64(exporterProtocol) {
 		t.Errorf("health protocol = %v, want %d", body["protocol"], exporterProtocol)
 	}
+	if body["transport"] != "file" {
+		t.Errorf("health transport = %v, want file (PROTOCOL.md §3.1)", body["transport"])
+	}
 
 	status, body = getJSON(t, base+"/verbs")
 	if status != http.StatusOK {
@@ -361,6 +381,21 @@ func TestExporterServeHealthAndVerbs(t *testing.T) {
 	if len(list) != 2 {
 		t.Errorf("verbs = %v, want the two the test supplied", body["verbs"])
 	}
+	// PROTOCOL.md §3.3: required args must be discoverable, or a client gets an
+	// unexplained 400 from the check this same catalog drives.
+	var open map[string]any
+	for _, e := range list {
+		if entry, ok := e.(map[string]any); ok && entry["verb"] == "project.open" {
+			open, _ = entry["args"].(map[string]any)
+		}
+	}
+	if open == nil {
+		t.Fatalf("project.open has no args map: %v", list)
+	}
+	rootArg, _ := open["root"].(map[string]any)
+	if rootArg == nil || rootArg["required"] != true || rootArg["type"] != "string" {
+		t.Errorf("project.open args.root = %v, want {type:string, required:true}", open["root"])
+	}
 
 	status, body = getJSON(t, base+"/status")
 	if status != http.StatusOK {
@@ -369,6 +404,17 @@ func TestExporterServeHealthAndVerbs(t *testing.T) {
 	plugin, _ := body["plugin"].(map[string]any)
 	if plugin == nil || plugin["connected"] != false {
 		t.Errorf("plugin = %v, want connected:false with no heartbeat", body["plugin"])
+	}
+	for _, key := range []string{"book", "active_document"} {
+		if _, present := body["project"].(map[string]any)[key]; !present {
+			t.Errorf("status project.%s missing (PROTOCOL.md §3.2)", key)
+		}
+	}
+	if _, present := body["photoshop"].(map[string]any); !present {
+		t.Error("status photoshop missing (PROTOCOL.md §3.2)")
+	}
+	if _, present := body["queue"].(map[string]any)["completed"]; !present {
+		t.Error("status queue.completed missing (PROTOCOL.md §3.2)")
 	}
 }
 
@@ -381,6 +427,8 @@ func TestExporterServeEnqueue(t *testing.T) {
 	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
 		return map[string]any{"ok": true, "status": "done", "log": []any{}, "data": map[string]any{"pong": true}}
 	}, stop)
+
+	waitForPanel(t, root)
 
 	_, _, port := serveStart(t, root)
 	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
@@ -450,5 +498,233 @@ func TestExporterServeNoPluginFailsFast(t *testing.T) {
 	}
 	if elapsed > 5*time.Second {
 		t.Errorf("took %s: a missing panel must fail fast, not wait out `wait`", elapsed)
+	}
+}
+
+// TestExporterPathsAreTheDocumentedLayout pins the wire layout with literals.
+//
+// Everything else derives paths from newExporterPaths / kwik.exporter.paths, so
+// without this a rename keeps the whole suite green while the real panel (which
+// PROTOCOL.md §2.1 binds) stops finding commands.
+func TestExporterPathsAreTheDocumentedLayout(t *testing.T) {
+	root := t.TempDir()
+	p := newExporterPaths(root)
+
+	want := map[string]string{
+		"dir":       filepath.Join(root, ".kwik", "exporter"),
+		"outbox":    filepath.Join(root, ".kwik", "exporter", "outbox"),
+		"inbox":     filepath.Join(root, ".kwik", "exporter", "inbox"),
+		"heartbeat": filepath.Join(root, ".kwik", "exporter", "plugin.json"),
+		"command":   filepath.Join(root, ".kwik", "exporter", "outbox", "cmd-1.json"),
+		"result":    filepath.Join(root, ".kwik", "exporter", "inbox", "cmd-1.result.json"),
+	}
+	got := map[string]string{
+		"dir":       p.dir,
+		"outbox":    p.outbox,
+		"inbox":     p.inbox,
+		"heartbeat": p.heartbeat,
+		"command":   p.commandPath("cmd-1"),
+		"result":    p.resultPath("cmd-1"),
+	}
+	for key, expected := range want {
+		if got[key] != expected {
+			t.Errorf("%s = %s, want %s", key, got[key], expected)
+		}
+	}
+}
+
+// TestExporterTakeResultReadsOnce: a result is readable exactly once, so two
+// pollers cannot both act on the same answer (PROTOCOL.md §3.5).
+func TestExporterTakeResultReadsOnce(t *testing.T) {
+	root := t.TempDir()
+	p := newExporterPaths(root)
+	if err := p.ensure(); err != nil {
+		t.Fatalf("ensure: %v", err)
+	}
+	if err := writeJSONAtomic(p.resultPath("cmd-manual"), map[string]any{
+		"protocol": exporterProtocol, "id": "cmd-manual", "ok": true, "status": "done",
+	}); err != nil {
+		t.Fatalf("write result: %v", err)
+	}
+
+	L := testState(t)
+	if err := L.DoString(fmt.Sprintf(`
+		first = kwik.exporter.take_result(%s, "cmd-manual")
+		second = kwik.exporter.take_result(%s, "cmd-manual")
+	`, luaQuote(root), luaQuote(root))); err != nil {
+		t.Fatalf("take_result: %v", err)
+	}
+
+	if _, isTable := L.GetGlobal("first").(*lua.LTable); !isTable {
+		t.Fatalf("first = %v, want a table", L.GetGlobal("first"))
+	}
+	if L.GetGlobal("second") != lua.LNil {
+		t.Errorf("second = %v, want nil: a result must not be readable twice", L.GetGlobal("second"))
+	}
+}
+
+// TestExporterFireAndForgetSurvivesStatus is the regression test for the sweep
+// eating `wait: 0` commands: the command must still be there after a status
+// read, because that is exactly when a dashboard would poll.
+func TestExporterFireAndForgetSurvivesStatus(t *testing.T) {
+	root := t.TempDir()
+	_, _, port := serveStart(t, root)
+	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
+
+	status, body := postJSON(t, base+"/enqueue", map[string]any{
+		"protocol": exporterProtocol, "verb": "ping", "args": map[string]any{}, "wait": 0,
+	})
+	if status != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (body %v)", status, body)
+	}
+	id, _ := body["id"].(string)
+	if id == "" {
+		t.Fatal("202 carried no id")
+	}
+
+	for i := 0; i < 3; i++ {
+		code, statusBody := getJSON(t, base+"/status")
+		if code != http.StatusOK {
+			t.Fatalf("status = %d, want 200", code)
+		}
+		queue, _ := statusBody["queue"].(map[string]any)
+		if queue["outbox"] != float64(1) {
+			t.Fatalf("GET /status #%d left queue.outbox = %v, want 1: a read must not delete mail",
+				i+1, queue["outbox"])
+		}
+		if queue["stale"] != float64(0) {
+			t.Errorf("a freshly queued command is reported stale: queue.stale = %v", queue["stale"])
+		}
+	}
+
+	p := newExporterPaths(root)
+	var cmd map[string]any
+	if err := readJSONFile(p.commandPath(id), &cmd); err != nil {
+		t.Fatalf("command file gone: %v", err)
+	}
+	deadline, err := time.Parse(time.RFC3339, cmd["deadline"].(string))
+	if err != nil {
+		t.Fatalf("deadline %v: %v", cmd["deadline"], err)
+	}
+	if !deadline.After(time.Now()) {
+		t.Errorf("deadline %s is in the past: the command expires before a panel can poll it", deadline)
+	}
+}
+
+// TestExporterServeResultIsReadOnce drives the async path end to end: 202, the
+// panel answers, the result is fetched once, then it is gone.
+func TestExporterServeResultIsReadOnce(t *testing.T) {
+	root := t.TempDir()
+	stop := make(chan struct{})
+	defer close(stop)
+	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+		return map[string]any{"ok": true, "status": "done", "log": []any{}, "data": map[string]any{"pong": true}}
+	}, stop)
+
+	_, _, port := serveStart(t, root)
+	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
+
+	status, body := postJSON(t, base+"/enqueue", map[string]any{
+		"protocol": exporterProtocol, "verb": "ping", "args": map[string]any{}, "wait": 0,
+	})
+	if status != http.StatusAccepted {
+		t.Fatalf("enqueue status = %d, want 202", status)
+	}
+	id := body["id"].(string)
+
+	var result map[string]any
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		code, got := getJSON(t, base+"/result/"+id)
+		if code == http.StatusOK {
+			result = got
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if result == nil {
+		t.Fatal("the result never became readable")
+	}
+	if result["status"] != "done" {
+		t.Errorf("status = %v, want done", result["status"])
+	}
+	// §4.2: the envelope carries these even when the panel omits them.
+	if result["verb"] != "ping" {
+		t.Errorf("verb = %v, want ping", result["verb"])
+	}
+	if result["protocol"] != float64(exporterProtocol) {
+		t.Errorf("protocol = %v, want %d", result["protocol"], exporterProtocol)
+	}
+
+	if code, _ := getJSON(t, base+"/result/"+id); code != http.StatusNotFound {
+		t.Errorf("second read = %d, want 404 (a result is readable once)", code)
+	}
+}
+
+// TestExporterRefusedRequestsWriteNothing: a refusal must not leave work in the
+// mailbox for a panel that turns up later (SPEC.md §28.4).
+func TestExporterServeRefusedRequestsWriteNothing(t *testing.T) {
+	root := t.TempDir()
+	_, _, port := serveStart(t, root)
+	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
+
+	cases := []struct {
+		name string
+		body map[string]any
+		want int
+	}{
+		{"missing arg", map[string]any{"protocol": exporterProtocol, "verb": "project.open",
+			"args": map[string]any{}, "wait": 5}, http.StatusBadRequest},
+		{"protocol mismatch", map[string]any{"protocol": exporterProtocol + 1, "verb": "ping",
+			"args": map[string]any{}, "wait": 5}, http.StatusBadRequest},
+		{"unknown verb", map[string]any{"protocol": exporterProtocol, "verb": "export.everything",
+			"args": map[string]any{}, "wait": 5}, http.StatusBadRequest},
+		{"no plugin", map[string]any{"protocol": exporterProtocol, "verb": "ping",
+			"args": map[string]any{}, "wait": 5}, http.StatusConflict},
+		{"traversal id", map[string]any{"protocol": exporterProtocol, "verb": "ping",
+			"args": map[string]any{}, "id": "../../project.json", "wait": 0}, http.StatusBadRequest},
+	}
+
+	p := newExporterPaths(root)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			status, body := postJSON(t, base+"/enqueue", tc.body)
+			if status != tc.want {
+				t.Fatalf("status = %d, want %d (body %v)", status, tc.want, body)
+			}
+			if names, _ := exporterFiles(p.outbox, ".json"); len(names) != 0 {
+				t.Errorf("a refused request wrote %v", names)
+			}
+		})
+	}
+}
+
+// TestExporterResultPathTraversalIsRefused: the id is a URL segment and a file
+// name, so a dot segment must not escape the mailbox.
+func TestExporterResultPathTraversalIsRefused(t *testing.T) {
+	root := t.TempDir()
+	_, _, port := serveStart(t, root)
+	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
+
+	outside := filepath.Join(root, ".kwik", "taken.result.json")
+	if err := writeJSONAtomic(outside, map[string]any{"ok": true}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	// The Go http client normalises the path, so it is sent raw.
+	req, err := http.NewRequest("GET", base+"/result/..%2F..%2Ftaken", nil)
+	if err != nil {
+		t.Fatalf("request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusOK {
+		t.Error("a traversal id read a file outside the inbox")
+	}
+	if _, err := os.Stat(outside); err != nil {
+		t.Errorf("the file outside the inbox was deleted: %v", err)
 	}
 }

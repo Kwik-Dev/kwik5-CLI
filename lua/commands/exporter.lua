@@ -22,31 +22,43 @@ local VERBS = {
   status = "status",
   verbs = "verbs",
   ping = "ping",
-  run = "run",
+  run = "run_verb",
   export = "export",
   publish = "publish",
   code = "code",
   images = "images",
+  result = "result",
   launch = "launch",
   serve = "serve",
 }
 
 local USAGE = table.concat({
-  "usage: kwik exporter status [--json]",
+  "usage: kwik exporter status [--path <Photoshop.app>] [--json]",
   "       kwik exporter verbs [--json]",
-  "       kwik exporter ping [--wait <s>]",
+  "       kwik exporter ping [--wait <s>] [--dry-run] [--json]",
   "       kwik exporter run <verb> [--arg k=v ...] [--wait <s>] [--dry-run] [--json]",
-  "       kwik exporter export <page>... [--images] [--code] [--thumbnails] [--all] [--wait <s>]",
-  "       kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>]",
-  "       kwik exporter code [--skip-scenes] [--wait <s>]",
-  "       kwik exporter images [--selection-only] [--wait <s>]",
+  "       kwik exporter export <page>... [--images] [--code] [--thumbnails] [--all] [--wait <s>] [--dry-run]",
+  "       kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>] [--dry-run]",
+  "       kwik exporter code [--skip-scenes] [--wait <s>] [--dry-run]",
+  "       kwik exporter images [--selection-only] [--wait <s>] [--dry-run]",
+  "       kwik exporter result <id> [--json]",
   "       kwik exporter launch [--path <Photoshop.app>]",
   "       kwik exporter serve [--port <n>] [--json]",
+  "",
+  "  --wait <s>   seconds to wait for the panel (default " .. tostring(120) .. ").",
+  "               --wait 0 queues the command and returns at once, so the panel",
+  "               does not have to be open yet; read it later with `exporter result`.",
 }, "\n       ")
 
 -- ---------------------------------------------------------------------------
 -- shared
 -- ---------------------------------------------------------------------------
+
+-- manifest_book(root) -> the project's book name, or "", for the HTTP status doc
+local function manifest_book(root)
+  local manifest = project.load(root)
+  return (manifest and manifest.book) or ""
+end
 
 -- root_of(ctx) -> the project root, or exit 9
 local function root_of(ctx)
@@ -55,9 +67,28 @@ local function root_of(ctx)
   return root
 end
 
+-- wait_flag(ctx) -> the --wait value, nil when the flag was absent, or a usage
+-- failure. A supplied-but-invalid value must not silently become the default:
+-- `--wait abc` would otherwise look like a 120-second hang.
+local function wait_flag(ctx)
+  local raw = args.value(ctx, "wait", nil)
+  if raw == nil then
+    return nil
+  end
+  local seconds = tonumber(raw)
+  if seconds == nil or seconds < 0 then
+    log.failure(1, string.format("--wait must be a non-negative number, got %q", tostring(raw)), USAGE)
+  end
+  return seconds
+end
+
 -- wait_of(ctx) -> seconds to wait for the panel's answer
 local function wait_of(ctx)
-  return tonumber(args.value(ctx, "wait", nil)) or exporter.DEFAULT_WAIT
+  local seconds = wait_flag(ctx)
+  if seconds == nil then
+    return exporter.DEFAULT_WAIT
+  end
+  return seconds
 end
 
 -- report(ctx, result) -> exit code, printing either the JSON envelope or a
@@ -75,7 +106,12 @@ local function report(ctx, result, label)
 
   local code = exporter.code_for(result)
   if code == 0 then
-    log.ok("%s", label or "done")
+    if result.status == "queued" then
+      log.ok("queued %s as %s", tostring(result.verb), tostring(result.id))
+      log.note("read it with: kwik exporter result %s", tostring(result.id))
+    else
+      log.ok("%s", label or "done")
+    end
   else
     log.fail("%s", exporter.message(result))
     if code == 12 then
@@ -103,8 +139,16 @@ local function send(ctx, root, verb, verb_args, label)
     return 0
   end
 
-  exporter.require_panel(root)
-  local result, err = exporter.send(root, verb, verb_args, wait_of(ctx))
+  -- One sweep per command keeps the mailbox from accumulating stale entries
+  -- without a read-only `status` ever deleting anything (PROTOCOL.md §2.6).
+  exporter.sweep(root)
+
+  local wait = wait_of(ctx)
+  if wait > 0 then
+    exporter.require_panel(root)
+  end
+
+  local result, err = exporter.send(root, verb, verb_args, wait)
   if not result then
     log.failure(12, "cannot use the exporter mailbox: " .. tostring(err))
   end
@@ -239,11 +283,22 @@ local function run(ctx)
   if not verb then
     log.failure(1, "run needs a verb", USAGE)
   end
-  if not exporter.spec(verb) then
+  local spec = exporter.spec(verb)
+  if not spec then
     log.failure(1, string.format("%s is not an exporter verb", verb),
       "run `kwik exporter verbs` for the list")
   end
-  return send(ctx, root, verb, arg_pairs(args.list(ctx, "arg")), verb)
+
+  -- The HTTP layer returns 400 for this; the CLI says so before writing a
+  -- command, rather than letting the panel reject it (or waiting for one).
+  local verb_args = arg_pairs(args.list(ctx, "arg"))
+  local missing = exporter.missing_args(spec, verb_args)
+  if #missing > 0 then
+    log.failure(1, string.format("%s requires --arg %s", verb,
+      table.concat(missing, " --arg ")), USAGE)
+  end
+
+  return send(ctx, root, verb, verb_args, verb)
 end
 
 local function ping(ctx)
@@ -268,8 +323,10 @@ local function export(ctx)
     log.failure(1, "export needs page names, or --all", USAGE)
   end
 
+  -- `--all` means "every selection the panel holds", so the page list is
+  -- dropped rather than sent alongside a flag that overrides it.
   return send(ctx, root, "export.selections", {
-    selections = selections(pages),
+    selections = all and {} or selections(pages),
     all = all,
     images = flags.images,
     code = flags.code,
@@ -302,6 +359,31 @@ local function images(ctx)
   return send(ctx, root, "export.images", {
     selectionOnly = args.bool(ctx, "selection-only"),
   }, "images exported")
+end
+
+-- result — read a queued command's answer (§3.5).
+--
+-- A fire-and-forget command is answered at the panel's next poll, which may be
+-- minutes later, so this is a read rather than a wait: no result yet is exit 12
+-- with the status hint, not a failure of the command itself.
+local function result(ctx)
+  local root = root_of(ctx)
+  local id = table.remove(ctx.positional, 1)
+  if not id then
+    log.failure(1, "result needs an id", USAGE)
+  end
+
+  local stored = exporter.take(root, id)
+  if not stored then
+    if args.bool(ctx, "json") then
+      print(kwik.json_encode({ protocol = exporter.PROTOCOL, id = id, status = "pending" }))
+      return 12
+    end
+    log.failure(12, string.format("no result for %s yet", id),
+      "the panel may not have run it — check with: kwik exporter status")
+  end
+
+  return report(ctx, stored, stored.verb or "done")
 end
 
 -- ---------------------------------------------------------------------------
@@ -350,31 +432,54 @@ end
 -- a `stopped` event so the loop ends cleanly.
 local function serve(ctx)
   local root = root_of(ctx)
-  local port = tonumber(args.value(ctx, "port", nil)) or 8790
   local json = args.bool(ctx, "json")
+
+  local port = 8790
+  local raw_port = args.value(ctx, "port", nil)
+  if raw_port ~= nil then
+    port = tonumber(raw_port)
+    if port == nil or port < 0 or port > 65535 then
+      log.failure(1, string.format("--port must be a number 0-65535, got %q", tostring(raw_port)), USAGE)
+    end
+  end
+
+  -- Serving is the one command that lives long enough to keep the mailbox tidy.
+  local swept = exporter.sweep(root)
+  if not json and (swept.commands > 0 or swept.results > 0) then
+    log.note("swept %d stale command(s) and %d old result(s)", swept.commands, swept.results)
+  end
 
   local handle, err = kwik.exporter.serve_start({
     port = port,
     root = root,
     project = root,
+    version = kwik.host_version(),
+    book = manifest_book(root),
+    photoshop_process = photoshop.PROCESS,
     verbs = exporter.catalog(),
   })
   if not handle then
-    log.failure(10, "cannot start the exporter API: " .. tostring(err))
+    -- A taken port is an environment conflict, not a CLI bug (exit 10).
+    log.failure(3, "cannot start the exporter API: " .. tostring(err),
+      "another process may hold the port; try --port 0 for a free one")
   end
 
-  local listening = port
+  local last_sweep = os.time()
   while true do
-    local event = kwik.exporter.serve_wait(handle, 500)
+    local event, werr = kwik.exporter.serve_wait(handle, 500)
+    if not event and werr then
+      break
+    end
     if event then
       if json then
         print(kwik.json_encode(event))
       elseif event.kind == "listen" then
-        listening = event.port
         log.step("exporter API on http://127.0.0.1:%d (Ctrl-C to stop)", event.port)
         log.note("GET /exporter/status, GET /exporter/verbs, POST /exporter/enqueue")
       elseif event.kind == "request" then
-        log.note("%s %s → %d (%dms)", event.method, event.path, event.status, event.ms)
+        log.note("%s %s", event.method, event.path)
+      elseif event.kind == "response" then
+        log.note("  → %d (%dms)", event.status, event.ms)
       elseif event.kind == "enqueue" then
         log.step("%s → %s", tostring(event.verb), tostring(event.id))
       elseif event.kind == "answered" then
@@ -386,11 +491,16 @@ local function serve(ctx)
         break
       end
     end
+
+    if os.time() - last_sweep >= 10 then
+      exporter.sweep(root)
+      last_sweep = os.time()
+    end
   end
 
   kwik.exporter.serve_stop(handle)
   if not json then
-    log.ok("exporter API stopped (was on port %d)", listening)
+    log.ok("exporter API stopped")
   end
   return 0
 end
@@ -427,6 +537,7 @@ M.export = export
 M.publish = publish
 M.code = code
 M.images = images
+M.result = result
 M.launch = launch
 M.serve = serve
 

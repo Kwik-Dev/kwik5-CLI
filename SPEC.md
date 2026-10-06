@@ -2965,6 +2965,7 @@ kwik exporter export <page>... [--images] [--code] [--thumbnails] [--all] [--wai
 kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>]
 kwik exporter code [--skip-scenes] [--wait <s>]
 kwik exporter images [--selection-only] [--wait <s>]
+kwik exporter result <id> [--json]
 kwik exporter launch [--path <Photoshop.app>]
 kwik exporter serve [--port <n>] [--json]
 ```
@@ -2972,7 +2973,13 @@ kwik exporter serve [--port <n>] [--json]
 `run` is the general door: any verb in the catalog with `--arg k=v`, so a new panel capability
 needs no CLI release. The named subcommands are the ones worth typing: `export`/`publish`/
 `code`/`images` are `export.selections`, `export.code` and `export.images` with their arguments
-filled in.
+filled in. `run` checks the catalog's own required arguments before writing anything, so a
+missing `--arg` is a usage error here rather than a plugin rejection later.
+
+`--wait 0` is **fire-and-forget**: the command is written with a real horizon and the
+command returns at once, so the panel does not have to be open yet; `kwik exporter result
+<id>` reads the answer later. Every other value blocks. A supplied-but-invalid `--wait` is a
+usage error rather than a silent fallback to the default.
 
 `export` needs page names **or** `--all`, and at least one of `--images`/`--code`/
 `--thumbnails`: the CLI does not guess what a Publish click meant, because the panel's own popup
@@ -3022,8 +3029,13 @@ a mismatch rather than as a vague "not connected".
 * `host/exporter_test.go` — the mailbox round trip, the timeout-and-cancel rule, heartbeat
   freshness (including an unparsable stamp, which must not read as fresh), the sweep, and the
   HTTP API including `409 no_plugin` failing fast.
-* `test/internal/exporter/` — the CLI surface offline: status with no panel, a stale heartbeat,
-  the catalog, the usage errors, the export argument rules, and the protocol-mismatch hint.
+* `test/internal/exporter/` — the CLI surface offline: the wire layout and the command
+  envelope asserted against literals (not against `paths()`, which would follow a rename and
+  leave the real panel broken), status with no panel, a stale heartbeat, the queue counts, the
+  catalog's argument metadata, the usage errors, the export argument rules, the
+  protocol-mismatch hint, and — with a panel played by a shell loop in a separate process —
+  the blocking round trip, a rejected verb (exit 3), a timeout that cancels its own command,
+  and fire-and-forget plus `result`.
 
 A test plays the panel with plain file I/O, which is exactly what the contract specifies, so a
 passing test means the CLI speaks the documented protocol rather than speaking to one stub.

@@ -13,6 +13,11 @@
 #   405 method_not_allowed wrong method on a known path
 #   409 no_plugin          a blocking (wait > 0) enqueue and the panel heartbeat
 #                          is stale — the CLI exits 12
+#   500 io_error           the mailbox could not be read or written (disk)
+#
+# An id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ and is single-use: it is a
+# file name as well as a URL segment, so a dot segment would leave the mailbox.
+# A refused request never leaves a command in the outbox.
 #
 # Run: httpyac send test/http/exporter/05-errors.http --all
 
@@ -86,6 +91,14 @@ POST {{baseUrl}}/exporter/enqueue
 Content-Type: {{contentType}}
 
 { "protocol": 1, "verb": "ping", "args": {}, "id": "used-once", "wait": 0 }
+?? status == 400
+?? body error.code == bad_request
+
+### a path-traversal id → 400
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "id": "../../project.json", "wait": 0 }
 ?? status == 400
 ?? body error.code == bad_request
 

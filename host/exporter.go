@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,7 +47,25 @@ const (
 	exporterHeartbeatFresh = 30 * time.Second
 	// exporterPollInterval is how often a blocking command re-checks its inbox.
 	exporterPollInterval = 25 * time.Millisecond
+	// exporterResultGrace is how long an unread result, or an unanswered
+	// fire-and-forget command, survives the sweep. It is deliberately unrelated
+	// to heartbeat freshness: a client that polls for a result later than this
+	// gets 404, which is why it is measured in minutes.
+	exporterResultGrace = 10 * time.Minute
+	// exporterFireAndForgetTTL is the default horizon for a `wait: 0` command:
+	// the panel may be opened long after the command was written.
+	exporterFireAndForgetTTL = 10 * time.Minute
+	// exporterMaxBody caps a request body. The API is loopback-only but it is
+	// still a socket that any local process (or web page) can write to.
+	exporterMaxBody = 1 << 20
+	// exporterMaxAgeS caps a reported heartbeat age, so an unparsable stamp does
+	// not print "last heartbeat 4611686018s ago".
+	exporterMaxAgeS = 86400
 )
+
+// exporterIDPattern is the only shape an id may take. It is a file name AND a
+// URL path segment, so it must not contain a separator or a dot segment.
+var exporterIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 // exporterPaths is the on-disk layout. One project root, one mailbox.
 type exporterPaths struct {
@@ -90,8 +109,20 @@ func writeJSONAtomic(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+	// A unique temp name, not the fixed `path + ".tmp"`: two writers racing on
+	// the same target must not interleave into one partial file.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	if _, err := f.Write(append(data, '\n')); err != nil {
+		f.Close()
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
 		return err
 	}
 	if err := os.Rename(tmp, path); err != nil {
@@ -174,7 +205,7 @@ func exporterHeartbeatFn(L *lua.LState) int {
 	}
 
 	age := exporterHeartbeatAge(hb)
-	hb["age_s"] = int(age.Seconds())
+	hb["age_s"] = exporterReportableAge(age)
 	hb["fresh"] = age < exporterHeartbeatFresh
 	return ok(L, toLua(L, hb))
 }
@@ -189,9 +220,23 @@ func exporterHeartbeatAge(hb map[string]any) time.Duration {
 	}
 	age := time.Since(at)
 	if age < 0 {
-		return 0
+		// A stamp in the future is clock skew (or a hand-written file). Treating
+		// it as perfectly fresh would pass every liveness check for the whole
+		// skew, so it reads as stale instead.
+		return time.Duration(1<<62 - 1)
 	}
 	return age
+}
+
+// exporterReportableAge is the age a user should be shown: capped, so a corrupt
+// stamp cannot print an astronomically large (or, on a 32-bit int, negative)
+// number of seconds.
+func exporterReportableAge(age time.Duration) int {
+	secs := int(age.Seconds())
+	if secs > exporterMaxAgeS {
+		return exporterMaxAgeS
+	}
+	return secs
 }
 
 // exporterQueueFn implements kwik.exporter.queue(root) -> {outbox, inbox, stale, ids}.
@@ -210,36 +255,41 @@ func exporterQueueFn(L *lua.LState) int {
 		return fail(L, "%v", err)
 	}
 
+	ids := make([]any, 0, len(out))
+	for _, name := range out {
+		ids = append(ids, strings.TrimSuffix(name, ".json"))
+	}
+
+	return ok(L, toLua(L, map[string]any{
+		"outbox": len(out),
+		"inbox":  len(in),
+		"stale":  exporterStaleCount(p, out),
+		"ids":    ids,
+	}))
+}
+
+// exporterStaleCount counts commands past their deadline with no result — the
+// number `status` reports. It never deletes: counting and reaping are separate
+// on purpose, so a read endpoint cannot destroy work.
+func exporterStaleCount(p exporterPaths, names []string) int {
 	stale := 0
-	ids := L.NewTable()
-	for i, name := range out {
+	for _, name := range names {
 		id := strings.TrimSuffix(name, ".json")
-		ids.RawSetInt(i+1, lua.LString(id))
 		var cmd struct {
 			Deadline string `json:"deadline"`
 		}
 		if err := readJSONFile(filepath.Join(p.outbox, name), &cmd); err != nil {
 			continue
 		}
-		if at, perr := time.Parse(time.RFC3339, cmd.Deadline); perr == nil && at.Before(time.Now()) {
-			if _, statErr := os.Stat(p.resultPath(id)); statErr != nil {
-				stale++
-			}
+		at, perr := time.Parse(time.RFC3339, cmd.Deadline)
+		if perr != nil || !at.Before(time.Now()) {
+			continue
+		}
+		if _, statErr := os.Stat(p.resultPath(id)); statErr != nil {
+			stale++
 		}
 	}
-
-	return ok(L, toLua(L, map[string]any{
-		"outbox": len(out),
-		"inbox":  len(in),
-		"stale":  stale,
-		"ids":    luaValuesToAny(ids),
-	}))
-}
-
-func luaValuesToAny(t *lua.LTable) []string {
-	var out []string
-	t.ForEach(func(_, v lua.LValue) { out = append(out, v.String()) })
-	return out
+	return stale
 }
 
 // ---------------------------------------------------------------------------
@@ -287,13 +337,13 @@ func exporterRun(root, verb string, args *lua.LTable, timeout time.Duration) (ma
 		"verb":       verb,
 		"args":       argMap,
 		"enqueuedAt": now.UTC().Format(time.RFC3339),
-		"deadline":   now.Add(timeout).UTC().Format(time.RFC3339),
+		"deadline":   now.Add(timeout + exporterResultGrace).UTC().Format(time.RFC3339),
 	}
 	if err := writeJSONAtomic(p.commandPath(id), command); err != nil {
 		return nil, err
 	}
 
-	result, err := exporterAwait(p, id, timeout)
+	result, err := exporterAwait(p, id, verb, now, timeout)
 	if err != nil {
 		return nil, err
 	}
@@ -318,31 +368,121 @@ func exporterRun(root, verb string, args *lua.LTable, timeout time.Duration) (ma
 	return result, nil
 }
 
+// exporterEnqueueFn implements
+// kwik.exporter.enqueue(root, verb, args, ttl_s) -> id | nil, err
+//
+// Fire-and-forget: the command is written with a real horizon and left for the
+// panel. The id is the handle for take_result, and the point of the mode is that
+// the panel need not be running yet.
+func exporterEnqueueFn(L *lua.LState) int {
+	root := L.CheckString(1)
+	verb := L.CheckString(2)
+	args := optionalTable(L, 3)
+	ttl := time.Duration(L.OptInt(4, int(exporterFireAndForgetTTL.Seconds()))) * time.Second
+	if ttl <= 0 {
+		ttl = exporterFireAndForgetTTL
+	}
+
+	p := newExporterPaths(root)
+	if err := p.ensure(); err != nil {
+		return fail(L, "%v", err)
+	}
+
+	var argMap any = map[string]any{}
+	if args != nil {
+		argMap = fromLua(args)
+	}
+
+	id := newCommandID()
+	now := time.Now()
+	if err := writeJSONAtomic(p.commandPath(id), map[string]any{
+		"protocol":   exporterProtocol,
+		"id":         id,
+		"verb":       verb,
+		"args":       argMap,
+		"enqueuedAt": now.UTC().Format(time.RFC3339),
+		"deadline":   now.Add(ttl).UTC().Format(time.RFC3339),
+	}); err != nil {
+		return fail(L, "%v", err)
+	}
+	return ok(L, lua.LString(id))
+}
+
 // exporterAwait polls for the result file. The panel writes the result before
 // deleting the command (§2.5), so a result always wins a race with its command.
-func exporterAwait(p exporterPaths, id string, timeout time.Duration) (map[string]any, error) {
+func exporterAwait(p exporterPaths, id, verb string, started time.Time, timeout time.Duration) (map[string]any, error) {
 	deadline := time.Now().Add(timeout)
 	for {
-		var result map[string]any
-		err := readJSONFile(p.resultPath(id), &result)
-		switch {
-		case err == nil:
-			// Consumed: the result is reaped, and the command is removed even if
-			// the panel did not get to it (it already answered).
-			_ = os.Remove(p.resultPath(id))
-			_ = os.Remove(p.commandPath(id))
-			if result["id"] == nil {
-				result["id"] = id
-			}
-			return result, nil
-		case !errors.Is(err, os.ErrNotExist):
+		result, found, err := exporterClaimResult(p, id)
+		if err != nil {
 			return nil, err
+		}
+		if found {
+			// Consumed: the command is removed even if the panel did not get to
+			// it, because it has already answered.
+			_ = os.Remove(p.commandPath(id))
+			return exporterStampResult(result, id, verb, started), nil
 		}
 		if time.Now().After(deadline) {
 			return nil, nil
 		}
 		time.Sleep(exporterPollInterval)
 	}
+}
+
+// exporterClaimResult moves the result file aside before reading it, so two
+// readers cannot both return the same Result (§3.5: a result is readable once).
+// `found` is false when another consumer won the race, or there is nothing yet.
+func exporterClaimResult(p exporterPaths, id string) (map[string]any, bool, error) {
+	src := p.resultPath(id)
+	claimed := fmt.Sprintf("%s.claim-%s", src, newClaimToken())
+
+	if err := os.Rename(src, claimed); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	defer os.Remove(claimed)
+
+	var result map[string]any
+	if err := readJSONFile(claimed, &result); err != nil {
+		return nil, false, err
+	}
+	return result, true, nil
+}
+
+func newClaimToken() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// exporterStampResult fills the envelope fields a panel is not required to send,
+// so §4.2 holds whether the result came from a real plugin or a minimal one.
+func exporterStampResult(result map[string]any, id, verb string, started time.Time) map[string]any {
+	if result["protocol"] == nil {
+		result["protocol"] = exporterProtocol
+	}
+	if result["id"] == nil {
+		result["id"] = id
+	}
+	if result["verb"] == nil {
+		result["verb"] = verb
+	}
+	if result["duration_ms"] == nil {
+		result["duration_ms"] = int(time.Since(started).Milliseconds())
+	}
+	if result["status"] == nil {
+		if result["ok"] == true {
+			result["status"] = "done"
+		} else {
+			result["status"] = "error"
+		}
+	}
+	return result
 }
 
 // exporterTakeResultFn implements kwik.exporter.take_result(root, id) -> result | nil.
@@ -353,15 +493,14 @@ func exporterTakeResultFn(L *lua.LState) int {
 	p := newExporterPaths(L.CheckString(1))
 	id := L.CheckString(2)
 
-	var result map[string]any
-	if err := readJSONFile(p.resultPath(id), &result); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			L.Push(lua.LNil)
-			return 1
-		}
+	result, found, err := exporterClaimResult(p, id)
+	if err != nil {
 		return fail(L, "%v", err)
 	}
-	_ = os.Remove(p.resultPath(id))
+	if !found {
+		L.Push(lua.LNil)
+		return 1
+	}
 	_ = os.Remove(p.commandPath(id))
 	return ok(L, toLua(L, result))
 }
@@ -412,7 +551,7 @@ func exporterSweep(p exporterPaths) (int, int, error) {
 	}
 	for _, name := range resultsNames {
 		info, statErr := os.Stat(filepath.Join(p.inbox, name))
-		if statErr != nil || time.Since(info.ModTime()) < exporterHeartbeatFresh*4 {
+		if statErr != nil || time.Since(info.ModTime()) < exporterResultGrace {
 			continue
 		}
 		if err := os.Remove(filepath.Join(p.inbox, name)); err == nil {
@@ -430,15 +569,25 @@ func exporterSweep(p exporterPaths) (int, int, error) {
 // the server itself lives here, because gopher-lua is single-threaded and the
 // HTTP goroutine must never call back into Lua. Lua drains events instead.
 type exporterServer struct {
-	root     string
-	project  string
-	verbs    []map[string]any
-	required map[string]map[string]bool
-	events   chan map[string]any
-	server   *http.Server
-	ln       net.Listener
-	stopped  chan struct{}
-	once     sync.Once
+	root      string
+	project   string
+	version   string
+	book      string
+	psProcess string
+	verbs     []map[string]any
+	required  map[string]map[string]bool
+	events    chan map[string]any
+	server    *http.Server
+	ln        net.Listener
+	stopped   chan struct{}
+	once      sync.Once
+
+	// completed counts results this server consumed, and used remembers every id
+	// it issued. Both are per-session: ids are single-use for the life of the
+	// server, not just while their file happens to exist.
+	mu        sync.Mutex
+	completed int
+	used      map[string]bool
 }
 
 var (
@@ -462,11 +611,15 @@ func exporterServeStartFn(L *lua.LState) int {
 	}
 
 	srv := &exporterServer{
-		root:     root,
-		project:  project,
-		events:   make(chan map[string]any, 256),
-		stopped:  make(chan struct{}),
-		required: map[string]map[string]bool{},
+		root:      root,
+		project:   project,
+		version:   lua.LVAsString(opts.RawGetString("version")),
+		book:      lua.LVAsString(opts.RawGetString("book")),
+		psProcess: lua.LVAsString(opts.RawGetString("photoshop_process")),
+		events:    make(chan map[string]any, 256),
+		stopped:   make(chan struct{}),
+		required:  map[string]map[string]bool{},
+		used:      map[string]bool{},
 	}
 
 	// The verb catalog comes from Lua (the CLI's own view), which is what keeps
@@ -483,17 +636,39 @@ func exporterServeStartFn(L *lua.LState) int {
 				name := lua.LVAsString(et.RawGetString("verb"))
 				spec["verb"] = name
 				req := map[string]bool{}
-				if reqTbl, isTable := et.RawGetString("required").(*lua.LTable); isTable {
-					reqTbl.ForEach(func(_, v lua.LValue) { req[v.String()] = true })
+
+				// PROTOCOL.md §3.3: args is a per-name map, so a client can
+				// discover every argument, not just the required ones.
+				argsSpec := map[string]any{}
+				if argsTbl, isTable := et.RawGetString("args").(*lua.LTable); isTable {
+					argsTbl.ForEach(func(k, v lua.LValue) {
+						entry, isEntry := v.(*lua.LTable)
+						if !isEntry {
+							return
+						}
+						arg := map[string]any{}
+						if t := lua.LVAsString(entry.RawGetString("type")); t != "" {
+							arg["type"] = t
+						}
+						if entry.RawGetString("required") == lua.LTrue {
+							arg["required"] = true
+							req[k.String()] = true
+						}
+						if entry.RawGetString("advisory") == lua.LTrue {
+							arg["advisory"] = true
+						}
+						argsSpec[k.String()] = arg
+					})
 				}
-				if advTbl, isTable := et.RawGetString("advisory").(*lua.LTable); isTable {
-					advTbl.ForEach(func(_, v lua.LValue) { spec["advisory"] = appendAny(spec["advisory"], v.String()) })
-				}
+				spec["args"] = argsSpec
 				if dataTbl, isTable := et.RawGetString("data").(*lua.LTable); isTable {
 					dataTbl.ForEach(func(_, v lua.LValue) { spec["data"] = appendAny(spec["data"], v.String()) })
 				}
 				if pa := lua.LVAsString(et.RawGetString("panel_action")); pa != "" {
 					spec["panel_action"] = pa
+				}
+				if summary := lua.LVAsString(et.RawGetString("summary")); summary != "" {
+					spec["summary"] = summary
 				}
 				srv.required[name] = req
 				srv.verbs = append(srv.verbs, spec)
@@ -537,7 +712,9 @@ func exporterServeWaitFn(L *lua.LState) int {
 
 	srv := exporterServerFor(handle)
 	if srv == nil {
-		return fail(L, "unknown serve handle %d", handle)
+		// A stopped server reports `stopped` rather than an error: Lua's loop
+		// treats a nil event as "nothing happened", so an error would spin.
+		return ok(L, toLua(L, map[string]any{"kind": "stopped", "reason": "unknown handle"}))
 	}
 
 	select {
@@ -556,6 +733,9 @@ func exporterServeStopFn(L *lua.LState) int {
 	handle := L.CheckInt(1)
 	if srv := exporterServerFor(handle); srv != nil {
 		srv.shutdown()
+		exporterServersMu.Lock()
+		delete(exporterServers, handle)
+		exporterServersMu.Unlock()
 	}
 	return ok(L, lua.LTrue)
 }
@@ -588,52 +768,51 @@ func (s *exporterServer) shutdown() {
 	s.once.Do(func() {
 		close(s.stopped)
 		_ = s.server.Close()
-		exporterServersMu.Lock()
-		for handle, srv := range exporterServers {
-			if srv == s {
-				delete(exporterServers, handle)
-			}
-		}
-		exporterServersMu.Unlock()
+		// The handle is deliberately NOT removed here: shutting down closes
+		// `stopped`, and serve_wait must keep seeing that channel. Removing the
+		// entry would make serve_wait return an error, which Lua treats as
+		// "nothing happened" - a busy loop. serve_stop removes it.
 	})
 }
 
 func (s *exporterServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	path := strings.TrimPrefix(r.URL.Path, "/exporter")
-	status := 0
 
+	// Emitted before dispatch so an enqueue's own line does not print before
+	// the request it belongs to.
+	s.emit(map[string]any{"kind": "request", "method": r.Method, "path": "/exporter" + path})
+
+	known := path == "/health" || path == "/status" || path == "/verbs" ||
+		path == "/enqueue" || strings.HasPrefix(path, "/result/")
+
+	status := 0
 	switch {
 	case r.Method == http.MethodOptions:
+		// Every path, before anything else (PROTOCOL.md §4).
 		w.WriteHeader(http.StatusNoContent)
 		status = http.StatusNoContent
+	case !known:
+		status = s.respondErr(w, http.StatusNotFound, "unknown_path",
+			"no such path "+r.URL.Path, "endpoints live under /exporter/")
 	case path == "/health" && r.Method == http.MethodGet:
-		status = s.respond(w, http.StatusOK, map[string]any{
-			"protocol": exporterProtocol,
-			"cli":      "kwik",
-			"project":  s.project,
-		})
+		status = s.handleHealth(w)
 	case path == "/status" && r.Method == http.MethodGet:
 		status = s.handleStatus(w)
 	case path == "/verbs" && r.Method == http.MethodGet:
-		status = s.respond(w, http.StatusOK, map[string]any{
-			"protocol": exporterProtocol,
-			"verbs":    s.verbs,
-		})
+		status = s.handleVerbs(w)
 	case path == "/enqueue" && r.Method == http.MethodPost:
 		status = s.handleEnqueue(w, r)
 	case strings.HasPrefix(path, "/result/") && r.Method == http.MethodGet:
 		status = s.handleResult(w, strings.TrimPrefix(path, "/result/"))
-	case path == "/health" || path == "/status" || path == "/verbs" || path == "/enqueue":
+	default:
+		// A known path with the wrong method, including /result/<id>.
 		status = s.respondErr(w, http.StatusMethodNotAllowed, "method_not_allowed",
 			r.Method+" "+r.URL.Path, "")
-	default:
-		status = s.respondErr(w, http.StatusNotFound, "unknown_path",
-			"no such path "+r.URL.Path, "endpoints live under /exporter/")
 	}
 
 	s.emit(map[string]any{
-		"kind":   "request",
+		"kind":   "response",
 		"method": r.Method,
 		"path":   "/exporter" + path,
 		"status": status,
@@ -656,33 +835,74 @@ func (s *exporterServer) respondErr(w http.ResponseWriter, status int, code, mes
 	return s.respond(w, status, map[string]any{"protocol": exporterProtocol, "error": errBody})
 }
 
+// handleHealth answers §3.1. `protocol` here is what lets a mismatched client
+// discover the version before sending anything.
+func (s *exporterServer) handleHealth(w http.ResponseWriter) int {
+	return s.respond(w, http.StatusOK, map[string]any{
+		"protocol":  exporterProtocol,
+		"cli":       s.version,
+		"project":   s.project,
+		"transport": "file",
+	})
+}
+
+// handleVerbs answers §3.3: the catalog Lua supplied, unchanged.
+func (s *exporterServer) handleVerbs(w http.ResponseWriter) int {
+	return s.respond(w, http.StatusOK, map[string]any{
+		"protocol": exporterProtocol,
+		"verbs":    s.verbs,
+	})
+}
+
+// handleStatus answers §3.2.
+//
+// It only reads: the stale count comes from exporterStaleCount, never from the
+// sweep. A GET that deletes mail is precisely the bug this endpoint had, and it
+// ate fire-and-forget commands before the panel could poll them.
 func (s *exporterServer) handleStatus(w http.ResponseWriter) int {
 	p := newExporterPaths(s.root)
 
 	plugin := map[string]any{"connected": false}
-	if hb, _ := readJSONFileMap(p.heartbeat); hb != nil {
+	activeDocument := ""
+	if hb, err := readJSONFileMap(p.heartbeat); err != nil {
+		plugin["error"] = "no plugin heartbeat"
+	} else {
 		age := exporterHeartbeatAge(hb)
 		plugin["connected"] = age < exporterHeartbeatFresh
 		plugin["plugin"] = hb["plugin"]
 		plugin["photoshop"] = hb["photoshop"]
-		plugin["heartbeat_age_s"] = int(age.Seconds())
+		plugin["heartbeat_age_s"] = exporterReportableAge(age)
+		activeDocument, _ = hb["activeDocument"].(string)
 	}
 
 	out, _ := exporterFiles(p.outbox, ".json")
 	in, _ := exporterFiles(p.inbox, ".result.json")
-	_, stale, _ := exporterSweep(p) // counts are what matter here
 
 	return s.respond(w, http.StatusOK, map[string]any{
 		"protocol":  exporterProtocol,
 		"transport": "file",
-		"project":   map[string]any{"root": s.project},
-		"plugin":    plugin,
+		"project": map[string]any{
+			"root":            s.project,
+			"book":            s.book,
+			"active_document": activeDocument,
+		},
+		"plugin": plugin,
 		"queue": map[string]any{
-			"outbox": len(out),
-			"inbox":  len(in),
-			"stale":  stale,
+			"outbox":    len(out),
+			"inbox":     len(in),
+			"stale":     exporterStaleCount(p, out),
+			"completed": s.completedCount(),
+		},
+		"photoshop": map[string]any{
+			"running": s.psProcess != "" && appRunning(s.psProcess),
 		},
 	})
+}
+
+func (s *exporterServer) completedCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.completed
 }
 
 func readJSONFileMap(path string) (map[string]any, error) {
@@ -694,6 +914,8 @@ func readJSONFileMap(path string) (map[string]any, error) {
 }
 
 func (s *exporterServer) handleEnqueue(w http.ResponseWriter, r *http.Request) int {
+	r.Body = http.MaxBytesReader(w, r.Body, exporterMaxBody)
+
 	var body map[string]any
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return s.respondErr(w, http.StatusBadRequest, "bad_request", "body is not valid JSON", "")
@@ -734,31 +956,51 @@ func (s *exporterServer) handleEnqueue(w http.ResponseWriter, r *http.Request) i
 		return s.respondErr(w, http.StatusBadRequest, "bad_request", "wait must be a non-negative number", "")
 	}
 
-	p := newExporterPaths(s.root)
-	if err := p.ensure(); err != nil {
-		return s.respondErr(w, http.StatusInternalServerError, "bad_request", err.Error(), "")
-	}
-
 	id, _ := body["id"].(string)
 	if id == "" {
 		id = newCommandID()
-	} else if _, err := os.Stat(p.commandPath(id)); err == nil {
-		return s.respondErr(w, http.StatusBadRequest, "bad_request", "id "+id+" was already used", "ids are single-use")
-	} else if _, err := os.Stat(p.resultPath(id)); err == nil {
-		return s.respondErr(w, http.StatusBadRequest, "bad_request", "id "+id+" was already used", "ids are single-use")
+	} else if !exporterIDPattern.MatchString(id) {
+		// The id is both a file name and a URL segment, so it may not contain a
+		// separator or a dot segment: `..` would escape the mailbox.
+		return s.respondErr(w, http.StatusBadRequest, "bad_request",
+			"id may contain only letters, digits, dot, underscore and hyphen", "")
+	}
+	if s.claimID(id) {
+		return s.respondErr(w, http.StatusBadRequest, "bad_request",
+			"id "+id+" was already used", "ids are single-use")
+	}
+
+	p := newExporterPaths(s.root)
+
+	// Fail fast *before* writing: a refused command must never be left in the
+	// mailbox for a panel that turns up later (PROTOCOL.md §2.4).
+	if wait > 0 && !s.panelConnected(p) {
+		return s.respondErr(w, http.StatusConflict, "no_plugin",
+			"no exporter plugin is connected",
+			"open Photoshop and the Kwik Exporter panel (its heartbeat is stale)")
+	}
+
+	if err := p.ensure(); err != nil {
+		return s.respondErr(w, http.StatusInternalServerError, "io_error", err.Error(), "")
 	}
 
 	now := time.Now()
+	horizon := time.Duration(wait)*time.Second + exporterResultGrace
+	if wait == 0 {
+		// Fire-and-forget: the panel may be opened long after this call, so the
+		// command needs a real horizon, not "expires immediately".
+		horizon = exporterFireAndForgetTTL
+	}
 	command := map[string]any{
 		"protocol":   exporterProtocol,
 		"id":         id,
 		"verb":       verb,
 		"args":       args,
 		"enqueuedAt": now.UTC().Format(time.RFC3339),
-		"deadline":   now.Add(time.Duration(wait) * time.Second).UTC().Format(time.RFC3339),
+		"deadline":   now.Add(horizon).UTC().Format(time.RFC3339),
 	}
 	if err := writeJSONAtomic(p.commandPath(id), command); err != nil {
-		return s.respondErr(w, http.StatusInternalServerError, "bad_request", err.Error(), "")
+		return s.respondErr(w, http.StatusInternalServerError, "io_error", err.Error(), "")
 	}
 	s.emit(map[string]any{"kind": "enqueue", "id": id, "verb": verb})
 
@@ -771,16 +1013,9 @@ func (s *exporterServer) handleEnqueue(w http.ResponseWriter, r *http.Request) i
 		})
 	}
 
-	if !s.panelConnected(p) {
-		_ = os.Remove(p.commandPath(id))
-		return s.respondErr(w, http.StatusConflict, "no_plugin",
-			"no exporter plugin is connected",
-			"open Photoshop and the Kwik Exporter panel (its heartbeat is stale)")
-	}
-
-	result, err := exporterAwait(p, id, time.Duration(wait)*time.Second)
+	result, err := exporterAwait(p, id, verb, now, time.Duration(wait)*time.Second)
 	if err != nil {
-		return s.respondErr(w, http.StatusInternalServerError, "bad_request", err.Error(), "")
+		return s.respondErr(w, http.StatusInternalServerError, "io_error", err.Error(), "")
 	}
 	if result == nil {
 		_ = os.Remove(p.commandPath(id))
@@ -799,6 +1034,7 @@ func (s *exporterServer) handleEnqueue(w http.ResponseWriter, r *http.Request) i
 			},
 		})
 	}
+	s.bumpCompleted()
 	s.emit(map[string]any{
 		"kind": "answered",
 		"id":   id,
@@ -808,18 +1044,38 @@ func (s *exporterServer) handleEnqueue(w http.ResponseWriter, r *http.Request) i
 	return s.respond(w, http.StatusOK, result)
 }
 
+// claimID records an id as used, reporting whether it had been used before.
+func (s *exporterServer) claimID(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used[id] {
+		return true
+	}
+	s.used[id] = true
+	return false
+}
+
+func (s *exporterServer) bumpCompleted() {
+	s.mu.Lock()
+	s.completed++
+	s.mu.Unlock()
+}
+
 func (s *exporterServer) handleResult(w http.ResponseWriter, id string) int {
-	if id == "" {
-		return s.respondErr(w, http.StatusBadRequest, "bad_request", "result requires an id", "")
+	if id == "" || !exporterIDPattern.MatchString(id) {
+		return s.respondErr(w, http.StatusBadRequest, "bad_request", "result requires a valid id", "")
 	}
 	p := newExporterPaths(s.root)
-	var result map[string]any
-	if err := readJSONFile(p.resultPath(id), &result); err != nil {
+	result, found, err := exporterClaimResult(p, id)
+	if err != nil {
+		return s.respondErr(w, http.StatusInternalServerError, "io_error", err.Error(), "")
+	}
+	if !found {
 		return s.respondErr(w, http.StatusNotFound, "unknown_id",
 			"no stored result for "+id, "results are reaped once read")
 	}
-	_ = os.Remove(p.resultPath(id))
 	_ = os.Remove(p.commandPath(id))
+	s.bumpCompleted()
 	return s.respond(w, http.StatusOK, result)
 }
 

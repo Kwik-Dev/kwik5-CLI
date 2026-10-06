@@ -17,121 +17,148 @@ M.PROTOCOL = 1
 -- so this is generous: it is a safety net, not a budget.
 M.DEFAULT_WAIT = 120
 
+-- How long a fire-and-forget command waits for a panel that is not open yet
+-- (`--wait 0`). Mirrors the host's exporterFireAndForgetTTL.
+M.FIRE_AND_FORGET_TTL = 600
+
 -- ---------------------------------------------------------------------------
 -- the verb catalog (PROTOCOL.md §5)
 -- ---------------------------------------------------------------------------
 --
--- `required` args are refused by the panel's own contract if missing; `advisory`
--- ones are accepted but ignored by the current handler, so the CLI documents
--- them without pretending they work. `data` is what a result may carry.
+-- `args` is the authoritative description: `type` documents what the panel
+-- expects, `required` is enforced before a command is written, and `advisory`
+-- marks arguments the current handler accepts but ignores. `data` is what a
+-- result may carry. This table is handed to the HTTP layer verbatim, so
+-- `GET /exporter/verbs` and the CLI describe the same thing.
 local VERBS = {
   ping = {
+    args = {},
     data = { "pong", "photoshop", "documents" },
     panel = "—",
     summary = "Cheap liveness check through the panel.",
   },
   ["project.status"] = {
+    args = {},
     data = { "root", "book", "psds", "active_document", "connected" },
     panel = "—",
     summary = "What the panel currently has open.",
   },
   ["project.open"] = {
-    required = { "root" },
+    args = { root = { type = "string", required = true } },
     data = { "root", "book", "psds", "history" },
     panel = "Select Folder",
     summary = "Bind the panel to a project root.",
   },
   ["project.new"] = {
-    required = { "dest" },
+    args = {
+      dest = { type = "string", required = true },
+      orientation = { type = "string" },
+      book = { type = "string" },
+      withSample = { type = "boolean" },
+    },
     data = { "root", "book" },
     panel = "Settings ▸ Create",
     summary = "Create a project (orientation, book, sample .psd).",
   },
   ["project.show"] = {
+    args = { what = { type = "string" } },
     data = { "path" },
     panel = "Show Folder",
     summary = "Reveal a folder: what = root | book.",
   },
   ["book.new"] = {
-    required = { "name" },
+    args = { name = { type = "string", required = true } },
     data = { "book" },
     panel = "New Book",
     summary = "Add a book.",
   },
   ["book.select"] = {
-    required = { "path" },
+    args = { path = { type = "string", required = true } },
     data = { "book" },
     panel = "Select Book",
     summary = "Select a book by path.",
   },
   ["psd.scan"] = {
-    required = { "folder" },
+    args = { folder = { type = "string", required = true } },
     data = { "psds" },
     panel = "Select PSD",
     summary = "List the .psd files in a folder.",
   },
   ["history.list"] = {
+    args = {},
     data = { "entries", "count" },
     panel = "History tab",
     summary = "The panel's recent psd folders.",
   },
   ["history.clear"] = {
+    args = {},
     data = { "entries", "count" },
     panel = "—",
     summary = "Forget the panel's recent psd folders.",
   },
   ["export.selections"] = {
-    advisory = { "textRange" },
+    args = {
+      selections = { type = "array" },
+      all = { type = "boolean" },
+      images = { type = "boolean" },
+      code = { type = "boolean" },
+      thumbnails = { type = "boolean" },
+      textRange = { type = "string", advisory = true },
+    },
     data = { "pages", "images", "thumbnails", "files" },
     panel = "Publish ▸ popup",
     summary = "Publish selections: images / code / thumbnails.",
   },
   ["export.code"] = {
-    advisory = { "psds" },
+    args = { psds = { type = "array", advisory = true }, skipScenes = { type = "boolean" } },
     data = { "files" },
     panel = "Export Code",
     summary = "Render the Lua for the active document.",
   },
   ["export.images"] = {
-    advisory = { "psds" },
+    args = { psds = { type = "array", advisory = true }, selectionOnly = { type = "boolean" } },
     data = { "images", "files" },
     panel = "Export Images",
     summary = "Export PNGs for the active document.",
   },
   ["export.scenesIndex"] = {
+    args = { selections = { type = "array" }, active = { type = "boolean" } },
     data = { "index", "main" },
     panel = "(implied by Publish)",
     summary = "Rewrite the book's index.lua and main.lua.",
   },
   ["validate.layers"] = {
+    args = {},
     data = { "checked", "renamed", "moved", "opacity_fixed" },
     panel = "Validate Name & Opacity",
     summary = "Rename/move/fix layers and report what changed.",
   },
   ["groups.list"] = {
+    args = {},
     data = { "groups" },
     panel = "Layer Groups ▸ Refresh",
     summary = "List the layer groups.",
   },
   ["groups.unmerge"] = {
-    required = { "groups" },
+    args = { groups = { type = "array", required = true } },
     data = { "groups" },
     panel = "Layer Groups ▸ Unmerge",
     summary = "Unmerge the selected groups.",
   },
   ["groups.cancel"] = {
-    required = { "groups" },
+    args = { groups = { type = "array", required = true } },
     data = { "groups", "removed" },
     panel = "Layer Groups ▸ Cancel",
     summary = "Cancel a pending unmerge.",
   },
   ["safeArea.create"] = {
+    args = {},
     data = { "name", "bounds" },
     panel = "Tools ▸ Create Safe Area",
     summary = "Create the safe-area layer (1920x1280, orientation-aware).",
   },
   ["simulator.load"] = {
-    required = { "path" },
+    args = { path = { type = "string", required = true } },
     data = { "launched", "path" },
     panel = "Load Simulator",
     summary = "Launch the Solar2D Simulator on a project root.",
@@ -153,23 +180,54 @@ function M.spec(verb)
   return VERBS[verb]
 end
 
--- catalog(root) -> the list kwik.exporter.serve_start hands to the HTTP layer,
--- so `GET /exporter/verbs` and the server's required-arg check come from this
--- one table rather than a second copy.
+-- required(spec) -> the argument names that must be present, sorted
+function M.required(spec)
+  local out = {}
+  for name, arg in pairs((spec or {}).args or {}) do
+    if arg.required then
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- catalog() -> the list kwik.exporter.serve_start hands to the HTTP layer, so
+-- `GET /exporter/verbs` and the server's required-arg check come from this one
+-- table rather than a second copy (PROTOCOL.md §3.3).
 function M.catalog()
   local out = {}
   for _, name in ipairs(M.names()) do
     local s = VERBS[name]
     out[#out + 1] = {
       verb = name,
-      required = s.required or {},
-      advisory = s.advisory or {},
+      args = s.args or {},
       data = s.data or {},
       panel_action = s.panel or "—",
       summary = s.summary or "",
     }
   end
   return out
+end
+
+-- missing_args(spec, args) -> the required names not supplied, sorted
+--
+-- Checked before a command is written, so a missing argument is a usage error
+-- here rather than a plugin failure (or a silent wait) later.
+function M.missing_args(spec, args)
+  local missing = {}
+  for _, name in ipairs(M.required(spec)) do
+    if (args or {})[name] == nil then
+      missing[#missing + 1] = name
+    end
+  end
+  return missing
+end
+
+-- arg_type(spec, name) -> "string" | "array" | … | nil, for messages
+function M.arg_type(spec, name)
+  local arg = ((spec or {}).args or {})[name]
+  return arg and arg.type
 end
 
 -- ---------------------------------------------------------------------------
@@ -200,19 +258,51 @@ function M.queue(root)
   return q or { outbox = 0, inbox = 0, stale = 0, ids = {} }
 end
 
+-- sweep(root) -> {commands, results}
+--
+-- Deleting is a separate act from counting (they are different host calls), so a
+-- read-only `status` cannot destroy mail. `serve` calls this periodically and
+-- every `send` calls it once, which is enough to keep a mailbox from growing
+-- without bound (PROTOCOL.md §2.6).
+function M.sweep(root)
+  return kwik.exporter.sweep(root)
+end
+
 -- send(root, verb, args, wait) -> result
 --
--- Blocks until the panel answers, the wait expires, or the mailbox cannot be
--- written. Never raises for a plugin-side failure: a failed verb is a result
--- with ok=false, and the command decides what that means for the exit code.
+-- `wait > 0` blocks until the panel answers or the wait expires. `wait == 0`
+-- writes the command and returns immediately (the panel may not even be open),
+-- which is the `202 queued` case of PROTOCOL.md §3.4.
+--
+-- Never raises for a plugin-side failure: a failed verb is a result with
+-- ok=false, and the command decides what that means for the exit code.
 function M.send(root, verb, args, wait)
-  if not M.spec(verb) then
+  local spec = M.spec(verb)
+  if not spec then
     return nil, "unknown verb " .. tostring(verb)
   end
-  local seconds = tonumber(wait) or M.DEFAULT_WAIT
-  if seconds <= 0 then
+
+  local seconds = tonumber(wait)
+  if seconds == nil then
     seconds = M.DEFAULT_WAIT
   end
+  if seconds <= 0 then
+    local id, err = kwik.exporter.enqueue(root, verb, args or {}, M.FIRE_AND_FORGET_TTL)
+    if not id then
+      return nil, err
+    end
+    return {
+      protocol = M.PROTOCOL,
+      id = id,
+      verb = verb,
+      ok = true,
+      status = "queued",
+      log = {},
+      data = {},
+      error = nil,
+    }
+  end
+
   local result, err = kwik.exporter.run(root, verb, args or {}, seconds)
   if not result then
     return nil, err
@@ -223,11 +313,6 @@ end
 -- take(root, id) -> result | nil. For a fire-and-forget command.
 function M.take(root, id)
   return kwik.exporter.take_result(root, id)
-end
-
--- sweep(root) -> {commands, results}
-function M.sweep(root)
-  return kwik.exporter.sweep(root)
 end
 
 -- ---------------------------------------------------------------------------
@@ -300,16 +385,11 @@ end
 -- exit-code mapping (SPEC.md §13)
 -- ---------------------------------------------------------------------------
 
--- failed(result) — true when the result should not exit 0.
-function M.failed(result)
-  return result == nil or result.ok ~= true
-end
-
 -- code_for(result) -> the exit code for a finished command.
 --
--- done -> 0, a plugin failure -> 3 (the panel rejected it), a timeout -> 12
--- (nothing was there to answer). A missing result is the caller's bug, not the
--- panel's, so it is 10.
+-- done or queued -> 0, a plugin failure -> 3 (the panel rejected it), a timeout
+-- -> 12 (nothing was there to answer). A missing result is the caller's bug, not
+-- the panel's, so it is 10.
 function M.code_for(result)
   if result == nil then
     return 10

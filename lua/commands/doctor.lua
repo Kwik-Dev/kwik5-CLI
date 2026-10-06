@@ -170,6 +170,11 @@ function M.run(ctx)
     -- installed and the panel still never opened, which is the usual reason
     -- `kwik exporter` commands do nothing. Report, never fail -- a project with
     -- no Photoshop is normal (SPEC §28.4).
+    --
+    -- A separate check, not more lines on the exporter row: doctor's ok()/warn()
+    -- overwrite `current`, so sharing one row would let a connected panel hide a
+    -- missing .ccx in --json.
+    start("exporter mailbox")
     local hb = kwik.exporter.heartbeat(root)
     if hb and hb.fresh then
       ok("exporter panel is connected (plugin %s)", tostring(hb.plugin))
@@ -177,7 +182,8 @@ function M.run(ctx)
       warn("exporter panel is not polling (last heartbeat %ss ago)", tostring(hb.age_s))
       note("open Photoshop and the Kwik Exporter panel")
     else
-      note("exporter panel has not run in this project yet")
+      current.status = "skip"
+      current.message = "exporter panel has not run in this project yet"
     end
   end
 

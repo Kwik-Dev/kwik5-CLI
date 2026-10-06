@@ -45,6 +45,17 @@ somebody clicks.
 * **A timeout cancels.** A blocking command removes its own command file when it
   gives up, so a panel that starts polling later cannot run an export the user was
   already told had failed.
+* **Counting and deleting are different acts.** `status` only counts; the sweep
+  runs in `serve` (start, then every 10 s) and once before each `send`. An
+  earlier version swept inside the HTTP `status` handler and ate `wait: 0`
+  commands before any panel could poll them.
+* **A queued command needs a horizon.** `wait: 0` writes a deadline ten minutes
+  out, not "now" — otherwise the sweep it would race deletes it immediately.
+* **Refusals happen before the write.** `require_panel` on the CLI and the
+  `409 no_plugin` check in the HTTP layer both run before a command file exists,
+  so a refused request leaves nothing for a later panel to pick up.
+* **Ids are file names, so they are validated.** `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
+  in both entry points; without it `..` climbs out of the mailbox.
 * **`require_panel` refuses before writing.** Same reason in reverse: a refused
   command must never be left in the mailbox.
 * **Protocol mismatch is its own error.** It is reported as a mismatch with an
@@ -59,6 +70,8 @@ somebody clicks.
 
 ## Open / next
 
+* **`kwik new` does not create the mailbox**, and `.kwik/exporter/` is not in the
+  project manifest's ignore list, so a first export leaves an untracked dir.
 * **The plugin side is not written.** `src/exporter/` needs: resolve the project
   root (persisted folder token, else scan for `.kwik/project.json`), poll the
   outbox, execute, write the result, delete the command, rewrite the heartbeat.
@@ -70,6 +83,20 @@ somebody clicks.
   starts the stub from the plugin repo; nothing runs it automatically.
 * **`--transport file` is not a flag.** The mailbox is the only transport, so
   there is nothing to choose; `PROTOCOL.md` §9 keeps the seam if that changes.
+* **`--arg` values are strings.** The catalog types each argument, but `run`
+  transmits every `--arg k=v` as a string, so `--arg selectionOnly=false` sends
+  `"false"` (truthy in the panel's JS) and an array argument cannot be expressed
+  at all. The named subcommands build real types; the general door needs a
+  convention (`--arg k:=<json>`) or a documented "strings only".
+* **`project` is the raw `--project` value**, so `/exporter/health` answers `"."`
+  for the documented usage. The CLI has no absolute-path primitive; absolutising
+  in `serve` would fix the API without changing anything else.
+* **Photoshop detection is best-effort.** The Windows `tasklist` parse keys on the
+  English "no tasks" string, so a localized Windows reports Photoshop as always
+  running, and `pgrep -f` treats the needle as a regex. Low impact: the panel
+  heartbeat, not this check, is the real availability signal.
+* **`queue.completed` is per server session** on both the CLI and the stub: it
+  counts results that server consumed, not all time.
 * **Recording/exports cannot be tested in CI**, so `host/exporter_test.go` and
   `test/internal/exporter/` play the panel with file I/O rather than driving one.
   Anything Photoshop-specific is manual.

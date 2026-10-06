@@ -81,6 +81,7 @@ func Register(L *lua.LState, opts Options) {
 	set(exporterTbl, "heartbeat", exporterHeartbeatFn)
 	set(exporterTbl, "queue", exporterQueueFn)
 	set(exporterTbl, "run", exporterRunFn)
+	set(exporterTbl, "enqueue", exporterEnqueueFn)
 	set(exporterTbl, "take_result", exporterTakeResultFn)
 	set(exporterTbl, "sweep", exporterSweepFn)
 	set(exporterTbl, "serve_start", exporterServeStartFn)

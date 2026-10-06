@@ -64,7 +64,12 @@ local LINES = {
   "  psd [new]       create a layered PSD from a YAML scene spec (python3)",
   "  psd check       validate the YAML and report out-of-bounds layers",
   "  exporter status  which of Photoshop / panel / mailbox is ready",
-  "  exporter run     send one exporter verb to the Photoshop panel",
+  "  exporter verbs   list the exporter verbs and their arguments",
+  "  exporter run <v> send one exporter verb to the Photoshop panel (--arg k=v)",
+  "  exporter export  publish pages: --images / --code / --thumbnails [--all]",
+  "  exporter publish / code / images   the common export shortcuts",
+  "  exporter result  read a --wait 0 command's answer by id",
+  "  exporter launch  start Adobe Photoshop",
   "  exporter serve   run the exporter HTTP API for tools and agents",
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
@@ -87,6 +92,7 @@ local LINES = {
   "  3 conflict      4 network       5 release has no plugin asset",
   "  6 git failed    7 no simulator  8 module install failed",
   "  9 not a kwik project           10 internal error",
+  "  11 no Photoshop                12 exporter panel not connected or no answer",
 }
 
 -- `help actions` → `commands`, `help action` → `command` (SPEC.md §24.3)

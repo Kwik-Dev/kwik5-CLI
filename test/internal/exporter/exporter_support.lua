@@ -108,6 +108,19 @@ function M.run(argv, root)
   return code, doc, out
 end
 
+-- run_plain(argv, root) -> stdout, exit code, stderr
+--
+-- Without --json, so the human path (log.fail / log.note) can be asserted on.
+function M.run_plain(argv, root)
+  local full = { "exporter" }
+  for _, a in ipairs(argv) do
+    full[#full + 1] = a
+  end
+  full[#full + 1] = "--project"
+  full[#full + 1] = root
+  return M.capture(full)
+end
+
 -- run_err(argv, root) -> exit code, joined stderr
 --
 -- For the diagnosed failures, whose message goes to stderr rather than stdout.
@@ -120,6 +133,48 @@ function M.run_err(argv, root)
   full[#full + 1] = root
   local _, code, err = M.capture(full)
   return code, err
+end
+
+--- spawn_panel(root, mode) -> true when the panel was started
+--
+-- A real panel is a separate process, so the blocking path cannot be tested from
+-- inside one Lua state. This plays it with a shell loop: pick up the oldest
+-- command, answer it, delete it — the §2.5 order. `mode` is "ok" or "error".
+--
+-- POSIX only; Windows specs return early (SPEC §12).
+function M.spawn_panel(root, mode)
+  local script = (os.tmpname()) .. ".sh"
+  kwik.fs.write(script, [[#!/bin/sh
+root="$1"; mode="$2"
+out="$root/.kwik/exporter/outbox"
+in="$root/.kwik/exporter/inbox"
+mkdir -p "$in"
+i=0
+while [ "$i" -lt 400 ]; do
+  f=$(ls "$out"/*.json 2>/dev/null | head -1)
+  if [ -n "$f" ]; then
+    id=$(basename "$f" .json)
+    if [ "$mode" = "error" ]; then
+      printf '%s
+' '{"protocol":1,"ok":false,"status":"error","log":["boom"],"data":{},"error":{"code":"plugin_error","message":"boom"}}' > "$in/$id.result.json"
+    else
+      printf '%s
+' '{"protocol":1,"ok":true,"status":"done","log":["pong"],"data":{"pong":true}}' > "$in/$id.result.json"
+    fi
+    rm -f "$f"
+    exit 0
+  fi
+  i=$((i+1))
+  sleep 0.05
+done
+]])
+  local pid = kwik.spawn("sh " .. script .. " " .. root .. " " .. (mode or "ok"))
+  return pid ~= nil
+end
+
+-- posix() -> false on Windows, where the specs skip the blocking cases
+function M.posix()
+  return kwik.platform().os ~= "windows"
 end
 
 -- suite(suite) — these specs build their own trees, so there is nothing global
