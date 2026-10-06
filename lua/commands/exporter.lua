@@ -28,6 +28,10 @@ local VERBS = {
   code = "code",
   images = "images",
   result = "result",
+  open = "open_folder",
+  history = "history",
+  project = "project_group",
+  book = "book_group",
   launch = "launch",
   serve = "serve",
 }
@@ -42,6 +46,15 @@ local USAGE = table.concat({
   "       kwik exporter code [--skip-scenes] [--wait <s>] [--dry-run]",
   "       kwik exporter images [--selection-only] [--wait <s>] [--dry-run]",
   "       kwik exporter result <id> [--json]",
+  "",
+  "       kwik exporter open <folder>        (Photoshop Files ▸ Open; a History entry is one)",
+  "       kwik exporter history              (the History tab)",
+  "       kwik exporter project open <root>  (Settings ▸ Select Folder)",
+  "       kwik exporter project show [root|book]",
+  "       kwik exporter project new <dest> [--orientation <o>] [--book <b>] [--with-sample]",
+  "       kwik exporter book select <path>   (Solar2D Project ▸ Select Book)",
+  "       kwik exporter book new <name>      (Settings ▸ New Book)",
+  "",
   "       kwik exporter launch [--path <Photoshop.app>]",
   "       kwik exporter serve [--port <n>] [--json]",
   "",
@@ -316,6 +329,91 @@ local function ping(ctx)
 end
 
 -- ---------------------------------------------------------------------------
+-- the panel's own menus, by name
+--
+-- These are the settings and menu actions, spelled the way the panel groups
+-- them. Each is a thin alias onto a verb, because someone who knows the panel
+-- should not have to learn verb names before the CLI is usable — and someone who
+-- knows the verbs should not care that these exist.
+-- ---------------------------------------------------------------------------
+
+-- open — Photoshop Files ▸ Open, and the History tab's entries: a History entry
+-- *is* a psd folder path, so one command covers both.
+local function open_folder(ctx)
+  local root = root_of(ctx)
+  local folder = table.remove(ctx.positional, 1)
+  if not folder then
+    log.failure(1, "open needs a folder (a History entry is one)", USAGE)
+  end
+  return send(ctx, root, "psd.scan", { folder = folder }, "folder opened")
+end
+
+local function history(ctx)
+  local root = root_of(ctx)
+  return send(ctx, root, "history.list", {}, "history listed")
+end
+
+-- project — Settings ▸ Select Folder / Show Folder / New Project.
+local function project_group(ctx)
+  local root = root_of(ctx)
+  local action = table.remove(ctx.positional, 1)
+
+  if action == "open" then
+    local dest = table.remove(ctx.positional, 1)
+    if not dest then
+      log.failure(1, "project open needs a project root path", USAGE)
+    end
+    return send(ctx, root, "project.open", { root = dest }, "project opened")
+  end
+
+  if action == "show" then
+    local what = table.remove(ctx.positional, 1) or "root"
+    return send(ctx, root, "project.show", { what = what }, "revealed")
+  end
+
+  if action == "new" then
+    local dest = table.remove(ctx.positional, 1)
+    if not dest then
+      log.failure(1, "project new needs a destination path", USAGE)
+    end
+    return send(ctx, root, "project.new", {
+      dest = dest,
+      orientation = args.value(ctx, "orientation", nil),
+      book = args.value(ctx, "book", nil),
+      withSample = args.bool(ctx, "with-sample"),
+    }, "project created")
+  end
+
+  log.failure(1, string.format("unknown project action %q", tostring(action)),
+    "project open, project show, project new")
+end
+
+-- book — Solar2D Project ▸ Select Book and Settings ▸ New Book.
+local function book_group(ctx)
+  local root = root_of(ctx)
+  local action = table.remove(ctx.positional, 1)
+
+  if action == "select" then
+    local path = table.remove(ctx.positional, 1)
+    if not path then
+      log.failure(1, "book select needs a book folder path", USAGE)
+    end
+    return send(ctx, root, "book.select", { path = path }, "book selected")
+  end
+
+  if action == "new" then
+    local name = table.remove(ctx.positional, 1)
+    if not name then
+      log.failure(1, "book new needs a name", USAGE)
+    end
+    return send(ctx, root, "book.new", { name = name }, "book created")
+  end
+
+  log.failure(1, string.format("unknown book action %q", tostring(action)),
+    "book select, book new")
+end
+
+-- ---------------------------------------------------------------------------
 -- the export shortcuts
 -- ---------------------------------------------------------------------------
 
@@ -547,6 +645,10 @@ M.publish = publish
 M.code = code
 M.images = images
 M.result = result
+M.open_folder = open_folder
+M.history = history
+M.project_group = project_group
+M.book_group = book_group
 M.launch = launch
 M.serve = serve
 

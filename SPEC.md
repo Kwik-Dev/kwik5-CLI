@@ -2966,9 +2966,22 @@ kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>]
 kwik exporter code [--skip-scenes] [--wait <s>]
 kwik exporter images [--selection-only] [--wait <s>]
 kwik exporter result <id> [--json]
+kwik exporter open <folder>          (Photoshop Files ▸ Open; a History entry is one)
+kwik exporter history                (the History tab)
+kwik exporter project open <root>    (Settings ▸ Select Folder)
+kwik exporter project show [root|book]
+kwik exporter project new <dest> [--orientation <o>] [--book <b>] [--with-sample]
+kwik exporter book select <path>     (Solar2D Project ▸ Select Book)
+kwik exporter book new <name>        (Settings ▸ New Book)
 kwik exporter launch [--path <Photoshop.app>]
 kwik exporter serve [--port <n>] [--json]
 ```
+
+The last group is not new capability: it is the panel's own menus, reachable by
+the name the panel gives them. Each is a thin alias onto a verb, because someone
+who knows the panel should not have to learn verb names before the CLI is usable —
+and someone who knows the verbs should not care that these exist. `open` covers a
+History entry as well, because an entry *is* a psd folder path.
 
 `run` is the general door: any verb in the catalog with `--arg k=v`, so a new panel capability
 needs no CLI release. The named subcommands are the ones worth typing: `export`/`publish`/

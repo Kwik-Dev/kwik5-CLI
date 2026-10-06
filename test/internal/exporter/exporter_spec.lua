@@ -396,6 +396,92 @@ function M.test_publish_all_drops_the_page_list()
 end
 
 -- ---------------------------------------------------------------------------
+-- the panel's own menus, by name
+--
+-- These are aliases onto verbs, so what matters is that each one reaches the
+-- right verb with the right argument — the verbs themselves are exercised above.
+-- --dry-run is what makes that checkable without a panel.
+-- ---------------------------------------------------------------------------
+
+function M.test_open_reaches_the_psd_folder_verb()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, out = S.run({ "open", "/tmp/SomeBook/Photoshop/book01", "--dry-run" }, root)
+  local preview = kwik.json_decode(out)
+
+  lunatest.assert_equal("psd.scan", preview.verb)
+  lunatest.assert_equal("/tmp/SomeBook/Photoshop/book01", preview.args.folder)
+end
+
+function M.test_open_needs_a_folder()
+  local root = S.project()
+  local code, err = S.run_err({ "open" }, root)
+
+  lunatest.assert_equal(1, code)
+  lunatest.assert_match("folder", err)
+end
+
+function M.test_project_open_reaches_the_root_verb()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, out = S.run({ "project", "open", "/tmp/Other", "--dry-run" }, root)
+  local preview = kwik.json_decode(out)
+
+  lunatest.assert_equal("project.open", preview.verb)
+  lunatest.assert_equal("/tmp/Other", preview.args.root)
+end
+
+function M.test_project_new_carries_its_flags()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, out = S.run({
+    "project", "new", "/tmp/New", "--orientation", "portrait", "--book", "b01",
+    "--with-sample", "--dry-run",
+  }, root)
+  local preview = kwik.json_decode(out)
+
+  lunatest.assert_equal("project.new", preview.verb)
+  lunatest.assert_equal("/tmp/New", preview.args.dest)
+  lunatest.assert_equal("portrait", preview.args.orientation)
+  lunatest.assert_equal("b01", preview.args.book)
+  lunatest.assert_true(preview.args.withSample)
+end
+
+function M.test_book_new_and_select_reach_their_verbs()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, created = S.run({ "book", "new", "chapter02", "--dry-run" }, root)
+  local new = kwik.json_decode(created)
+  lunatest.assert_equal("book.new", new.verb)
+  lunatest.assert_equal("chapter02", new.args.name)
+
+  local _, _, selected = S.run({ "book", "select", "/tmp/Book/Solar2D/App/book01", "--dry-run" }, root)
+  local sel = kwik.json_decode(selected)
+  lunatest.assert_equal("book.select", sel.verb)
+  lunatest.assert_equal("/tmp/Book/Solar2D/App/book01", sel.args.path)
+end
+
+function M.test_an_unknown_menu_action_lists_what_is_there()
+  local root = S.project()
+  local code, err = S.run_err({ "book", "burn" }, root)
+
+  lunatest.assert_equal(1, code)
+  lunatest.assert_match("book select", err)
+end
+
+function M.test_history_reaches_the_history_verb()
+  local root = S.project()
+  S.heartbeat(root, 1)
+
+  local _, _, out = S.run({ "history", "--dry-run" }, root)
+  lunatest.assert_equal("history.list", kwik.json_decode(out).verb)
+end
+
+-- ---------------------------------------------------------------------------
 -- serve
 -- ---------------------------------------------------------------------------
 

@@ -80,12 +80,10 @@ somebody clicks.
   PROTOCOL.md change (recorded there).
 * **The plugin side is written, but only partly wired.** `src/exporter/` in
   `kwik5-exporter` (branch `feat/mailbox-client`) resolves the project root, polls
-  the outbox, writes results and keeps the heartbeat. Seventeen of the twenty verbs
-  run today, the three `groups.*` verbs included — the first cut wrongly called
-  those unimplementable. The remaining three — `project.new`, `book.new` and
-  `book.select` — return a result naming why they cannot (a modal alert in the
-  handler, or a native folder picker). `verbs.ts` reports the
-  gap in the panel's console at startup, and the catalog still lists them because
+  the outbox, writes results and keeps the heartbeat. All twenty verbs act: the
+  three `groups.*` verbs the first cut wrongly called unimplementable, and
+  `project.new` / `book.new` / `book.select`, which needed the panel's own code to
+  cooperate (see below). The catalog still lists exactly those twenty because
   the catalog is the contract. No `network.domains` change was needed after all.
 * **Verified against a real Photoshop, 2026-10-06** (Photoshop 2026 on macOS, the
   panel loaded from `dist/` through the Adobe UXP Developer Tool). The panel's
@@ -146,6 +144,12 @@ somebody clicks.
   work already done and byte-perfect on disk. Fixed in `fix/close-without-modal`
   (commit `xvx`); the panel's own Publish button was affected too.
 
+* **Two handlers had to change for the CLI to reach them.** `newProjectHandler`
+  and `newBookHandler` ended in `alert("Done")` — a modal a command cannot
+  dismiss — so they take `{ notify: false }` now. `book.select` and `psd.scan`
+  take a path instead of opening the panel's native picker, and set the working
+  folders the way the panel's Open button and History tab do. The panel's own
+  behaviour is unchanged: it still alerts, and still opens pickers.
 * **The panel holds the root, not the CLI.** Its chosen folder and `project.open`
   are separate things: `project.open` moves the session, and a plugin reload
   restores the panel's chosen folder. A command queued under a root the panel has
