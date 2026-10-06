@@ -150,11 +150,15 @@ somebody clicks.
   take a path instead of opening the panel's native picker, and set the working
   folders the way the panel's Open button and History tab do. The panel's own
   behaviour is unchanged: it still alerts, and still opens pickers.
-* **The panel holds the root, not the CLI.** Its chosen folder and `project.open`
-  are separate things: `project.open` moves the session, and a plugin reload
-  restores the panel's chosen folder. A command queued under a root the panel has
-  left is simply not seen until the panel is pointed back — which cost real time
-  during verification, and is worth knowing before it does again.
+* **The panel holds the root, and that is now remembered.** The panel's chosen
+  folder and `project.open` are separate things, and a plugin reload used to
+  revert to the panel's folder — so a command queued under a root the panel had
+  left was never seen. That cost real time to diagnose. The client now remembers
+  the root it last polled, including one set by `project.open`, and resumes from
+  it in `plugin.create()` and `PanelController.show()`, so a reload no longer
+  undoes where you were working. It is still true that the panel's own folder
+  picker and `project.open` name different things — the difference now shows up as
+  "which one wins after a reload", and the answer is the one you last used.
 * **Not exercised:** the standalone `export.code` and `export.images` verbs, and
   `serve`'s HTTP endpoints against a live panel. The full `export.selections` path
   was exercised against a real book, so the pipeline they share is covered; the
