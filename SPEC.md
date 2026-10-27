@@ -2975,6 +2975,10 @@ kwik exporter book select <path>     (Solar2D Project ▸ Select Book)
 kwik exporter book new <name>        (Settings ▸ New Book)
 kwik exporter launch [--path <Photoshop.app>]
 kwik exporter serve [--port <n>] [--json]
+kwik exporter config                       (the folders the panel will open)
+kwik exporter config write [--book <b>] [--psd <path>] [--root <path>]
+kwik exporter config clear
+                 [--data-dir <PluginData> | --storage <UXP/PluginsStorage>] [--json]
 ```
 
 The last group is not new capability: it is the panel's own menus, reachable by
@@ -3009,6 +3013,43 @@ work" unhelpful. `--json` is the machine-readable form of the same document.
 are printed by Lua, since the Go host owns the server but Lua owns the CLI's output; `--json`
 emits them as NDJSON.
 
+### 28.3.1 `config` — the file that breaks the chicken-and-egg
+
+Everything above needs the panel to be loaded **and** polling. On a fresh Photoshop that is
+circular: the panel opens on whatever folder its own picker last held, and a script cannot click
+a picker. The panel therefore reads `kwik.json` from its own UXP data folder at startup (and
+watches it every 2 s), and `config write` puts the file there before Photoshop is ever started:
+
+```
+kwik exporter config write           # this project → every panel folder found
+# start Photoshop, open Window ▸ Extensions ▸ Kwik Exporter
+```
+
+The file (schema owner: `kwik5-exporter/src/exporter/protocol.ts`, `parseConfig`) is
+`{version, updatedAt, root, psdFolder, book, bookFolder}`. **`root` is the only required field** —
+the panel derives the two folders from it — and a path must be absolute, because UXP would
+resolve a relative one against Photoshop's working directory. `config write` records what the
+project can answer (`--book`, then the manifest, then `env.book` in `main.lua`, then the only
+book on disk) and leaves a folder empty rather than guessing it.
+
+The folder cannot be computed, only found: UXP stores plugin data at
+`<PluginsStorage>/<HOST>/<app version>/<channel>/<plugin id>/PluginData`, keyed by Photoshop
+version and install channel (`External` = Creative Cloud, `Developer` = UDT, `Internal` = Adobe's
+own). A machine can carry several, so the CLI searches and writes **every** one that exists —
+whichever Photoshop the user starts, the panel sees the file. `--storage` replaces the search
+root (an unusual install; also how the specs stay off the real tree), `--data-dir` names the
+`PluginData` folder outright, and a tree with no version at all is exit 12 with the hint to open
+the panel once, because guessing a version would only hide that.
+
+Two properties worth stating, because they are the difference between a handshake and a
+foot-gun:
+
+* **an explicit write wins where it can derive a value, and narrowing is refused** — a field the
+  project cannot answer keeps whatever the panel recorded, and a key an outside writer added is
+  carried through (the panel preserves unknown keys, so the CLI must too);
+* **`--storage`/`--data-dir` replace the search rather than extending it**, so a mistyped path
+  cannot make the command write into the user's real Photoshop storage.
+
 ### 28.4 Exit codes
 
 SPEC §13, extended:
@@ -3019,6 +3060,8 @@ SPEC §13, extended:
 | the panel rejected or failed the verb | 3 |
 | the panel is not polling, or did not answer in `--wait` | 12 |
 | Photoshop not found | 11 |
+| no panel data folder to write `kwik.json` into | 12 |
+| `config write` outside a kwik project | 9 |
 | a protocol mismatch between panel and CLI | 12, with the update hint |
 
 `require_panel` refuses **before** writing a command, so a refusal never leaves work in the

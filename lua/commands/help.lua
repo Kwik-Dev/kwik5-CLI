@@ -72,6 +72,7 @@ local LINES = {
   "  exporter open    open a psd folder (or a History entry)",
   "  exporter project project open/show/new, as in the panel's Settings",
   "  exporter book    book select/new, as in the panel's Solar2D Project",
+  "  exporter config  the folders the panel opens (write/clear, before Photoshop)",
   "  exporter launch  start Adobe Photoshop",
   "  exporter serve   run the exporter HTTP API for tools and agents",
   "  test [file]     run lunatest specs from test/specs + test/internal",

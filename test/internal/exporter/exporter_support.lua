@@ -22,6 +22,48 @@ function M.project()
   return root
 end
 
+-- book_project() -> a project that can answer "which folders?" without Photoshop
+--
+-- Shaped like a real one: two books under Solar2D/App (so "the only book" cannot
+-- decide it), `env.book` in main.lua naming the live one, and a Photoshop folder
+-- per book — which is exactly the layout that made kwik.json necessary.
+function M.book_project()
+  local root = M.project()
+  kwik.fs.mkdir(root .. "/Solar2D/App/biscuit")
+  kwik.fs.mkdir(root .. "/Solar2D/App/book")
+  kwik.fs.mkdir(root .. "/Photoshop/biscuit")
+  kwik.fs.mkdir(root .. "/Photoshop/book")
+  kwik.fs.write(root .. "/Solar2D/main.lua", 'local env = {}\nenv.book = "biscuit"\nreturn env\n')
+  return root
+end
+
+--- storage() -> a throwaway UXP PluginsStorage tree, with the panel's folders in it
+--
+-- Two channels on purpose: a machine can carry a developer (UDT) install and a
+-- marketplace one, and the file has to reach whichever Photoshop the user opens.
+-- Tests pass this through `--storage`, which *replaces* the search, so nothing
+-- here ever looks at the real ~/Library/Application Support/Adobe.
+function M.storage()
+  seq = seq + 1
+  local base = (os.tmpname()) .. "-uxp-" .. seq
+  M.data_dir(base, "27", "Developer")
+  M.data_dir(base, "27", "External")
+  return base
+end
+
+-- data_dir(base, version, channel) -> the PluginData path, created
+function M.data_dir(base, version, channel)
+  local path = M.data_dir_path(base, version, channel)
+  kwik.fs.mkdir(path)
+  return path
+end
+
+-- data_dir_path(base, version, channel) -> the path only, without creating it
+function M.data_dir_path(base, version, channel)
+  return base .. "/PHSP/" .. version .. "/" .. channel
+    .. "/com.kwiksher.kwik5.exporter/PluginData"
+end
+
 -- paths(root) -> the mailbox layout the CLI uses
 function M.paths(root)
   return kwik.exporter.paths(root)

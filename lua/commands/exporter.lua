@@ -12,6 +12,7 @@
 
 local args = require("lib.args")
 local exporter = require("lib.exporter")
+local panelconfig = require("lib.panelconfig")
 local log = require("lib.log")
 local photoshop = require("lib.photoshop")
 local project = require("lib.project")
@@ -34,6 +35,7 @@ local VERBS = {
   book = "book_group",
   launch = "launch",
   serve = "serve",
+  config = "config",
 }
 
 local USAGE = table.concat({
@@ -57,6 +59,11 @@ local USAGE = table.concat({
   "",
   "       kwik exporter launch [--path <Photoshop.app>]",
   "       kwik exporter serve [--port <n>] [--json]",
+  "",
+  "       kwik exporter config                 the folders the panel will open",
+  "       kwik exporter config write [--book <b>] [--psd <path>] [--root <path>]",
+  "       kwik exporter config clear           forget them",
+  "                        [--data-dir <path> | --storage <path>] [--json]",
   "",
   "  --arg k=v    a string; --arg k:=<json> a real value (false, 3, [a,b]), which",
   "               is the only way to send the booleans and arrays the verbs take.",
@@ -638,6 +645,212 @@ local function serve(ctx)
 end
 
 -- ---------------------------------------------------------------------------
+-- config — kwik.json, the folders the panel opens with
+--
+-- Everything else in this subcommand speaks through the mailbox, which needs the
+-- panel to be loaded and polling. That is a chicken-and-egg problem on a fresh
+-- Photoshop: the panel starts on whatever folder its own picker last held, and a
+-- script (or an agent, or the user's own shell) cannot click one. kwik.json is
+-- the way out — the panel reads it at startup, so it can be written before
+-- Photoshop is even open:
+--
+--   kwik exporter config write          # this project, into every panel folder
+--   # start Photoshop, open Window ▸ Extensions ▸ Kwik Exporter
+--
+-- The flag pair exists because the folder cannot always be derived: UXP stores
+-- it per Photoshop version and per install channel, and a machine can carry
+-- several. `--storage` overrides the UXP PluginsStorage root, `--data-dir` names
+-- the PluginData folder outright (which is what the specs use, so they never
+-- touch the real one).
+-- ---------------------------------------------------------------------------
+
+-- config_dirs(ctx) -> { data_dir = …, storage = … } for the discovery override
+local function config_dirs(ctx)
+  return {
+    data_dir = args.value(ctx, "data-dir", nil),
+    storage = args.value(ctx, "storage", nil),
+  }
+end
+
+local function config_show(ctx)
+  local dirs = config_dirs(ctx)
+  local candidates = panelconfig.candidates(dirs)
+  local current, err = panelconfig.read(dirs)
+
+  if args.bool(ctx, "json") then
+    local doc = {
+      protocol = exporter.PROTOCOL,
+      plugin = panelconfig.PLUGIN_ID,
+      file = panelconfig.FILE,
+      -- the folders the panel would look in, in search order
+      folders = {},
+      config = current and current.config or nil,
+      path = current and current.path or nil,
+    }
+    for _, candidate in ipairs(candidates) do
+      doc.folders[#doc.folders + 1] = {
+        path = candidate.path,
+        host = candidate.host,
+        version = candidate.version,
+        channel = candidate.channel,
+        exists = candidate.exists,
+      }
+    end
+    if #candidates == 0 then
+      -- an empty Lua table encodes as {} — omit it rather than lie about the shape
+      doc.folders = nil
+      doc.found = 0
+    end
+    print(kwik.json_encode(doc))
+    return 0
+  end
+
+  if err then
+    log.fail("%s", err)
+    return 1
+  end
+
+  if #candidates == 0 then
+    log.warn("no UXP plugin storage found for %s", panelconfig.PLUGIN_ID)
+    log.note("open Photoshop and the Kwik Exporter panel once, then re-run this")
+    log.note("or point at it with --storage <UXP PluginsStorage> / --data-dir <PluginData>")
+    return 0
+  end
+
+  if current then
+    log.step("%s", current.path)
+    local c = current.config
+    log.note("root        %s", tostring(c.root or ""))
+    log.note("psdFolder   %s", tostring(c.psdFolder or "(derived by the panel)"))
+    log.note("book        %s", tostring(c.book or ""))
+    log.note("bookFolder  %s", tostring(c.bookFolder or "(derived by the panel)"))
+    if c.updatedAt then
+      log.note("updatedAt   %s", tostring(c.updatedAt))
+    end
+  else
+    log.note("no %s in any panel folder yet", panelconfig.FILE)
+    log.note("write one with: kwik exporter config write")
+  end
+
+  log.note("") -- keep the folder list visually separate from the config above
+  for _, candidate in ipairs(candidates) do
+    -- The full path, not host/version/channel: two storage roots (a --storage
+    -- override and the real one) can hold the same tuple, and then the list
+    -- would look like a duplicate bug.
+    log.note("%s %s", candidate.exists and "•" or "·", candidate.path)
+  end
+  return 0
+end
+
+local function config_write(ctx)
+  local dirs = config_dirs(ctx)
+  local root = args.value(ctx, "root", nil) or args.value(ctx, "project", ".")
+  local manifest = project.load(root)
+  if not manifest then
+    log.failure(9, string.format("%s is not a kwik project", root),
+      "config write records a project's folders; run it inside one, or pass --root")
+  end
+
+  local config, notes = panelconfig.from_project(root, manifest, {
+    book = args.value(ctx, "book", nil),
+    psd = args.value(ctx, "psd", nil),
+  })
+
+  -- The file may already be there, and may already be right: for this same root,
+  -- inherit the fields this command could not derive (the panel records a psd
+  -- folder the project layout does not predict), and carry through any key an
+  -- outside writer added — the panel preserves those, and so must this.
+  local extra = nil
+  local previous = panelconfig.read(dirs)
+  if previous and previous.config and previous.config.root == config.root then
+    for _, key in ipairs({ "psdFolder", "book", "bookFolder" }) do
+      if config[key] == "" and previous.config[key] then
+        config[key] = previous.config[key]
+      end
+    end
+    extra = previous.config
+  end
+
+  local written, how = panelconfig.write(config, dirs, extra)
+  if not written then
+    if args.bool(ctx, "json") then
+      print(kwik.json_encode({ protocol = exporter.PROTOCOL, ok = false, reason = how }))
+      return 12
+    end
+    log.failure(12, "cannot find the panel's data folder: " .. tostring(how),
+      "open Photoshop and the Kwik Exporter panel once, or pass --data-dir <PluginData>")
+  end
+
+  if args.bool(ctx, "json") then
+    local paths = {}
+    for _, item in ipairs(written) do
+      paths[#paths + 1] = item.path
+    end
+    print(kwik.json_encode({ protocol = exporter.PROTOCOL, ok = true, config = config, paths = paths }))
+    return 0
+  end
+
+  for _, line in ipairs(notes) do
+    log.warn("%s", line)
+  end
+  for _, item in ipairs(written) do
+    log.ok("%s %s", item.created and "created" or "wrote", item.path)
+  end
+  log.note("root      %s", tostring(config.root))
+  if config.psdFolder ~= "" then
+    log.note("photoshop %s", config.psdFolder)
+  end
+  if config.bookFolder ~= "" then
+    log.note("book      %s", config.bookFolder)
+  end
+  log.note("")
+  log.note("start Photoshop, open Window ▸ Extensions ▸ Kwik Exporter — the panel opens")
+  log.note("on these folders; the file is read at startup and watched every 2s.")
+  log.note("(%s)", how)
+  return 0
+end
+
+local function config_clear(ctx)
+  local dirs = config_dirs(ctx)
+  local result = panelconfig.clear(dirs)
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode({
+      protocol = exporter.PROTOCOL,
+      ok = true,
+      removed = result.removed,
+      missing = result.missing,
+    }))
+    return 0
+  end
+
+  if #result.removed == 0 then
+    log.note("nothing to clear (%d folder(s) had no %s)", #result.missing, panelconfig.FILE)
+    return 0
+  end
+  for _, path in ipairs(result.removed) do
+    log.ok("removed %s", path)
+  end
+  return 0
+end
+
+local function config(ctx)
+  local action = table.remove(ctx.positional, 1)
+
+  if action == nil or action == "show" then
+    return config_show(ctx)
+  end
+  if action == "write" or action == "set" then
+    return config_write(ctx)
+  end
+  if action == "clear" or action == "remove" then
+    return config_clear(ctx)
+  end
+  log.failure(1, string.format("unknown config action %q", tostring(action)),
+    "config, config write, config clear")
+end
+
+-- ---------------------------------------------------------------------------
 -- dispatch
 -- ---------------------------------------------------------------------------
 
@@ -683,5 +896,6 @@ M.project_group = project_group
 M.book_group = book_group
 M.launch = launch
 M.serve = serve
+M.config = config
 
 return M
