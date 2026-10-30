@@ -42,6 +42,15 @@ function M.available(name)
   return code == 0
 end
 
+-- which(name) -> bool, by asking the shell where the program is.
+--
+-- `available` above probes with `<name> --version`, which is wrong for tools that
+-- only accept `-version` (ffmpeg, ffprobe): they exit non-zero and the probe
+-- reports a false negative. Use `which` for anything that is not a git-style CLI.
+function M.which(name)
+  return M.run("command -v " .. name .. " >/dev/null 2>&1") == 0
+end
+
 -- spawn(cmd, opts) starts a detached process (used to launch the Simulator,
 -- which is a GUI app that would otherwise block the CLI).
 function M.spawn(cmd, opts)

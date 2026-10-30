@@ -33,6 +33,7 @@ local args = require("lib.args")
 local asset = require("lib.asset")
 local log = require("lib.log")
 local ops = require("lib.asset_ops")
+local html_lib = require("lib.asset_html")
 local project = require("lib.project")
 
 local M = {}
@@ -48,6 +49,7 @@ local VERBS = {
   show = "show",
   check = "check", doctor = "check",
   link = "link", use = "link",
+  html = "html", page = "html", report = "html",
   unlink = "unlink",
   sync = "sync",
 }
@@ -127,6 +129,54 @@ local function list_assets(ctx, root, arg1, arg2)
       end
       log.note("%s%s", entry.key, suffix)
     end
+  end
+  return 0
+end
+
+-- ---------------------------------------------------------------------------
+-- html — one browsable page for the whole assets/ tree (§23.12)
+-- ---------------------------------------------------------------------------
+
+local function html_assets(ctx, root, arg1, arg2)
+  local target = read_target(ctx, arg1, arg2)
+  local book = target.book_positional or target.book
+  if not book then
+    -- `kwik asset html` with no book means the project's only/default book
+    local scaffold = require("lib.scaffold")
+    local resolved = scaffold.resolve_book(root, { flag = nil, positional = nil })
+    book = resolved
+  end
+  if not book then
+    log.failure(3, "cannot tell which book to catalogue", "pass --book <book>")
+  end
+  if not kwik.fs.is_dir(asset.assets_dir(root, book)) then
+    log.failure(3, "book " .. book .. " has no assets/ in " .. root,
+      "is it a book? `kwik book` lists the project's books")
+  end
+
+  local report, err = html_lib.build(root, {
+    book = book,
+    out = args.value(ctx, "out"),
+    durations = not args.bool(ctx, "no-durations"),
+  })
+  if not report then
+    log.failure(3, tostring(err))
+  end
+
+  if args.bool(ctx, "json") then
+    print(kwik.json_encode(report))
+    return 0
+  end
+
+  log.ok("%s", report.out)
+  log.note("%d files · %s · %d images, %d video, %d audio, %d sidecars",
+    report.files, string.format("%.1f MB", report.bytes / (1024 * 1024)),
+    report.counts.image, report.counts.video, report.counts.audio, report.counts.sidecar)
+  if not report.ffprobe then
+    log.warn("ffprobe not found: durations omitted")
+  end
+  if #report.empty_pages > 0 then
+    log.note("%d page folders hold no images", #report.empty_pages)
   end
   return 0
 end
@@ -350,6 +400,9 @@ function M.run(ctx)
   end
   if verb == "unlink" then
     return unlink_asset(ctx, root, arg1, arg2)
+  end
+  if verb == "html" then
+    return html_assets(ctx, root, arg1, arg2)
   end
   if verb == "show" then
     return show_assets(ctx, root, arg1, arg2)

@@ -52,6 +52,7 @@ local LINES = {
   "  asset link <a> --class audio --page <p>  link a page-level audio component",
   "  asset unlink <a> <l>  drop the link and clear the class property",
   "  asset sync      reconcile model.lua with the code and the files",
+  "  asset html      write <book>/DESIGN-BOOK-ASSET.html: every asset, sized (--out)",
   "  interact list    list the layer objects an interaction can target",
   "  interact send <l>  dispatch a synthetic event to the interaction endpoint",
   "  interact sequence  dispatch an ordered list of events (--file)",

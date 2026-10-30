@@ -57,6 +57,7 @@ func Register(L *lua.LState, opts Options) {
 	set(fsTbl, "list", fsListFn)
 	set(fsTbl, "is_file", fsIsFileFn)
 	set(fsTbl, "is_dir", fsIsDirFn)
+	set(fsTbl, "stat", fsStatFn)
 	mod.RawSetString("fs", fsTbl)
 
 	httpTbl := L.NewTable()
@@ -66,6 +67,7 @@ func Register(L *lua.LState, opts Options) {
 
 	imageTbl := L.NewTable()
 	set(imageTbl, "write", imageWriteFn)
+	set(imageTbl, "info", imageInfoFn)
 	mod.RawSetString("image", imageTbl)
 
 	archiveTbl := L.NewTable()

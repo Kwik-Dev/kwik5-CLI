@@ -163,3 +163,20 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	_, err = io.Copy(out, in)
 	return err
 }
+
+// fsStatFn implements kwik.fs.stat(path) -> { bytes, dir, mtime } | nil, err.
+//
+// `list` gives names, not sizes; a command that reports or budgets files (the
+// asset catalogue, an installer summary) needs the size without reading the
+// bytes into Lua.
+func fsStatFn(L *lua.LState) int {
+	st, err := os.Stat(L.CheckString(1))
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+	tbl := L.NewTable()
+	tbl.RawSetString("bytes", lua.LNumber(st.Size()))
+	tbl.RawSetString("dir", lua.LBool(st.IsDir()))
+	tbl.RawSetString("mtime", lua.LNumber(st.ModTime().Unix()))
+	return ok(L, tbl)
+}

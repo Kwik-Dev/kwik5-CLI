@@ -2427,6 +2427,38 @@ class files, is `test/reference-books/PLAN.md`; the re-runnable reproduction com
 The reference is CLI-owned, so its `Solar2D/main.lua` sets `env.props.assetModelWrite = false`
 (§23.10), documenting the Q2 contract in a place that runs.
 
+### 23.12 `html` — the whole `assets/` tree as one page
+
+Landed 2026-10-30. `kwik asset html [<book>] [--out <path>] [--no-durations] [--json]` writes
+`<book>/DESIGN-BOOK-ASSET.html`: every file under `<book>/assets/`, grouped by kind (spritesheets,
+video, audio, thumbnails, shared, per-page images, sidecars) with the facts a reviewer needs before
+opening the Simulator.
+
+Why: an asset tree is judged by three numbers that `ls` cannot show — **pixel size** (a sheet that
+is not 1280×960 is a build defect), **unique colours** (a PNG with one colour is a failed render,
+not art) and **duration** (`ffprobe`; a 0.2 s ambience is not a 20 s loop). The page marks a
+single-colour PNG with a red border, lists in place every page folder that holds no images at all,
+and prints the path under each thumbnail so the file can be found.
+
+Shape:
+
+- `src` is **relative** (`assets/…`), so the page opens from disk with no server; nothing is
+  embedded, because the tree is tens of megabytes and a base64 copy would be stale after the next
+  build. Images are `loading="lazy"`.
+- Images carry `width × height`, bytes and colour count; video and audio carry the `ffprobe`
+  duration and a player; sidecars are tabulated with sizes.
+- `--no-durations` skips the `ffprobe` pass (and the page says so); without `ffprobe` on `PATH` the
+  same thing happens automatically.
+- `--json` prints the report (`book`, `out`, `files`, `bytes`, `counts`, `pages`, `empty_pages`,
+  `ffprobe`) instead of writing HTML — the same document `lib.asset_html.build()` returns.
+
+Two host primitives were added for it and are reusable: `kwik.image.info(path)` (width, height,
+format, colour count, via Go's decoders — Lua 5.1 cannot decode a multi-megapixel PNG) and
+`kwik.fs.stat(path)` (bytes/dir/mtime, so a report can size a tree without reading it). Probe
+external tools with `lib.shell.which(name)`, **not** `shell.available`: the latter probes
+`<name> --version`, which `ffmpeg`/`ffprobe` reject, so it reports a false negative (that bug was
+already worked around inside `commands/recording.lua` and is now fixed at the source).
+
 ## 24. Syntax help (`kwik help`)
 
 Status: **implemented** (landed 2026-10-03) — `kwik help [command]`, `help commands`,

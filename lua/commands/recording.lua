@@ -80,7 +80,9 @@ end
 -- the single-dash `-version` (it exits 8 on `--version`), so the generic probe
 -- reports a false negative. Ask the shell where ffmpeg is instead.
 local function ffmpeg_available()
-  return shell.run("command -v ffmpeg >/dev/null 2>&1") == 0
+  -- lib.shell.which exists for exactly this: `available` probes `--version`,
+  -- which ffmpeg rejects, and the probe then reports a false negative.
+  return shell.which("ffmpeg")
 end
 
 -- remove_frames(ctx, base) -> bool
