@@ -28,6 +28,8 @@ end
 function M.teardown()
   cloud._home = nil
   tui.probe = nil
+  tui.run_cmd = nil
+  tui.project = nil
 end
 
 function M.suite(suite)

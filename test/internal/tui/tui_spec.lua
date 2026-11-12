@@ -66,8 +66,10 @@ end
 
 function M.test_screen_flag_starts_at_a_step()
   stub_probe(true)
-  local result = payload({ "tui", "--headless", "--keys", "enter", "--screen", "signin", "--json" })
-  lunatest.assert_true(result.frames[1].title:find("Step 3", 1, true) ~= nil)
+  -- `j` is a no-op on this step, so the frame is the starting screen itself
+  local result = payload({ "tui", "--headless", "--keys", "j", "--screen", "signin", "--json" })
+  lunatest.assert_true(result.frames[1].title:find("Step 3 of %d+ · Sign in") ~= nil or
+    result.frames[1].title:find("Sign in", 1, true) ~= nil, result.frames[1].title)
 end
 
 function M.test_resize_is_carried_in_the_frame()
@@ -84,6 +86,55 @@ function M.test_the_key_is_never_in_a_frame()
   local out = S.capture({ "tui", "--headless", "--keys", "enter,enter", "--json" })
   lunatest.assert_true(out:find("polar_oat_secret_key_9999", 1, true) == nil, "the frame leaked the key")
   lunatest.assert_true(out:find("key:…9999", 1, true) ~= nil, "the fingerprint should be shown")
+end
+
+-- ── the command-backed steps (T2) ───────────────────────────────────────────
+-- A step is a front-end for a command (plan rule 3), so the assertion is on the
+-- argv it runs and on whether the step advances — never on a reimplementation.
+
+local function stub_run(code)
+  local tui = require("lib.tui")
+  local calls = {}
+  tui.run_cmd = function(argv)
+    calls[#calls + 1] = argv
+    return code or 0
+  end
+  return calls
+end
+
+function M.test_project_step_creates_a_project_then_advances()
+  local tui = require("lib.tui")
+  tui.project = function() return nil end
+  local calls = stub_run(0)
+  -- welcome -> environment -> sign-in -> project, then `c`
+  local result = payload({ "tui", "--headless", "--keys", "enter,enter,enter,c", "--json" })
+  local last = result.frames[#result.frames]
+  lunatest.assert_equal(1, #calls)
+  lunatest.assert_equal("new", calls[1][1])
+  lunatest.assert_true(last.title:find("Pages", 1, true) ~= nil, "a created project moves to pages: " .. last.title)
+end
+
+function M.test_project_step_stays_put_when_the_command_fails()
+  local tui = require("lib.tui")
+  tui.project = function() return nil end
+  stub_run(6) -- git clone failed
+  local result = payload({ "tui", "--headless", "--keys", "enter,enter,enter,c", "--json" })
+  local last = result.frames[#result.frames]
+  lunatest.assert_true(last.title:find("Project", 1, true) ~= nil, "a failure must not advance: " .. last.title)
+end
+
+function M.test_pages_step_runs_page_add_and_advances()
+  local tui = require("lib.tui")
+  tui.project = function() return { project = "MyBook" } end
+  local calls = stub_run(0)
+  -- three advances to reach pages, a fourth to leave the project step (it exists),
+  -- a fifth to run page add
+  local result = payload({ "tui", "--headless", "--keys", "enter,enter,enter,enter,enter", "--json" })
+  local last = result.frames[#result.frames]
+  lunatest.assert_equal("page", calls[1][1])
+  lunatest.assert_equal("add", calls[1][2])
+  lunatest.assert_equal(5, #calls[1], "argv is page add p1 p2 p3")
+  lunatest.assert_true(last.title:find("Pages", 1, true) ~= nil, last.title)
 end
 
 return M

@@ -16,7 +16,7 @@ local cloud = require("lib.cloud")
 
 local M = {}
 
-M.STEPS = { "welcome", "environment", "signin" }
+M.STEPS = { "welcome", "environment", "signin", "project", "pages" }
 
 -- ── step 1: welcome ─────────────────────────────────────────────────────────
 local welcome = {
@@ -109,10 +109,92 @@ local signin = {
   end,
 }
 
-local steps = { welcome = welcome, environment = environment, signin = signin }
+-- ── step 4: project ─────────────────────────────────────────────────────────
+-- `kwik new` is the whole implementation; the step only decides whether there is
+-- already a project and what to call a new one.
+local project = {
+  title = "Project",
+  enter = function(state, tui)
+    local manifest = (M.project or function() return require("lib.project").load(".") end)()
+    state.project_exists = manifest ~= nil
+    state.book = state.book or (manifest and manifest.project) or "MyBook"
+    return state
+  end,
+  build = function(state, tui)
+    local body = {}
+    if state.project_exists then
+      body[#body + 1] = { text = "found a project: " .. tostring(state.book), style = "ok" }
+      body[#body + 1] = { text = "enter continue", style = "muted" }
+    else
+      body[#body + 1] = { text = "no project in this folder", style = "warn" }
+      body[#body + 1] = { text = "kwik new " .. tostring(state.book), style = "text" }
+    end
+    return {
+      subtitle = state.project_exists and "ready" or "create one",
+      body = body,
+      footer = state.project_exists and "enter next · q quit" or "c create · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if state.project_exists and key == "enter" then return state, "next" end
+    if not state.project_exists and key == "c" then
+      local code = tui.command({ "new", state.book })
+      state.project_exists = code == 0
+      state.message = code == 0 and nil or ("kwik new exited " .. tostring(code))
+      if code == 0 then return state, "next" end
+      return state, nil
+    end
+    return state, nil
+  end,
+}
 
--- Test seam: replace the environment probe and a headless run stays deterministic.
+-- ── step 5: pages ───────────────────────────────────────────────────────────
+-- `kwik page add` again does the work; three pages is the shape every sample book
+-- uses, and the count is shown so the render estimate later has something real to
+-- multiply.
+local pages = {
+  title = "Pages",
+  enter = function(state, tui)
+    state.pages = state.pages or { "p1", "p2", "p3" }
+    return state
+  end,
+  build = function(state, tui)
+    return {
+      subtitle = string.format("%d pages", #state.pages),
+      body = {
+        { text = "kwik page add " .. table.concat(state.pages, " "), style = "text" },
+        { text = "each page becomes a scene, then an image", style = "muted" },
+      },
+      footer = "enter create · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "enter" then
+      local argv = { "page", "add" }
+      for _, page in ipairs(state.pages) do argv[#argv + 1] = page end
+      local code = tui.command(argv)
+      state.message = code == 0 and nil or ("kwik page add exited " .. tostring(code))
+      if code == 0 then return state, "next" end
+    end
+    return state, nil
+  end,
+}
+
+local steps = { welcome = welcome, environment = environment, signin = signin,
+                project = project, pages = pages }
+
+-- Test seams. `probe` keeps the environment step deterministic; `run_cmd` replaces
+-- the command the step front-ends, so a spec asserts the argv without creating a
+-- project on disk. Rule 3 of the plan: a step owns no logic a command does not
+-- already have, so every step action is one of these calls.
 M.probe = nil
+M.run_cmd = nil
+M.project = nil
+
+function M.command(argv)
+  if M.run_cmd then return M.run_cmd(argv) end
+  return require("cli").main(argv)
+end
 
 function M.step_module(name) return steps[name] end
 
