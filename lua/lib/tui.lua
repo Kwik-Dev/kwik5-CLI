@@ -290,17 +290,25 @@ local run = {
   end,
   build = function(state, tui)
     local gate_ok = state.asset_code == 0
+    local body = {
+      { text = "kwik asset check -> exit " .. tostring(state.asset_code), style = gate_ok and "ok" or "error" },
+      { text = "kwik run launches the Simulator", style = "muted" },
+    }
+    if not gate_ok then
+      -- The gate reports; it does not veto. The stock template ships demo assets
+      -- its own model.lua does not describe, so a brand-new project fails this check
+      -- — refusing to launch there would make the wizard unusable out of the box.
+      body[#body + 1] = { text = "enter runs anyway: the findings above stay in the log", style = "warn" }
+    end
     return {
       subtitle = gate_ok and "asset gate passed" or "asset gate failed",
-      body = {
-        { text = "kwik asset check -> exit " .. tostring(state.asset_code), style = gate_ok and "ok" or "error" },
-        { text = "kwik run launches the Simulator", style = "muted" },
-      },
-      footer = gate_ok and "enter run · q quit" or "q quit",
+      body = body,
+      footer = gate_ok and "enter run · q quit" or "enter run anyway · q quit",
     }
   end,
   on_key = function(state, key, tui)
-    if key == "enter" and state.asset_code == 0 then
+    if key == "enter" then
+      state.ran_with_failed_gate = state.asset_code ~= 0
       local code = tui.command({ "run" })
       state.message = code == 0 and nil or ("kwik run exited " .. tostring(code))
       if code == 0 then return state, "next" end

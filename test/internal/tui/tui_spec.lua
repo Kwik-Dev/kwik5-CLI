@@ -260,16 +260,26 @@ function M.test_run_step_gates_on_the_asset_check()
   lunatest.assert_true(ran, "run should be invoked once the gate passes")
 end
 
-function M.test_run_step_does_not_launch_on_a_failed_gate()
+function M.test_run_step_offers_run_anyway_on_a_failed_gate()
+  -- The gate reports; it does not veto. The stock template ships demo assets its own
+  -- model.lua does not describe, so a brand-new project fails this check — refusing
+  -- to launch there would make the wizard unusable out of the box.
   local tui = require("lib.tui")
   tui.project = function() return { project = "MyBook" } end
   local calls = stub_run_with({ asset = 3 })
-  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",s,enter", "--json" })
-  local frame = result.frames[#result.frames]
+  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",s,j", "--json" })
+  local frame = frame_titled(result, "Build & run")
   lunatest.assert_true(frame.subtitle:find("gate failed", 1, true) ~= nil, frame.subtitle)
+  lunatest.assert_true(frame.footer:find("run anyway", 1, true) ~= nil, frame.footer)
+
+  -- and pressing enter does run, with the failure recorded on the state
+  local second = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",s,enter", "--json" })
+  local ran = false
   for _, argv in ipairs(calls) do
-    lunatest.assert_true(argv[1] ~= "run", "a failed gate must not launch the Simulator")
+    if argv[1] == "run" then ran = true end
   end
+  lunatest.assert_true(ran, "an explicit enter must launch even after a failed gate")
+  lunatest.assert_true(second.frames[#second.frames] ~= nil)
 end
 
 -- ── the scenes step: text input without a prompt frame ──────────────────────
