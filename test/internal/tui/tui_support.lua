@@ -16,6 +16,7 @@ function M.setup()
   kwik.fs.mkdir(dir)
   cloud._home = dir
   kwik.exec("rm -f '" .. cloud.config_path() .. "'")
+  tui.pages = function() return { "p1", "p2", "p3" } end
   tui.probe = function()
     return {
       { name = "Solar2D Simulator", ok = true },
@@ -32,6 +33,7 @@ function M.teardown()
   tui.project = nil
   tui.scenes = nil
   tui.balance = nil
+  tui.pages = nil
 end
 
 function M.suite(suite)

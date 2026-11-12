@@ -32,6 +32,9 @@ end
 
 function M.run(ctx)
   local screens = require("lib.tui")
+  -- --json is the machine contract: the steps below run real commands whose own
+  -- output would otherwise land on stdout ahead of the document.
+  if args.bool(ctx, "json") then log.set_quiet(true) end
   local opts = {
     headless = args.bool(ctx, "headless"),
     keys = split_keys(ctx),
