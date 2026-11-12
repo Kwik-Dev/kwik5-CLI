@@ -1,0 +1,219 @@
+-- lib.tui — the reducer behind `kwik tui` (docs/TUI-PLAN.md §2, §6).
+--
+-- Lua owns the state machine and produces a *frame table*; the Go host renders it
+-- (bubbletea interactively, JSON under `--headless`). Nothing here writes to a
+-- terminal, which is what makes every screen testable without one:
+--
+--   kwik tui --headless --keys j,enter --json
+--
+-- A frame is the whole contract with the host:
+--   { title, subtitle, body = {{text=,style=}}, footer, quit }
+--
+-- One file, like lib/editor*.lua: the CLI's loader resolves `lib.X` to
+-- `lua/lib/X.lua`, so a package directory would not be found at all.
+
+local cloud = require("lib.cloud")
+
+local M = {}
+
+M.STEPS = { "welcome", "environment", "signin" }
+
+-- ── step 1: welcome ─────────────────────────────────────────────────────────
+local welcome = {
+  title = "Welcome",
+  build = function(state, tui)
+    return {
+      subtitle = "create a Kwik book, step by step",
+      body = {
+        { text = "This walks a book from nothing to a running Solar2D project.", style = "text" },
+        { text = "Local steps work with no account; cloud steps show their price first.", style = "muted" },
+      },
+      footer = "enter next · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "enter" then return state, "next" end
+    return state, nil
+  end,
+}
+
+-- ── step 2: environment ─────────────────────────────────────────────────────
+-- The probe is `M.environment`, which a spec replaces so a headless run is
+-- deterministic. A failed check is shown with its fix: a setup wizard that hides
+-- the missing thing is pointless.
+local environment = {
+  title = "Environment",
+  enter = function(state, tui)
+    local ok, checks = pcall(tui.environment)
+    state.checks = ok and checks or { { name = "probe", ok = false, hint = tostring(checks) } }
+    return state
+  end,
+  build = function(state, tui)
+    local body, failing = {}, 0
+    for _, check in ipairs(state.checks or {}) do
+      if check.ok then
+        body[#body + 1] = { text = string.format("ok   %s", check.name), style = "ok" }
+      else
+        failing = failing + 1
+        body[#body + 1] = {
+          text = string.format("fail %s — %s", check.name, check.hint or "fix it"),
+          style = "error",
+        }
+      end
+    end
+    return {
+      subtitle = failing == 0 and "everything needed is present" or (failing .. " missing"),
+      body = body,
+      footer = failing == 0 and "enter next · q quit" or "enter anyway · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "enter" then return state, "next" end
+    return state, nil
+  end,
+}
+
+-- ── step 3: sign in ─────────────────────────────────────────────────────────
+-- The screen shows a fingerprint and never the key. Not being signed in is not an
+-- error: the local steps still work, so the screen offers the skip.
+local signin = {
+  title = "Sign in",
+  enter = function(state, tui)
+    local cfg = cloud.load()
+    state.signed_in = cfg ~= nil and type(cfg.key) == "string" and cfg.key ~= ""
+    state.fingerprint = state.signed_in and cloud.fingerprint(cfg.key) or nil
+    return state
+  end,
+  build = function(state, tui)
+    local body = {}
+    if state.signed_in then
+      body[#body + 1] = { text = "signed in as " .. tostring(state.fingerprint), style = "ok" }
+      body[#body + 1] = { text = "endpoint: " .. cloud.endpoint(), style = "muted" }
+      body[#body + 1] = { text = "renders and narration bill credits here", style = "text" }
+    else
+      body[#body + 1] = { text = "not signed in", style = "warn" }
+      body[#body + 1] = { text = "local steps still work; cloud steps will ask", style = "muted" }
+    end
+    return {
+      subtitle = state.signed_in and "ready" or "optional",
+      body = body,
+      footer = state.signed_in and "enter continue · q quit" or "s skip · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "enter" or key == "s" then
+      state.skipped_signin = not state.signed_in
+      return state, "next"
+    end
+    return state, nil
+  end,
+}
+
+local steps = { welcome = welcome, environment = environment, signin = signin }
+
+-- Test seam: replace the environment probe and a headless run stays deterministic.
+M.probe = nil
+
+function M.step_module(name) return steps[name] end
+
+function M.init(opts)
+  opts = opts or {}
+  local state = {
+    index = 1,
+    quit = false,
+    message = nil,
+    width = opts.width or 80,
+    height = opts.height or 24,
+    answers = {},
+  }
+  if opts.screen and steps[opts.screen] then
+    for i, name in ipairs(M.STEPS) do
+      if name == opts.screen then state.index = i end
+    end
+  end
+  return M.enter(state)
+end
+
+function M.current(state)
+  return steps[M.STEPS[state.index]]
+end
+
+function M.enter(state)
+  local step = M.current(state)
+  if step and step.enter then
+    local ok, next_state = pcall(step.enter, state, M)
+    if ok and type(next_state) == "table" then return next_state end
+  end
+  return state
+end
+
+-- reduce(state, event) -> state, frame
+function M.reduce(state, event)
+  local step = M.current(state)
+
+  if event and event.type == "key" then
+    if event.key == "q" then
+      state.quit = true
+      return state, M.frame(state)
+    end
+    if step and step.on_key then
+      local ok, next_state, action = pcall(step.on_key, state, event.key, M)
+      if ok then
+        state = next_state or state
+        if action == "next" then
+          if state.index < #M.STEPS then
+            state.index = state.index + 1
+            state = M.enter(state)
+          else
+            state.quit = true
+          end
+        elseif action == "back" and state.index > 1 then
+          state.index = state.index - 1
+          state = M.enter(state)
+        end
+      else
+        state.message = "internal error: " .. tostring(next_state)
+      end
+    end
+  end
+
+  return state, M.frame(state)
+end
+
+-- frame(state) — the only thing the host renders.
+function M.frame(state)
+  local step = M.current(state)
+  local frame = step.build(state, M)
+  frame.title = string.format("Step %d of %d · %s", state.index, #M.STEPS, frame.title or step.title)
+  frame.quit = state.quit == true
+  frame.width = state.width
+  frame.height = state.height
+  if state.message then
+    frame.body = frame.body or {}
+    table.insert(frame.body, 1, { text = state.message, style = "error" })
+  end
+  return frame
+end
+
+-- The real probe: the Simulator and the two tools every install needs.
+function M.environment()
+  if M.probe then return M.probe() end
+  local checks = {}
+  local sim = kwik.exec("test -d '/Applications/Corona/Corona Simulator.app' && echo yes || echo no")
+  checks[#checks + 1] = {
+    name = "Solar2D Simulator",
+    ok = sim and (sim.stdout or ""):match("yes") ~= nil,
+    hint = "install Solar2D",
+  }
+  for _, tool in ipairs({ "git", "curl" }) do
+    local probe = kwik.exec("command -v " .. tool .. " >/dev/null 2>&1; echo $?")
+    checks[#checks + 1] = {
+      name = tool,
+      ok = probe and (probe.stdout or ""):gsub("%s", "") == "0",
+      hint = "install " .. tool,
+    }
+  end
+  return checks
+end
+
+return M
