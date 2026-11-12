@@ -46,6 +46,13 @@ func Register(L *lua.LState, opts Options) {
 		return 1
 	})
 
+	// Terminal surface (docs/TUI-PLAN.md §6). Its own table, so the registration
+	// never shares a hunk with the feature namespaces other branches extend.
+	tuiTbl := L.NewTable()
+	set(tuiTbl, "run", tuiRunFn)
+	set(tuiTbl, "size", terminalSize)
+	mod.RawSetString("tui", tuiTbl)
+
 	fsTbl := L.NewTable()
 	set(fsTbl, "exists", fsExistsFn)
 	set(fsTbl, "read", fsReadFn)
