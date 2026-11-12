@@ -200,7 +200,18 @@ local render = {
       state.balance = probe()
     end
     -- A page needs a scene file to render; the wizard names the ones it has.
-    state.scene_files = state.scene_files or M.scenes or {}
+    if state.scene_files == nil and M.scenes == nil then
+      -- `kwik book set` writes .kwik/scenes/<book>/<page>.json; pick those up so the
+      -- wizard renders what the commands produced without asking for paths.
+      local found = {}
+      for _, page in ipairs(state.pages or {}) do
+        local path = string.format(".kwik/scenes/%s/%s.json", state.book or "", page)
+        if kwik.fs.exists(path) then found[page] = path end
+      end
+      state.scene_files = found
+    else
+      state.scene_files = state.scene_files or M.scenes or {}
+    end
     return state
   end,
   build = function(state, tui)
