@@ -146,8 +146,8 @@ function M.test_pages_step_runs_page_add_and_advances()
   lunatest.assert_equal("page", calls[1][1])
   lunatest.assert_equal("add", calls[1][2])
   lunatest.assert_equal(5, #calls[1], "argv is page add p1 p2 p3")
-  -- five enters: the fifth runs page add, so the walk has reached render
-  lunatest.assert_true(last.title:find("Render", 1, true) ~= nil, last.title)
+  -- five enters: the fifth runs page add, so the walk has reached scenes
+  lunatest.assert_true(last.title:find("Scenes", 1, true) ~= nil, last.title)
 end
 
 -- ── the spending step ───────────────────────────────────────────────────────
@@ -155,6 +155,16 @@ end
 -- three ways that can go: nothing to spend, not signed in, and the real thing.
 
 local ADVANCE = "enter,enter,enter,enter,enter" -- welcome..pages
+-- scenes skips itself when every page has a scene file, so one more enter reaches
+-- render; named so the render specs do not encode the step count.
+local TO_RENDER = ADVANCE .. ",enter"
+
+local function frame_titled(result, needle)
+  for _, frame in ipairs(result.frames) do
+    if frame.title and frame.title:find(needle, 1, true) then return frame end
+  end
+  return nil
+end
 
 local function signed_in(state_on)
   local cloud = require("lib.cloud")
@@ -185,8 +195,12 @@ function M.test_render_says_nothing_to_spend_when_no_page_has_a_scene()
   local tui = require("lib.tui")
   local calls = stub_render({}, 100)
   signed_in(true)
-  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",j,y", "--json" })
-  local frame = result.frames[6]
+  -- started at the screen itself: with no scene files the scenes step would (rightly)
+  -- insist on input first, so the walk cannot reach render that way
+  -- `j` is a no-op, so this is the render screen itself; `y` here would only
+  -- advance the walk, because there is nothing to submit.
+  local result = payload({ "tui", "--headless", "--screen", "render", "--keys", "j,y", "--json" })
+  local frame = result.frames[1]
   lunatest.assert_true(frame.subtitle:find("nothing to spend", 1, true) ~= nil, frame.subtitle)
   lunatest.assert_equal(0, cloud_calls(calls), "no scene file means no cloud render")
 end
@@ -195,8 +209,8 @@ function M.test_render_refuses_to_spend_when_signed_out()
   local tui = require("lib.tui")
   local calls = stub_render({ p1 = "s1.json", p2 = "s2.json", p3 = "s3.json" }, 100)
   signed_in(false)
-  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",j,y", "--json" })
-  local frame = result.frames[6]
+  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",y", "--json" })
+  local frame = frame_titled(result, "Render")
   lunatest.assert_equal(0, cloud_calls(calls), "nothing may be submitted while signed out")
   local saw_warning = false
   for _, item in ipairs(frame.body) do
@@ -209,9 +223,9 @@ function M.test_render_shows_the_cost_and_runs_one_command_per_page()
   local tui = require("lib.tui")
   local calls = stub_render({ p1 = "s1.json", p2 = "s2.json", p3 = "s3.json" }, 100)
   signed_in(true)
-  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",j,y", "--json" })
-  -- frames[5] is the render screen *before* `y`: the price must be on screen then
-  local frame = result.frames[5]
+  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. "," .. "y", "--json" })
+  -- the render screen as it appears *before* `y`: the price must be visible then
+  local frame = frame_titled(result, "Render")
   lunatest.assert_true(frame.subtitle:find("6 credits", 1, true) ~= nil, frame.subtitle)
   local showed_arithmetic = false
   for _, item in ipairs(frame.body) do
@@ -236,7 +250,7 @@ function M.test_run_step_gates_on_the_asset_check()
   local tui = require("lib.tui")
   tui.project = function() return { project = "MyBook" } end
   local calls = stub_run_with({ asset = 0, run = 0 })
-  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",s,enter", "--json" })
+  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",s,enter", "--json" })
   local frame = result.frames[#result.frames]
   lunatest.assert_true(frame.subtitle:find("gate passed", 1, true) ~= nil, frame.subtitle)
   local ran = false
@@ -250,12 +264,77 @@ function M.test_run_step_does_not_launch_on_a_failed_gate()
   local tui = require("lib.tui")
   tui.project = function() return { project = "MyBook" } end
   local calls = stub_run_with({ asset = 3 })
-  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",s,enter", "--json" })
+  local result = payload({ "tui", "--headless", "--keys", TO_RENDER .. ",s,enter", "--json" })
   local frame = result.frames[#result.frames]
   lunatest.assert_true(frame.subtitle:find("gate failed", 1, true) ~= nil, frame.subtitle)
   for _, argv in ipairs(calls) do
     lunatest.assert_true(argv[1] ~= "run", "a failed gate must not launch the Simulator")
   end
+end
+
+-- ── the scenes step: text input without a prompt frame ──────────────────────
+-- Typing is one character per key event, so a headless run can fill a form. Only
+-- pages without a scene file are asked about, and nothing is written until every
+-- field is filled: a half-typed page must never reach disc.
+
+local function stub_scenes(existing)
+  local tui = require("lib.tui")
+  tui.project = function() return { project = "MyBook" } end
+  tui.scenes = existing or {}
+  return stub_run(0)
+end
+
+local function book_set_calls(calls)
+  local out = {}
+  for _, argv in ipairs(calls) do
+    if argv[1] == "book" and argv[2] == "set" then out[#out + 1] = argv end
+  end
+  return out
+end
+
+function M.test_scenes_asks_only_for_pages_without_one_and_writes_them()
+  -- p2 and p3 already have scenes, so only p1 is asked about: tags then action.
+  local calls = stub_scenes({ p2 = "s2.json", p3 = "s3.json" })
+  local keys = ADVANCE .. ",e,enter,@,e,enter"
+  local result = payload({ "tui", "--headless", "--keys", keys, "--json" })
+  local set = book_set_calls(calls)
+  lunatest.assert_equal(1, #set, "one page was missing a scene")
+  lunatest.assert_equal("MyBook", set[1][3])
+  lunatest.assert_equal("p1", set[1][4])
+  lunatest.assert_equal("e", set[1][6], "tags come from the typed buffer")
+  lunatest.assert_equal("@e", set[1][8], "action comes from the typed buffer")
+  local last = result.frames[#result.frames]
+  lunatest.assert_true(last.title:find("Render", 1, true) ~= nil, last.title)
+end
+
+function M.test_scenes_shows_the_buffer_while_typing()
+  stub_scenes({ p2 = "s2.json", p3 = "s3.json" })
+  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",e,l", "--json" })
+  local frame = result.frames[#result.frames]
+  local saw_prompt = false
+  for _, item in ipairs(frame.body) do
+    if item.text and item.text:find("tags: el_", 1, true) then saw_prompt = true end
+  end
+  lunatest.assert_true(saw_prompt, "the field and its buffer must be visible")
+end
+
+function M.test_backspace_erases()
+  stub_scenes({ p2 = "s2.json", p3 = "s3.json" })
+  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",e,l,backspace", "--json" })
+  local frame = result.frames[#result.frames]
+  local saw = false
+  for _, item in ipairs(frame.body) do
+    if item.text and item.text:find("tags: e_", 1, true) then saw = true end
+  end
+  lunatest.assert_true(saw, "backspace must remove the last character")
+end
+
+function M.test_scenes_skips_when_every_page_has_one()
+  local calls = stub_scenes({ p1 = "s1.json", p2 = "s2.json", p3 = "s3.json" })
+  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",j", "--json" })
+  local frame = result.frames[#result.frames]
+  lunatest.assert_true(frame.subtitle:find("every page has a scene", 1, true) ~= nil, frame.subtitle)
+  lunatest.assert_equal(0, #book_set_calls(calls), "nothing to write")
 end
 
 return M

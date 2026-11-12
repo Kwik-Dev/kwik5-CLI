@@ -30,6 +30,8 @@ function M.teardown()
   tui.probe = nil
   tui.run_cmd = nil
   tui.project = nil
+  tui.scenes = nil
+  tui.balance = nil
 end
 
 function M.suite(suite)

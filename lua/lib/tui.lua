@@ -16,7 +16,7 @@ local cloud = require("lib.cloud")
 
 local M = {}
 
-M.STEPS = { "welcome", "environment", "signin", "project", "pages", "render", "run" }
+M.STEPS = { "welcome", "environment", "signin", "project", "pages", "scenes", "render", "run" }
 
 -- ── step 1: welcome ─────────────────────────────────────────────────────────
 local welcome = {
@@ -289,8 +289,93 @@ local run = {
   end,
 }
 
+-- ── step 6: scenes ──────────────────────────────────────────────────────────
+-- A render needs two facts per page: which @cast tags are in the frame, and one
+-- sentence of action. `kwik book set` is the command that writes them; this screen
+-- is the text input in front of it.
+--
+-- The input is character-by-character on purpose: the host's prompt frame is not in
+-- every build yet, and a reducer that only appends what it is given is testable
+-- headlessly with --keys e,l,l,i,e.
+local scenes = {
+  title = "Scenes",
+  enter = function(state, tui)
+    state.scene_files = state.scene_files or M.scenes or {}
+    state.queue, state.buffer, state.collected = {}, "", {}
+    for _, page in ipairs(state.pages or {}) do
+      if not state.scene_files[page] then
+        state.queue[#state.queue + 1] = { page = page, field = "tags" }
+        state.queue[#state.queue + 1] = { page = page, field = "action" }
+      end
+    end
+    -- Nothing to ask: skip the screen entirely rather than showing an empty form.
+    if #state.queue == 0 then state.scene_done = true end
+    return state
+  end,
+  build = function(state, tui)
+    local current = state.queue and state.queue[1]
+    if not current then
+      return {
+        subtitle = "every page has a scene",
+        body = { { text = "enter next", style = "muted" } },
+        footer = "enter next · q quit",
+      }
+    end
+    local body = {}
+    for _, page in ipairs(state.pages or {}) do
+      local done = state.scene_files[page] or (state.collected[page] and "typed")
+      body[#body + 1] = { text = string.format("%s  %s", page, done and "ok" or "…"), style = done and "ok" or "muted" }
+    end
+    body[#body + 1] = { text = string.format("%s · %s: %s_", current.page, current.field, state.buffer), style = "text" }
+    return {
+      subtitle = string.format("%d field(s) to fill", #state.queue),
+      body = body,
+      footer = "type · enter next · backspace erase · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    local current = state.queue and state.queue[1]
+    if not current then
+      if key == "enter" then return state, "next" end
+      return state, nil
+    end
+
+    if key == "backspace" then
+      state.buffer = state.buffer:sub(1, -2)
+      return state, nil
+    end
+    if key == "enter" then
+      state.collected[current.page] = state.collected[current.page] or {}
+      state.collected[current.page][current.field] = state.buffer
+      state.buffer = ""
+      table.remove(state.queue, 1)
+      if #state.queue == 0 then
+        -- Write them all now, in one pass, so a half-filled page is never written.
+        local failures = 0
+        for page, fields in pairs(state.collected) do
+          if fields.tags and fields.action and fields.tags ~= "" and fields.action ~= "" then
+            local code = tui.command({
+              "book", "set", state.book or "", page,
+              "--tags", fields.tags, "--action", fields.action,
+            })
+            if code ~= 0 then failures = failures + 1 end
+          end
+        end
+        state.message = failures == 0 and nil or (failures .. " scene(s) were refused")
+        if failures == 0 then return state, "next" end
+      end
+      return state, nil
+    end
+    if #key == 1 then
+      state.buffer = state.buffer .. key
+      return state, nil
+    end
+    return state, nil
+  end,
+}
+
 local steps = { welcome = welcome, environment = environment, signin = signin,
-                project = project, pages = pages, render = render, run = run }
+                project = project, pages = pages, scenes = scenes, render = render, run = run }
 
 -- Test seams. `probe` keeps the environment step deterministic; `run_cmd` replaces
 -- the command the step front-ends, so a spec asserts the argv without creating a
