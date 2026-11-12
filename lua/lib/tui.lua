@@ -426,12 +426,21 @@ function M.step_module(name) return steps[name] end
 
 function M.init(opts)
   opts = opts or {}
+  -- The real terminal, not a guess: the host owns the window (host/tui.go), and its
+  -- size is the only honest default for a frame's width/height.
+  local size = { w = 80, h = 24 }
+  if kwik.tui and kwik.tui.size then
+    local ok, measured = pcall(kwik.tui.size)
+    if ok and type(measured) == "table" and (measured.w or 0) > 0 and (measured.h or 0) > 0 then
+      size = measured
+    end
+  end
   local state = {
     index = 1,
     quit = false,
     message = nil,
-    width = opts.width or 80,
-    height = opts.height or 24,
+    width = opts.width or size.w,
+    height = opts.height or size.h,
     answers = {},
   }
   if opts.screen and steps[opts.screen] then

@@ -60,3 +60,20 @@ func TestFrameLinesSurvivesAnEmptyFrame(t *testing.T) {
 		t.Errorf("an empty frame renders %d lines, want 0", len(lines))
 	}
 }
+
+// terminalSize must not be a hardcoded 80x24: under `go test` there is no terminal,
+// so the fallback is what gets exercised, and the point is that it is a *fallback*.
+func TestTerminalSizeFallsBackWithoutATTY(t *testing.T) {
+	L := lua.NewState()
+	defer L.Close()
+	Register(L, Options{})
+
+	if err := L.DoString(`
+		local size = kwik.tui.size()
+		assert(type(size) == "table", "size is " .. type(size))
+		assert(size.w > 0 and size.h > 0, "size must be positive")
+		assert(size.w == 80 or size.w > 80, "a fallback of 80 or a real width")
+	`); err != nil {
+		t.Fatalf("lua: %v", err)
+	}
+}

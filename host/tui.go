@@ -16,11 +16,18 @@ package host
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
+	xterm "github.com/charmbracelet/x/term"
 	lua "github.com/yuin/gopher-lua"
 )
+
+// lastSize is the most recent size the terminal reported. bubbletea sends it as a
+// WindowSizeMsg, which is the only reliable source once a program is running; before
+// the first message (or outside a program) the size is asked of the terminal itself.
+var lastSize = struct{ w, h int }{}
 
 // tuiResult is what `kwik.tui.run` returns to Lua.
 type tuiResult struct {
@@ -113,6 +120,7 @@ func (m teaModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		// A resize does not change the step; it only changes how much room the
 		// renderer has. Recorded so a frame can carry it.
+		lastSize.w, lastSize.h = msg.Width, msg.Height
 		if m.frame != nil {
 			m.frame.RawSetString("width", lua.LNumber(msg.Width))
 			m.frame.RawSetString("height", lua.LNumber(msg.Height))
@@ -207,7 +215,19 @@ func tuiRunFn(L *lua.LState) int {
 			}
 		}
 	} else {
-		model := teaModel{L: L, reduce: reduceFn, state: result.state}
+		// Paint immediately: without this the first screen is blank until the first
+		// key press, because View() renders m.frame and nothing has produced one yet.
+		tick := L.NewTable()
+		tick.RawSetString("type", lua.LString("tick"))
+		firstState, firstFrame, err := call2(L, reduceFn, result.state, tick)
+		if err != nil {
+			return fail(L, "kwik.tui.run: initial frame failed: %v", err)
+		}
+		frameTable, isTable := firstFrame.(*lua.LTable)
+		if !isTable {
+			return fail(L, "kwik.tui.run: reduce must return a frame table")
+		}
+		model := teaModel{L: L, reduce: reduceFn, state: firstState, frame: frameTable}
 		final, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
 		if err != nil {
 			return fail(L, "kwik.tui.run: %v", err)
@@ -234,11 +254,20 @@ func tuiRunFn(L *lua.LState) int {
 }
 
 func terminalSize(L *lua.LState) int {
-	// A frame carries whatever the caller knows; the interactive renderer passes
-	// its own size through tea.WindowSizeMsg instead.
+	// A running program has already told us; otherwise ask the terminal, and only
+	// then fall back. A hardcoded 80x24 was wrong on every wide terminal.
+	w, h := lastSize.w, lastSize.h
+	if w <= 0 || h <= 0 {
+		if tw, th, err := xterm.GetSize(os.Stdout.Fd()); err == nil && tw > 0 && th > 0 {
+			w, h = tw, th
+		}
+	}
+	if w <= 0 || h <= 0 {
+		w, h = 80, 24
+	}
 	tbl := L.NewTable()
-	tbl.RawSetString("w", lua.LNumber(80))
-	tbl.RawSetString("h", lua.LNumber(24))
+	tbl.RawSetString("w", lua.LNumber(w))
+	tbl.RawSetString("h", lua.LNumber(h))
 	L.Push(tbl)
 	return 1
 }
