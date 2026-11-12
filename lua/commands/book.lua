@@ -24,6 +24,7 @@ local scaffold = require("lib.scaffold")
 local M = {}
 
 local USAGE = "usage: kwik book [list] | kwik book new <book> [<page>…] [options]"
+  .. " | kwik book set <book> <page> --tags a,b --action \"…\" [--kind flat|plate] [--json] [--dry-run]"
   .. " | kwik book rename <book> <newName> [--dry-run] [--json]"
   .. " | kwik book remove <book> [--force] [--dry-run] [--json]"
 
@@ -344,6 +345,98 @@ local function rename_book(ctx, root)
   return 0
 end
 
+
+-- ── book set: the scene a render needs ──────────────────────────────────────
+-- Kwik Cloud renders from a *scene*: which @cast tags are in the frame, and one
+-- sentence of action. Nothing else in the CLI wrote that down, so every render
+-- required hand-writing a JSON file. This is the missing authoring step:
+--
+--   kwik book set biscuit p1 --tags ellie,meadow --action "@ellie walks through @meadow."
+--
+-- It writes .kwik/scenes/<book>/<page>.json in exactly the envelope
+-- `kwik cloud render --scene` consumes, so the two cannot drift.
+
+function M.scene_path(root, book, page)
+  return root .. "/.kwik/scenes/" .. book .. "/" .. page .. ".json"
+end
+
+local function split_tags(value)
+  local out, seen = {}, {}
+  for tag in tostring(value or ""):gmatch("[^,]+") do
+    local trimmed = tag:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^@", "")
+    if trimmed ~= "" and not seen[trimmed] then
+      seen[trimmed] = true
+      out[#out + 1] = trimmed
+    end
+  end
+  return out
+end
+
+local function set_scene(ctx, root)
+  local book, page = ctx.positional[2], ctx.positional[3]
+  if not book or not page then
+    log.failure(1, "book set needs a book and a page", USAGE)
+  end
+
+  local pages = scaffold.list_pages(root, book)
+  local known = false
+  for _, p in ipairs(pages) do
+    if p.name == page then known = true end
+  end
+  if not known then
+    log.failure(3, string.format("%s has no page %q", book, page),
+      "pages come from: kwik book new <book> <page>…, or kwik page add")
+  end
+
+  local tags = split_tags(args.value(ctx, "tags"))
+  local action = (args.value(ctx, "action") or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if #tags == 0 then
+    log.failure(1, "book set needs at least one @tag: --tags ellie,meadow", USAGE)
+  end
+  if action == "" then
+    log.failure(1, "book set needs an action line: --action \"@ellie walks.\"", USAGE)
+  end
+  -- Every @tag in the action must be one of the tags, or the render silently
+  -- invents a character the cast registry has never heard of.
+  for raw in tostring(action):gmatch("@([%w_]+)") do
+    local found = false
+    for _, tag in ipairs(tags) do
+      if tag == raw then found = true end
+    end
+    if not found then
+      log.failure(3, string.format("the action mentions @%s, which is not in --tags", raw),
+        "either add it to --tags or remove it from the action")
+    end
+  end
+
+  local envelope = {
+    book = book,
+    page = page,
+    kind = args.value(ctx, "kind", "flat"),
+    scene = { tags = tags, action = action },
+  }
+  local path = M.scene_path(root, book, page)
+
+  if args.bool(ctx, "dry-run") then
+    print(kwik.json_encode(envelope))
+    return 0
+  end
+
+  kwik.fs.mkdir(root .. "/.kwik/scenes/" .. book)
+  kwik.fs.write(path, kwik.json_encode(envelope) .. "\n")
+
+  if ctx.flags.json == true then
+    envelope.path = path
+    print(kwik.json_encode(envelope))
+    return 0
+  end
+  log.ok("%s/%s scene written", book, page)
+  log.note("tags: %s", table.concat(tags, ", "))
+  log.note("path: %s", path)
+  log.note("render: kwik cloud render --scene %s", path)
+  return 0
+end
+
 function M.run(ctx)
   local root = args.value(ctx, "project", ".")
   project.require_project(root)
@@ -365,6 +458,10 @@ function M.run(ctx)
 
   if sub == "remove" or sub == "delete" or sub == "rm" then
     return remove_book(ctx, root)
+  end
+
+  if sub == "set" then
+    return set_scene(ctx, root)
   end
 
   log.failure(1, "unknown book subcommand " .. tostring(sub), USAGE)
