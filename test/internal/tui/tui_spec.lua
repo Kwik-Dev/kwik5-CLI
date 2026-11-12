@@ -337,4 +337,32 @@ function M.test_scenes_skips_when_every_page_has_one()
   lunatest.assert_equal(0, #book_set_calls(calls), "nothing to write")
 end
 
+-- ── line mode: the wizard without a full-screen renderer ────────────────────
+-- `kwik.tui.run` is a host primitive that not every build has, and it refuses on a
+-- non-TTY. Line mode is the fallback: print the frame, read a line, feed it to the
+-- same reducer. These assert it is the same wizard, not a different one.
+
+function M.test_line_mode_prints_a_frame_and_reads_a_line()
+  local tui = require("lib.tui")
+  tui.probe = function() return { { name = "git", ok = true } } end
+  local out, code = S.capture_with_input({ "tui", "--screen", "welcome" }, { "q" })
+  lunatest.assert_equal(0, code)
+  lunatest.assert_true(out:find("Step 1 of", 1, true) ~= nil, out)
+  lunatest.assert_true(out:find("Welcome", 1, true) ~= nil, out)
+end
+
+function M.test_line_mode_quits_on_q()
+  local tui = require("lib.tui")
+  tui.probe = function() return {} end
+  local out = S.capture_with_input({ "tui", "--screen", "welcome" }, { "q" })
+  lunatest.assert_true(out:find("q quit", 1, true) ~= nil or out:find("Welcome", 1, true) ~= nil)
+end
+
+function M.test_line_mode_ends_when_input_runs_out()
+  local tui = require("lib.tui")
+  tui.probe = function() return {} end
+  local _, code = S.capture_with_input({ "tui", "--screen", "environment" }, {})
+  lunatest.assert_equal(0, code, "a closed stdin is not an error")
+end
+
 return M

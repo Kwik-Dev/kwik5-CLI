@@ -30,6 +30,62 @@ local function split_keys(ctx)
   return out
 end
 
+
+local function render_text(frame)
+  if frame.title then io.write(frame.title .. "\n") end
+  if frame.subtitle then io.write("  " .. frame.subtitle .. "\n") end
+  for _, item in ipairs(frame.body or {}) do
+    local text = type(item) == "table" and item.text or item
+    local style = type(item) == "table" and item.style or nil
+    local marker = "  "
+    if style == "ok" then marker = "  ✓ " elseif style == "error" then marker = "  ✗ "
+    elseif style == "warn" then marker = "  ! " elseif style == "muted" then marker = "    " end
+    io.write(marker .. tostring(text) .. "\n")
+  end
+  if frame.footer then io.write("\n  " .. frame.footer .. "\n") end
+end
+
+-- line_mode(screens, opts) -> { frames, quit, state }
+-- A line is typed text plus enter. A bare enter is just enter; `backspace`, `q`,
+-- `s` and `j` typed alone are passed through as keys, so the screens that already
+-- understand them work unchanged.
+local function line_mode(screens, opts)
+  local state = screens.init(opts)
+  local frames = {}
+  while true do
+    local _, frame = screens.reduce(state, { type = "tick" })
+    frames[#frames + 1] = frame
+    render_text(frame)
+    if frame.quit then break end
+
+    io.write("> ")
+    io.flush()
+    local line = io.read("*l")
+    if line == nil then break end
+    line = line:gsub("\n$", "")
+
+    local keys
+    if line == "" then
+      keys = { "enter" }
+    elseif line == "backspace" or line == "q" or line == "s" or line == "j" or line == "y" or line == "c" then
+      keys = { line }
+    else
+      keys = {}
+      for char in line:gmatch(".") do keys[#keys + 1] = char end
+      keys[#keys + 1] = "enter"
+    end
+
+    for _, key in ipairs(keys) do
+      local next_state, next_frame = screens.reduce(state, { type = "key", key = key })
+      state = next_state
+      frames[#frames + 1] = next_frame
+      if next_frame.quit then break end
+    end
+    if frames[#frames].quit then break end
+  end
+  return { frames = frames, quit = frames[#frames] and frames[#frames].quit or false, state = state }
+end
+
 function M.run(ctx)
   local screens = require("lib.tui")
   -- --json is the machine contract: the steps below run real commands whose own
@@ -63,15 +119,18 @@ function M.run(ctx)
       if frame.quit then break end
     end
     result = { frames = frames, quit = #frames > 0 and frames[#frames].quit == true, state = state }
-  else
-    -- The interactive renderer is a host primitive (host/tui.go). A build without
-    -- it still has the whole reducer, which is what the specs and CI drive.
-    if not (kwik.tui and kwik.tui.run) then
-      io.stderr:write("kwik: this build has no interactive TUI; use --headless --keys ...\n")
-      io.stderr:write(USAGE)
-      return 1
-    end
+  elseif kwik.tui and kwik.tui.run then
+    -- The full-screen renderer is a host primitive (host/tui.go). It refuses on a
+    -- non-TTY (a piped stdin, CI), so a nil result means "no terminal here" rather
+    -- than a failure: degrade to the line loop instead of exiting.
     result = kwik.tui.run(screens, opts)
+    if type(result) ~= "table" then result = line_mode(screens, opts) end
+  else
+    -- Line mode: print the frame, read a line, feed it to the same reducer one
+    -- character at a time. Not a full-screen TUI, but it is the wizard, it works
+    -- in any terminal, and it needs nothing from the host — which is why it can
+    -- ship while the bubbletea renderer waits on a contested file.
+    result = line_mode(screens, opts)
   end
 
   if args.bool(ctx, "json") then
