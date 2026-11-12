@@ -124,6 +124,10 @@ function M.request(path, opts)
     return { status = 0, ok = false, offline = true, error = tostring(err or "network error") }
   end
 
+  if opts.raw then
+    return { status = res.status, ok = res.ok == true, text = res.body or "" }
+  end
+
   local body = nil
   if type(res.body) == "string" and res.body ~= "" then
     local decoded, derr = decode(res.body)
