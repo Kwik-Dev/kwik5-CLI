@@ -18,6 +18,26 @@ local M = {}
 
 M.STEPS = { "welcome", "environment", "signin", "project", "pages", "scenes", "render", "run" }
 
+-- Pages are known either from the pages step or, if the wizard starts mid-way
+-- (--screen scenes), from the project itself. Both steps below need them.
+local function project_pages(state)
+  if state.pages and #state.pages > 0 then return state.pages end
+  if M.pages then return M.pages(state) end
+  local ok, list = pcall(function()
+    local manifest = require("lib.project").load(".")
+    local book = state.book or (manifest and manifest.project)
+    if not book then return {} end
+    state.book = book
+    local out = {}
+    for _, page in ipairs(require("lib.scaffold").list_pages(".", book)) do
+      out[#out + 1] = page.name
+    end
+    return out
+  end)
+  state.pages = (ok and list) or {}
+  return state.pages
+end
+
 -- ── step 1: welcome ─────────────────────────────────────────────────────────
 local welcome = {
   title = "Welcome",
@@ -204,7 +224,7 @@ local render = {
       -- `kwik book set` writes .kwik/scenes/<book>/<page>.json; pick those up so the
       -- wizard renders what the commands produced without asking for paths.
       local found = {}
-      for _, page in ipairs(state.pages or {}) do
+      for _, page in ipairs(project_pages(state)) do
         local path = string.format(".kwik/scenes/%s/%s.json", state.book or "", page)
         if kwik.fs.exists(path) then found[page] = path end
       end
@@ -215,7 +235,7 @@ local render = {
     return state
   end,
   build = function(state, tui)
-    local pages = state.pages or {}
+    local pages = project_pages(state)
     local estimable = 0
     for _, page in ipairs(pages) do
       if state.scene_files[page] then estimable = estimable + 1 end
@@ -244,7 +264,7 @@ local render = {
       return state, nil
     end
     local failures = 0
-    for _, page in ipairs(state.pages or {}) do
+    for _, page in ipairs(project_pages(state)) do
       local scene = state.scene_files[page]
       if scene then
         local code = tui.command({
@@ -302,7 +322,7 @@ local scenes = {
   enter = function(state, tui)
     state.scene_files = state.scene_files or M.scenes or {}
     state.queue, state.buffer, state.collected = {}, "", {}
-    for _, page in ipairs(state.pages or {}) do
+    for _, page in ipairs(project_pages(state)) do
       if not state.scene_files[page] then
         state.queue[#state.queue + 1] = { page = page, field = "tags" }
         state.queue[#state.queue + 1] = { page = page, field = "action" }
@@ -322,7 +342,7 @@ local scenes = {
       }
     end
     local body = {}
-    for _, page in ipairs(state.pages or {}) do
+    for _, page in ipairs(project_pages(state)) do
       local done = state.scene_files[page] or (state.collected[page] and "typed")
       body[#body + 1] = { text = string.format("%s  %s", page, done and "ok" or "…"), style = done and "ok" or "muted" }
     end
