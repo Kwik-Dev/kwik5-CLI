@@ -15,6 +15,7 @@ local COMMANDS = {
   install = "commands.install",
   run = "commands.run",
   doctor = "commands.doctor",
+  cloud = "commands.cloud",
   book = "commands.book",
   page = "commands.page",
   layer = "commands.layer",
