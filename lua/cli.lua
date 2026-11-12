@@ -17,6 +17,7 @@ local COMMANDS = {
   doctor = "commands.doctor",
   cloud = "commands.cloud",
   tui = "commands.tui",
+  skill = "commands.skill",
   book = "commands.book",
   page = "commands.page",
   layer = "commands.layer",

@@ -1,0 +1,29 @@
+{
+    "tools": [
+        {
+            "name": "cast_render",
+            "description": "Render one page image (or a background plate) with the book's Cast LoRAs. Costs 2 credits. Returns a job id; poll job_status.",
+            "credits_per_unit": 2,
+            "unit": "image"
+        },
+        {
+            "name": "tts_speak",
+            "description": "Narrate text with a voice pack. Costs 1 credit per started minute.",
+            "credits_per_unit": 1,
+            "unit": "minute"
+        },
+        {
+            "name": "video_clip",
+            "description": "Animate a keyframe into a clip. Costs 5 credits per second of output.",
+            "credits_per_unit": 5,
+            "unit": "second"
+        },
+        {
+            "name": "cast_train",
+            "description": "Train a Cast LoRA for a new subject. Costs 40 credits and takes minutes.",
+            "credits_per_unit": 40,
+            "unit": "lora"
+        }
+    ],
+    "credit_usd": 0.1
+}
