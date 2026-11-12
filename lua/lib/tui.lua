@@ -18,6 +18,38 @@ local M = {}
 
 M.STEPS = { "welcome", "environment", "signin", "project", "pages", "scenes", "render", "run" }
 
+-- ── resume seam ─────────────────────────────────────────────────────────────
+-- A half-finished setup must be pickable tomorrow (docs/TUI-PLAN.md §4.2). Only the
+-- durable facts are kept — step, book, pages — never a key (§9.6).
+--
+-- Kept separate from init() on purpose: wiring this into the state machine has failed
+-- three times, and a seam with its own specs is what makes the fourth attempt a
+-- five-minute change instead of another afternoon.
+M.RESUME_PATH = ".kwik/tui.json"
+
+function M.save(state, path)
+  path = path or M.RESUME_PATH
+  local ok, encoded = pcall(kwik.json_encode, {
+    index = state.index,
+    book = state.book,
+    pages = state.pages,
+    saved_at = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+  })
+  if not ok then return nil end
+  local dir = path:match("^(.*)/[^/]+$")
+  if dir then kwik.fs.mkdir(dir) end
+  kwik.fs.write(path, encoded .. "\n")
+  return path
+end
+
+function M.load(path)
+  path = path or M.RESUME_PATH
+  if not kwik.fs.exists(path) then return nil end
+  local ok, decoded = pcall(kwik.json_decode, kwik.fs.read(path))
+  if not ok or type(decoded) ~= "table" then return nil end
+  return decoded
+end
+
 -- Pages are known either from the pages step or, if the wizard starts mid-way
 -- (--screen scenes), from the project itself. Both steps below need them.
 local function project_pages(state)
