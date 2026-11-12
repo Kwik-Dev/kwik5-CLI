@@ -41,6 +41,23 @@ function M.suite(suite)
   suite.suite_teardown = M.teardown
 end
 
+-- Line mode reads io.read and writes io.write; both are globals a spec can swap.
+function M.capture_with_input(argv, lines)
+  local out, real_print, real_write, real_read = {}, print, io.write, io.read
+  local queue = {}
+  for _, line in ipairs(lines) do queue[#queue + 1] = line end
+  print = function(line) out[#out + 1] = tostring(line) .. "\n" end
+  io.write = function(chunk) out[#out + 1] = tostring(chunk) return io.stdout end
+  io.read = function()
+    local line = table.remove(queue, 1)
+    return line
+  end
+  local ok, code = pcall(cli.main, argv)
+  print, io.write, io.read = real_print, real_write, real_read
+  if not ok then error(code, 0) end
+  return table.concat(out, ""), code
+end
+
 function M.capture(argv)
   local out, real_print = {}, print
   print = function(line) out[#out + 1] = tostring(line) end
