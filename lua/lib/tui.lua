@@ -16,7 +16,7 @@ local cloud = require("lib.cloud")
 
 local M = {}
 
-M.STEPS = { "welcome", "environment", "signin", "project", "pages" }
+M.STEPS = { "welcome", "environment", "signin", "project", "pages", "render", "run" }
 
 -- ── step 1: welcome ─────────────────────────────────────────────────────────
 local welcome = {
@@ -180,8 +180,106 @@ local pages = {
   end,
 }
 
+-- ── step 6: render ──────────────────────────────────────────────────────────
+-- The one step that spends money, so it is also the one that must say how much
+-- before it does: `N pages x 2 credits`, the balance, and an explicit `y`. A 402
+-- arriving as a surprise is the failure this screen exists to prevent.
+local PAGE_COST = 2
+
+local render = {
+  title = "Render",
+  enter = function(state, tui)
+    local cfg = require("lib.cloud").load()
+    state.render_signed_in = cfg ~= nil and type(cfg.key) == "string" and cfg.key ~= ""
+    if state.render_signed_in then
+      local probe = M.balance or function()
+        local res = require("lib.cloud").credits(cfg.key)
+        local outcome = require("lib.cloud").classify(res)
+        return outcome.kind == "ok" and (res.body or {}).credits_available or nil
+      end
+      state.balance = probe()
+    end
+    -- A page needs a scene file to render; the wizard names the ones it has.
+    state.scene_files = state.scene_files or M.scenes or {}
+    return state
+  end,
+  build = function(state, tui)
+    local pages = state.pages or {}
+    local estimable = 0
+    for _, page in ipairs(pages) do
+      if state.scene_files[page] then estimable = estimable + 1 end
+    end
+    local body = {
+      { text = string.format("%d of %d pages have a scene file", estimable, #pages), style = estimable == #pages and "ok" or "warn" },
+      { text = string.format("%d pages x %d credits = %d credits", estimable, PAGE_COST, estimable * PAGE_COST), style = "text" },
+    }
+    if state.render_signed_in then
+      body[#body + 1] = { text = "balance: " .. tostring(state.balance or "unknown"), style = "muted" }
+    else
+      body[#body + 1] = { text = "not signed in: kwik cloud login", style = "warn" }
+    end
+    local can = estimable > 0 and state.render_signed_in
+    return {
+      subtitle = can and string.format("%d credits", estimable * PAGE_COST) or "nothing to spend yet",
+      body = body,
+      footer = can and "y render · s skip · q quit" or "s skip · q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "s" then return state, "next" end
+    if key ~= "y" then return state, nil end
+    if not state.render_signed_in then
+      state.message = "sign in first: kwik cloud login"
+      return state, nil
+    end
+    local failures = 0
+    for _, page in ipairs(state.pages or {}) do
+      local scene = state.scene_files[page]
+      if scene then
+        local code = tui.command({
+          "cloud", "render", "--scene", scene, "--book", state.book or "", "--page", page,
+        })
+        if code ~= 0 then failures = failures + 1 end
+      end
+    end
+    state.message = failures == 0 and nil or (failures .. " page(s) failed to queue")
+    if failures == 0 then return state, "next" end
+    return state, nil
+  end,
+}
+
+-- ── step 7: build and run ───────────────────────────────────────────────────
+-- The asset gate first, because a book that runs with a broken asset graph is
+-- worse than one that refuses to start.
+local run = {
+  title = "Build & run",
+  enter = function(state, tui)
+    state.asset_code = tui.command({ "asset", "check" })
+    return state
+  end,
+  build = function(state, tui)
+    local gate_ok = state.asset_code == 0
+    return {
+      subtitle = gate_ok and "asset gate passed" or "asset gate failed",
+      body = {
+        { text = "kwik asset check -> exit " .. tostring(state.asset_code), style = gate_ok and "ok" or "error" },
+        { text = "kwik run launches the Simulator", style = "muted" },
+      },
+      footer = gate_ok and "enter run · q quit" or "q quit",
+    }
+  end,
+  on_key = function(state, key, tui)
+    if key == "enter" and state.asset_code == 0 then
+      local code = tui.command({ "run" })
+      state.message = code == 0 and nil or ("kwik run exited " .. tostring(code))
+      if code == 0 then return state, "next" end
+    end
+    return state, nil
+  end,
+}
+
 local steps = { welcome = welcome, environment = environment, signin = signin,
-                project = project, pages = pages }
+                project = project, pages = pages, render = render, run = run }
 
 -- Test seams. `probe` keeps the environment step deterministic; `run_cmd` replaces
 -- the command the step front-ends, so a spec asserts the argv without creating a
@@ -190,6 +288,10 @@ local steps = { welcome = welcome, environment = environment, signin = signin,
 M.probe = nil
 M.run_cmd = nil
 M.project = nil
+M.balance = nil
+-- page -> scene JSON path. A page without one cannot be rendered, and saying so is
+-- the whole point of the render screen's arithmetic.
+M.scenes = nil
 
 function M.command(argv)
   if M.run_cmd then return M.run_cmd(argv) end
