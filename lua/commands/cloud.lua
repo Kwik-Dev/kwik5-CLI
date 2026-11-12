@@ -1,0 +1,382 @@
+-- commands/cloud — the paid half of the CLI: sign in, spend, watch.
+--
+-- Text by default, `--json` for agents, one concern per subcommand. Every one of
+-- these is also a step inside `kwik tui` (docs/TUI-PLAN.md §3), which is why they
+-- are separate commands rather than a wizard: the wizard has no logic of its own.
+--
+-- Exit codes (SPEC.md §13 taxonomy, extended for the cloud):
+--   0 ok · 1 usage · 2 bad key/argument · 3 not signed in · 4 network
+--   5 refused (402/409/400) · 6 unknown job · 7 job failed · 8 timeout
+--
+-- The key is read from a hidden prompt or stdin, stored 0600, and never printed.
+
+local args = require("lib.args")
+local cloud = require("lib.cloud")
+local log = require("lib.log")
+
+-- The host's JSON functions, not a Lua module: `kwik.json_decode` raises on bad
+-- input, so everything here goes through pcall and treats a bad body as a string.
+local function decode(text)
+  local ok, value = pcall(kwik.json_decode, text)
+  if not ok then return nil, tostring(value) end
+  return value, nil
+end
+
+local function encode(value) return kwik.json_encode(value) end
+
+
+local M = {}
+
+local USAGE = [[
+usage: kwik cloud <command>
+
+  login [--key-stdin] [--endpoint URL]   store a Polar licence key (hidden prompt)
+  logout                                 forget it
+  status                                 endpoint, key fingerprint, balance
+  credits                                balance and the price list
+  render --book B --page P [--kind flat|plate] [--scene FILE] [--units N]
+         [--idempotency-key K] [--dry-run]
+  jobs [--json]                          jobs this machine submitted
+  job <id> [--json]                      one job's state and output
+  wait <id> [--interval S] [--timeout S] [--download DIR]
+]]
+
+local function usage(message)
+  if message then io.stderr:write("kwik: " .. message .. "\n") end
+  io.stderr:write(USAGE)
+  return 1
+end
+
+local function signed_in()
+  local cfg = cloud.load()
+  if cfg and type(cfg.key) == "string" and cfg.key ~= "" then return cfg end
+  return nil
+end
+
+local function not_signed_in()
+  log.failure(3, "not signed in to Kwik Cloud", "run: kwik cloud login")
+end
+
+-- Hidden input: stty is the only way to turn echo off without a Go dependency,
+-- and a key typed in clear view ends up in a screen recording.
+local function read_secret()
+  local r = kwik.exec("stty -echo; IFS= read -r k; stty echo; printf '%s' \"$k\"")
+  if r and r.code == 0 and r.stdout and r.stdout ~= "" then
+    io.write("\n")
+    return (r.stdout:gsub("%s+$", ""))
+  end
+  io.stderr:write("kwik: could not read the key with echo off\n")
+  return nil
+end
+
+-- ── login / logout / status ─────────────────────────────────────────────────
+
+local function cmd_login(ctx)
+  local key
+  if args.bool(ctx, "key-stdin") then
+    key = io.read("*l")
+  else
+    io.write("Polar licence key (input hidden): ")
+    io.flush()
+    key = read_secret()
+  end
+  key = (key or ""):gsub("%s+$", "")
+  if key == "" then return usage("no key given") end
+
+  local endpoint = args.value(ctx, "endpoint") or cloud.endpoint()
+  local res = cloud.credits(key)
+  local outcome = cloud.classify(res)
+  if outcome.kind ~= "ok" then
+    log.failure(2, "that key was not accepted: " .. outcome.message, outcome.hint)
+  end
+
+  local path = cloud.save({
+    key = key,
+    endpoint = endpoint,
+    saved_at = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+  })
+
+  local available = (res.body or {}).credits_available
+  if args.bool(ctx, "json") then
+    print(encode({
+      ok = true,
+      endpoint = endpoint,
+      fingerprint = cloud.fingerprint(key),
+      credits_available = available,
+      config = path,
+    }))
+    return 0
+  end
+  log.ok("signed in as %s", cloud.fingerprint(key))
+  log.note("endpoint: %s", endpoint)
+  log.note("credits: %s", tostring(available))
+  log.note("stored: %s (0600)", path)
+  return 0
+end
+
+local function cmd_logout(ctx)
+  cloud.clear()
+  if args.bool(ctx, "json") then
+    print(encode({ ok = true }))
+    return 0
+  end
+  log.ok("signed out")
+  return 0
+end
+
+local function cmd_status(ctx)
+  local cfg = signed_in()
+  if not cfg then return not_signed_in() end
+
+  local res = cloud.credits(cfg.key)
+  local outcome = cloud.classify(res)
+  local body = res.body or {}
+
+  if args.bool(ctx, "json") then
+    print(encode({
+      endpoint = cloud.endpoint(),
+      fingerprint = cloud.fingerprint(cfg.key),
+      saved_at = cfg.saved_at,
+      reachable = outcome.kind ~= "offline",
+      credits_available = body.credits_available,
+      state = outcome.kind,
+    }))
+    return outcome.kind == "offline" and 4 or 0
+  end
+
+  log.note("endpoint: %s", cloud.endpoint())
+  log.note("key: %s", cloud.fingerprint(cfg.key))
+  if outcome.kind == "offline" then
+    log.warn("%s", outcome.message)
+    return 4
+  elseif outcome.kind ~= "ok" then
+    log.warn("%s", outcome.message)
+    return 5
+  end
+  log.note("credits: %s", tostring(body.credits_available))
+  return 0
+end
+
+-- ── credits ─────────────────────────────────────────────────────────────────
+
+local function cmd_credits(ctx)
+  local cfg = signed_in()
+  if not cfg then return not_signed_in() end
+
+  local res = cloud.credits(cfg.key)
+  local outcome = cloud.classify(res)
+  if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
+  if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
+  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+
+  local body = res.body or {}
+  local prices = cloud.prices(body)
+
+  if args.bool(ctx, "json") then
+    print(encode({
+      credits_available = body.credits_available,
+      credit_usd = body.credit_usd,
+      top_up_url = body.top_up_url,
+      tools = prices,
+    }))
+    return 0
+  end
+
+  log.step("Kwik Cloud")
+  log.note("credits: %s", tostring(body.credits_available))
+  log.note("1 credit = $%s", tostring(body.credit_usd))
+  for _, p in ipairs(prices) do
+    log.note("%-12s %s cr / %s", p.tool, tostring(p.credits), p.unit)
+  end
+  if body.top_up_url then log.note("top up: %s", body.top_up_url) end
+  return 0
+end
+
+-- ── render ──────────────────────────────────────────────────────────────────
+
+local function payload_from(ctx)
+  local scene_file = args.value(ctx, "scene")
+  local input = { book = args.value(ctx, "book"), page = args.value(ctx, "page") }
+
+  if scene_file then
+    local decoded = decode(kwik.fs.read(scene_file))
+    if type(decoded) ~= "table" then
+      return nil, "cannot read a scene from " .. tostring(scene_file)
+    end
+    -- A scene file may be the whole `input` (book/page/scene/cast) or just the
+    -- scene; accept both so a page.model.md export works unchanged.
+    for k, v in pairs(decoded) do input[k] = v end
+  end
+
+  input.kind = args.value(ctx, "kind") or input.kind or "flat"
+  return {
+    tool = "cast_render",
+    units = tonumber(args.value(ctx, "units")) or 1,
+    input = input,
+  }
+end
+
+local function cmd_render(ctx)
+  local payload, err = payload_from(ctx)
+  if not payload then return usage(err) end
+  if not payload.input.book or not payload.input.page then
+    return usage("render needs --book and --page (and --scene unless the project has one)")
+  end
+
+  if args.bool(ctx, "dry-run") then
+    print(encode(payload))
+    return 0
+  end
+
+  local cfg = signed_in()
+  if not cfg then return not_signed_in() end
+
+  local idem = args.value(ctx, "idempotency-key") or cloud.new_idempotency_key(payload.input.page)
+  local res = cloud.submit(cfg.key, payload, idem)
+  local outcome = cloud.classify(res)
+  if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
+  if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
+  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+
+  local body = res.body or {}
+  cloud.record_job({
+    id = body.job_id,
+    book = payload.input.book,
+    page = payload.input.page,
+    kind = payload.input.kind,
+    state = body.state,
+    credits = body.credits_estimated,
+    submitted_at = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+  })
+
+  if args.bool(ctx, "json") then
+    print(encode(body))
+    return 0
+  end
+  log.ok("queued %s (%s · %s)", tostring(body.job_id), payload.input.book, payload.input.page)
+  log.note("idempotency-key: %s", idem)
+  log.note("held %s credits · %s available", tostring(body.credits_estimated), tostring(body.credits_available))
+  log.note("watch: kwik cloud wait %s", tostring(body.job_id))
+  return 0
+end
+
+-- ── jobs / job / wait ───────────────────────────────────────────────────────
+
+local function cmd_jobs(ctx)
+  local jobs = cloud.jobs()
+  if args.bool(ctx, "json") then
+    print(encode({ jobs = jobs }))
+    return 0
+  end
+  if #jobs == 0 then
+    log.note("no jobs submitted from this machine yet")
+    return 0
+  end
+  for _, job in ipairs(jobs) do
+    log.note("%-26s %-12s %-10s %s", tostring(job.id), tostring(job.book), tostring(job.page), tostring(job.state))
+  end
+  return 0
+end
+
+local function fetch_job(cfg, id)
+  local res = cloud.job(cfg.key, id)
+  local outcome = cloud.classify(res)
+  if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
+  if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
+  if res.status == 404 then log.failure(6, "no such job: " .. tostring(id)) end
+  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+  return res.body or {}
+end
+
+local function cmd_job(ctx)
+  local cfg = signed_in()
+  if not cfg then return not_signed_in() end
+  local id = ctx.positional[1]
+  if not id then return usage("job needs an id") end
+
+  local job = fetch_job(cfg, id)
+  cloud.update_job(id, { state = job.state })
+  if args.bool(ctx, "json") then
+    print(encode(job))
+    return 0
+  end
+  log.note("job: %s", tostring(job.job_id))
+  log.note("state: %s", tostring(job.state))
+  log.note("charged: %s cr", tostring(job.credits_charged))
+  if job.output_url then log.note("output: %s", tostring(job.output_url)) end
+  if job.error then log.note("error: %s", tostring(job.error)) end
+  return 0
+end
+
+local TERMINAL = { settled = true, failed = true, canceled = true }
+
+local function cmd_wait(ctx)
+  local cfg = signed_in()
+  if not cfg then return not_signed_in() end
+  local id = ctx.positional[1]
+  if not id then return usage("wait needs an id") end
+
+  local interval = tonumber(args.value(ctx, "interval")) or 1
+  local timeout = tonumber(args.value(ctx, "timeout")) or 300
+  local deadline = os.time() + timeout
+  local job
+
+  while true do
+    job = fetch_job(cfg, id)
+    if TERMINAL[job.state] then break end
+    if os.time() >= deadline then
+      log.failure(8, string.format("%s was still %s after %ds", id, job.state, timeout),
+        "keep waiting with: kwik cloud wait " .. id)
+    end
+    os.execute(string.format("sleep %d", interval))
+  end
+
+  cloud.update_job(id, { state = job.state, credits = job.credits_charged })
+  if job.state ~= "settled" then
+    log.failure(7, string.format("%s %s", id, job.state), job.error)
+  end
+
+  local dir = args.value(ctx, "download")
+  if dir and job.output_url then
+    kwik.fs.mkdir(dir)
+    local target = dir .. "/" .. tostring(id) .. ".png"
+    local ok, err = kwik.http.download(job.output_url, target)
+    if not ok then log.failure(4, "could not download the output", tostring(err)) end
+    log.ok("wrote %s", target)
+  end
+
+  if args.bool(ctx, "json") then
+    print(encode(job))
+    return 0
+  end
+  log.ok("%s settled · %s credits", id, tostring(job.credits_charged))
+  if job.output_url then log.note("output: %s", job.output_url) end
+  return 0
+end
+
+-- ── dispatch ────────────────────────────────────────────────────────────────
+
+local COMMANDS = {
+  login = cmd_login,
+  logout = cmd_logout,
+  status = cmd_status,
+  credits = cmd_credits,
+  render = cmd_render,
+  jobs = cmd_jobs,
+  job = cmd_job,
+  wait = cmd_wait,
+}
+
+function M.run(ctx)
+  local sub = ctx.positional[1]
+  if not sub then return usage() end
+  local fn = COMMANDS[sub]
+  if not fn then return usage("unknown cloud command " .. sub) end
+  table.remove(ctx.positional, 1)
+
+  -- `endpoint` is only meaningful as it is set: the login flag wins, everything
+  -- else reads the stored value through cloud.endpoint().
+  return fn(ctx)
+end
+
+return M
