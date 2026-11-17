@@ -28,7 +28,12 @@ local function encode(value) return kwik.json_encode(value) end
 
 local M = {}
 
-M.DEFAULT_ENDPOINT = "https://api.kwiksher.com"
+-- The deployed Worker's own hostname. `api.kwiksher.com` is NOT it: that name is a route on a
+-- Cloudflare zone, and this domain's nameservers are SiteGround's, so it has no DNS answer and no
+-- Worker route — defaulting to it made a first `kwik cloud login` fail as "offline" for everyone
+-- (kwik5-cloud docs/DEPLOY.md §0.5, Option A). When the zone does move to Cloudflare, this is the
+-- one line to change; `kwik cloud login --endpoint` and KWIK_CLOUD_URL stay the overrides.
+M.DEFAULT_ENDPOINT = "https://kwik5-cloud-api.kwiksher.workers.dev"
 
 -- Test seams. `_transport` replaces the host socket; `_home` replaces the support
 -- directory. Both exist because a spec cannot set environment variables, and a
@@ -71,6 +76,9 @@ function M.load()
 end
 
 function M.save(cfg)
+  -- One canonical form on disk: a stored trailing slash would make `cloud.endpoint()` disagree
+  -- with the env override (which strips it) and print an endpoint the user never typed.
+  if type(cfg.endpoint) == "string" then cfg.endpoint = cfg.endpoint:gsub("/+$", "") end
   kwik.fs.mkdir(M.support_dir())
   local path = M.config_path()
   kwik.fs.write(path, encode(cfg))
@@ -115,7 +123,11 @@ function M.request(path, opts)
     headers["idempotency-key"] = opts.idempotency_key
   end
 
-  local res, err = send(opts.method or "GET", M.endpoint() .. path, {
+  -- `opts.endpoint` exists for one caller: `kwik cloud login --endpoint <url>` must validate the
+  -- key against the endpoint it is about to store, not against whatever is stored today (that is
+  -- how a login against a fresh deployment reported "cannot reach http://localhost:8787").
+  local base = (opts.endpoint and opts.endpoint ~= "" and opts.endpoint) or M.endpoint()
+  local res, err = send(opts.method or "GET", (base:gsub("/+$", "")) .. path, {
     headers = headers,
     body = opts.body,
     timeout = opts.timeout or 30,
@@ -182,8 +194,8 @@ end
 
 -- ── the calls the commands need ──────────────────────────────────────────────
 
-function M.credits(key)
-  return M.request("/v1/credits", { method = "GET", key = key })
+function M.credits(key, endpoint)
+  return M.request("/v1/credits", { method = "GET", key = key, endpoint = endpoint })
 end
 
 -- A key that is stable for one invocation and unique across invocations: a
