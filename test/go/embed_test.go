@@ -1,6 +1,7 @@
 package gotest
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -229,7 +230,9 @@ func TestCLIDispatch(t *testing.T) {
 		{name: "run outside a project", argv: []string{"run"}, want: 9},
 		{name: "update outside a project", argv: []string{"update"}, want: 9},
 		{name: "new without a name", argv: []string{"new"}, want: 1},
-		{name: "doctor skips the network", argv: []string{"doctor", "--offline"}, want: 0},
+		// `doctor` is covered by TestDoctorOfflineSkipsTheReleaseCheck: its exit
+		// code depends on what the host has installed, so it cannot be a fixed
+		// constant here.
 	}
 
 	for _, c := range cases {
@@ -249,6 +252,61 @@ func TestCLIDispatch(t *testing.T) {
 				t.Errorf("exit code = %d, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// TestDoctorOfflineSkipsTheReleaseCheck covers `doctor --offline`: the release
+// lookup must be skipped and said to be skipped. It asserts the machine-readable
+// document rather than the exit code, because doctor's exit status depends on
+// what the host has installed — a CI runner has no Solar2D Simulator, so it
+// exits 2 there while a developer machine with everything installed exits 0.
+// Pinning the exit code made this test fail on CI for no real reason.
+func TestDoctorOfflineSkipsTheReleaseCheck(t *testing.T) {
+	// A scratch directory keeps the project check environment-independent: it is
+	// always "not a kwik project", which is a warn, never a failure.
+	code, out := runCLI(t, "doctor", t.TempDir(), "--offline", "--json")
+
+	var report struct {
+		OK       bool `json:"ok"`
+		Failures int  `json:"failures"`
+		Checks   []struct {
+			Name    string `json:"name"`
+			Status  string `json:"status"`
+			Message string `json:"message"`
+			Offline bool   `json:"offline"`
+		} `json:"checks"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("doctor --json is not JSON: %v (%q)", err, out)
+	}
+
+	// The exit code must agree with the document, and a skipped network check
+	// must never read as a network failure (exit 4).
+	if code != 0 && code != 2 {
+		t.Fatalf("exit code = %d, want 0 (healthy) or 2 (a check failed)", code)
+	}
+	if report.OK != (code == 0) {
+		t.Errorf("ok = %v, but exit code = %d", report.OK, code)
+	}
+	if (report.Failures > 0) != (code == 2) {
+		t.Errorf("failures = %d, but exit code = %d", report.Failures, code)
+	}
+
+	release := -1
+	for i := range report.Checks {
+		if report.Checks[i].Name == "release" {
+			release = i
+		}
+	}
+	if release < 0 {
+		t.Fatalf("doctor reported no release check (%q)", out)
+	}
+	check := report.Checks[release]
+	if !check.Offline {
+		t.Errorf("release check is not marked offline: %+v", check)
+	}
+	if !strings.Contains(check.Message, "--offline") {
+		t.Errorf("release message = %q, want it to mention --offline", check.Message)
 	}
 }
 
