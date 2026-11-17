@@ -98,6 +98,23 @@ function M.test_login_stores_the_key_without_printing_it()
   lunatest.assert_equal(key, cloud.load().key)
 end
 
+function M.test_login_validates_against_the_endpoint_it_is_about_to_store()
+  S.reset()
+  S.respond(200, { credits_available = 7, credit_usd = 0.1, top_up_url = "https://k/credits", tools = {} })
+  local key = "polar_oat_sandbox_key_9999"
+  local _, code = with_stdin(key, function()
+    return S.capture({ "cloud", "login", "--key-stdin", "--endpoint", "https://sandbox.example.workers.dev/" })
+  end)
+  lunatest.assert_equal(0, code, "a login with --endpoint must not fall back to the stored endpoint")
+  lunatest.assert_equal(
+    "https://sandbox.example.workers.dev/v1/credits",
+    S.calls[#S.calls].url,
+    "the key is validated against the endpoint being stored, not against localhost"
+  )
+  lunatest.assert_equal("https://sandbox.example.workers.dev", cloud.load().endpoint,
+    "the trailing slash is not stored")
+end
+
 function M.test_credits_prints_the_price_list()
   S.reset()
   kwik.fs.write(cloud.config_path(), kwik.json_encode({ key = "k1", endpoint = "http://x" }))

@@ -84,7 +84,7 @@ local function cmd_login(ctx)
   if key == "" then return usage("no key given") end
 
   local endpoint = args.value(ctx, "endpoint") or cloud.endpoint()
-  local res = cloud.credits(key)
+  local res = cloud.credits(key, endpoint)
   local outcome = cloud.classify(res)
   if outcome.kind ~= "ok" then
     log.failure(2, "that key was not accepted: " .. outcome.message, outcome.hint)
