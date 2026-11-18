@@ -271,4 +271,24 @@ function M.prices(body)
   return out
 end
 
+-- Credits per unit, offline (decisions.md D13). The server is authoritative and
+-- `cloud credits` prints its own list; this table exists so a command can quote a
+-- price *before* it can reach the server — a dry run, and the wizard's render screen.
+-- Two implementations of "what does a page cost" is how the wizard came to price a
+-- render at 0 while the CLI priced it at 2, so both read this one.
+M.CREDITS_PER_UNIT = {
+  cast_render = 2,
+  tts_speak = 1,     -- per minute of speech
+  music_bed = 1,
+  video_clip = 20,   -- per second of output
+  cast_train = 40,
+}
+
+-- price(tool, units) -> credits, or nil when the tool is not priced offline.
+function M.price(tool, units)
+  local per_unit = M.CREDITS_PER_UNIT[tool]
+  if not per_unit then return nil end
+  return per_unit * (tonumber(units) or 1)
+end
+
 return M

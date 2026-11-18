@@ -27,7 +27,7 @@ local function encode(value) return kwik.json_encode(value) end
 
 local M = {}
 
-local USAGE = [[
+local USAGE = [==[
 usage: kwik cloud <command>
 
   login [--key-stdin] [--endpoint URL]   store a Polar licence key (hidden prompt)
@@ -35,11 +35,11 @@ usage: kwik cloud <command>
   status                                 endpoint, key fingerprint, balance
   credits                                balance and the price list
   render --book B --page P [--kind flat|plate] [--scene FILE] [--units N]
-         [--idempotency-key K] [--dry-run]
+         [--idempotency-key K] [--dry-run] [--project DIR]
   jobs [--json]                          jobs this machine submitted
   job <id> [--json]                      one job's state and output
   wait <id> [--interval S] [--timeout S] [--download DIR]
-]]
+]==]
 
 local function usage(message)
   if message then io.stderr:write("kwik: " .. message .. "\n") end
@@ -216,14 +216,63 @@ local function payload_from(ctx)
   }
 end
 
+-- render_refusal(payload) -> one line, or nil when a real render would go ahead.
+--
+-- The dry run answers "would this work, and what would it cost" without a network
+-- call, so the three facts a real render needs are checked here instead of being
+-- discovered by the server after the client has already promised a job:
+--   1. there is a project to render,          2. the book has that page,
+--   3. the page has a scene to render (or --scene was readable).
+-- `root` and `scene_given` are arguments rather than reads of argv so a spec can point
+-- the same check at a throwaway project; --project is a dry-run-only flag for that reason.
+local function render_refusal(payload, root, scene_given)
+  -- A readable --scene is self-contained: `payload_from` already parsed it, and a
+  -- render from it needs neither the project nor the page it came from.
+  if scene_given then return nil end
+  root = root or "."
+  if not require("lib.project").load(root) then
+    return "not a kwik project — a render needs a book with pages, or pass --scene"
+  end
+
+  local scaffold = require("lib.scaffold")
+  local book, page = payload.input.book, payload.input.page
+  local pages = scaffold.list_pages(root, book)
+  if #pages == 0 then
+    return string.format("book %s has no pages", tostring(book))
+  end
+  local known = false
+  for _, entry in ipairs(pages) do
+    if entry.name == page then known = true end
+  end
+  if not known then
+    return string.format("book %s has no page %s", tostring(book), tostring(page))
+  end
+
+  -- The derived scene is what `kwik book set` writes, and its absence is the usual
+  -- reason a render dies server-side.
+  local path = require("commands.book").scene_path(root, book, page)
+  if not kwik.fs.is_file(path) then
+    return string.format("no scene for %s/%s — write one with: kwik book set %s %s --tags … --action …",
+      tostring(book), tostring(page), tostring(book), tostring(page))
+  end
+  return nil
+end
+
 local function cmd_render(ctx)
   local payload, err = payload_from(ctx)
   if not payload then return usage(err) end
   if not payload.input.book or not payload.input.page then
     return usage("render needs --book and --page (and --scene unless the project has one)")
   end
+  payload.credits_estimated = cloud.price(payload.tool, payload.units)
 
   if args.bool(ctx, "dry-run") then
+    -- A dry run is the refusal, not the request body: the same three facts a real
+    -- render needs are checked here, locally, and nothing is sent when one is
+    -- missing. Otherwise the flag was only a way to print JSON and an impossible
+    -- render still exited 0.
+    local reason = render_refusal(payload, args.value(ctx, "project"), args.value(ctx, "scene") ~= nil)
+    if reason then log.failure(3, reason) end
     print(encode(payload))
     return 0
   end
