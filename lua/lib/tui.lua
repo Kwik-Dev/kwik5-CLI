@@ -440,6 +440,43 @@ end
 
 function M.step_module(name) return steps[name] end
 
+-- The file lives in the project the wizard is working on (M.root is the spec seam).
+function M.resume_path() return (M.root or ".") .. "/" .. M.RESUME_PATH end
+
+-- Where to pick the wizard up, or nil for a clean start.
+--
+-- A position is worth resuming only if it is still about *this* project: an index the
+-- step list has outgrown, a corrupt file, or a file written for a different book are all
+-- ignored rather than guessed at. Step 1 is the clean start, so resuming to it would only
+-- produce a notice about nothing.
+local function resume_from(saved)
+  if type(saved) ~= "table" then return nil end
+  local index = tonumber(saved.index)
+  if not index or index < 2 or index > #M.STEPS then return nil end
+  if saved.book ~= nil and type(saved.book) ~= "string" then return nil end
+
+  local manifest = require("lib.project").load(M.root or ".")
+  if not manifest then return nil end
+  local book = M.project_book and M.project_book(manifest)
+  if book and saved.book and saved.book ~= book then return nil end
+
+  return {
+    index = math.floor(index),
+    book = saved.book,
+    pages = type(saved.pages) == "table" and saved.pages or nil,
+    saved_at = type(saved.saved_at) == "string" and saved.saved_at or nil,
+  }
+end
+
+-- Writing the position is a courtesy, never a failure mode: a wizard that cannot write
+-- .kwik/tui.json still works, it just forgets.
+local function save_position(state)
+  -- Nothing to resume into before the project exists — and, for a spec running in this
+  -- repository, nothing that should be written here either.
+  if not require("lib.project").load(M.root or ".") then return end
+  pcall(M.save, state, M.resume_path())
+end
+
 function M.init(opts)
   opts = opts or {}
   -- The real terminal, not a guess: the host owns the window (host/tui.go), and its
@@ -462,6 +499,16 @@ function M.init(opts)
   if opts.screen and steps[opts.screen] then
     for i, name in ipairs(M.STEPS) do
       if name == opts.screen then state.index = i end
+    end
+  else
+    -- A half-built book must be pickable tomorrow, and a resume must never be silent.
+    local saved = resume_from(M.load(M.resume_path()))
+    if saved then
+      state.index = saved.index
+      state.book = saved.book
+      state.pages = saved.pages
+      state.notice = string.format("resumed from Step %d of %d%s", saved.index, #M.STEPS,
+        saved.saved_at and (", saved " .. saved.saved_at) or "")
     end
   end
   return M.enter(state)
@@ -489,6 +536,7 @@ function M.reduce(state, event)
       state.quit = true
       return state, M.frame(state)
     end
+    local before = state.index
     if step and step.on_key then
       local ok, next_state, action = pcall(step.on_key, state, event.key, M)
       if ok then
@@ -504,6 +552,10 @@ function M.reduce(state, event)
           state.index = state.index - 1
           state = M.enter(state)
         end
+        state.notice = nil
+        -- Only a transition is worth a write. Keystrokes are not: the state also carries
+        -- the buffer being typed, and none of that is durable.
+        if state.index ~= before then save_position(state) end
       else
         state.message = "internal error: " .. tostring(next_state)
       end
@@ -521,6 +573,10 @@ function M.frame(state)
   frame.quit = state.quit == true
   frame.width = state.width
   frame.height = state.height
+  if state.notice then
+    frame.body = frame.body or {}
+    table.insert(frame.body, 1, { text = state.notice, style = "ok" })
+  end
   if state.message then
     frame.body = frame.body or {}
     table.insert(frame.body, 1, { text = state.message, style = "error" })
