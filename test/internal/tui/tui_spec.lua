@@ -375,4 +375,54 @@ function M.test_line_mode_ends_when_input_runs_out()
   lunatest.assert_equal(0, code, "a closed stdin is not an error")
 end
 
+-- ── a success is not a failure ──────────────────────────────────────────────
+-- `cond and nil or msg` cannot express nil, so every successful command used to be
+-- announced as a red error ("kwik page add exited 0") and the message survived into the
+-- next screen. The message is the frame's first body line, so its absence is visible.
+
+local function error_line(frame)
+  for _, item in ipairs(frame.body or {}) do
+    if item.style == "error" then return item.text end
+  end
+  return nil
+end
+
+function M.test_a_successful_step_leaves_no_error_on_screen()
+  local tui = require("lib.tui")
+  stub_probe(true)
+  tui.project = function() return nil end
+  stub_run(0)
+  -- welcome -> environment -> sign-in -> project, create it, then pages
+  local result = payload({ "tui", "--headless", "--keys", "enter,enter,enter,c,enter", "--json" })
+  for i, frame in ipairs(result.frames) do
+    lunatest.assert_equal(nil, error_line(frame), string.format("frame %d carried an error: %s", i, tostring(frame.title)))
+  end
+  local out = S.capture({ "tui", "--headless", "--keys", "enter,enter,enter,c,enter", "--json" })
+  lunatest.assert_true(out:find("exited 0", 1, true) == nil, "a successful command must not be reported as a failure")
+end
+
+function M.test_a_failed_step_still_reports_its_exit_code()
+  local tui = require("lib.tui")
+  stub_probe(true)
+  tui.project = function() return nil end
+  stub_run(6)
+  local result = payload({ "tui", "--headless", "--keys", "enter,enter,enter,c", "--json" })
+  lunatest.assert_equal("kwik new exited 6", error_line(result.frames[#result.frames]))
+end
+
+function M.test_a_successful_scene_write_does_not_leak_into_render()
+  -- the second observed instance: "0 scene(s) were refused" painted on the next screen
+  local tui = require("lib.tui")
+  stub_probe(true)
+  tui.project = function() return { project = "MyBook" } end
+  tui.balance = function() return 100 end
+  tui.scenes = { p2 = "s2.json", p3 = "s3.json" }
+  stub_run(0)
+  signed_in(true)
+  local result = payload({ "tui", "--headless", "--keys", ADVANCE .. ",e,enter,@,e,enter", "--json" })
+  local last = result.frames[#result.frames]
+  lunatest.assert_true(last.title:find("Render", 1, true) ~= nil, last.title)
+  lunatest.assert_equal(nil, error_line(last), "the render screen inherited a scenes-step success message")
+end
+
 return M

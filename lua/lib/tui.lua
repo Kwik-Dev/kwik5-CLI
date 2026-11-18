@@ -38,6 +38,21 @@ local function project_pages(state)
   return state.pages
 end
 
+-- A step's exit code becomes the screen's only red line, or clears it.
+--
+-- Written as explicit branches because Lua has no ternary and the `and`/`or` disguise it does
+-- have cannot yield nil: its middle operand is always skipped when the test is true, so the
+-- fallback evaluates even on success. Every *successful* command was therefore reported as a
+-- red failure ("kwik page add exited 0") and the message leaked into the next screen.
+local function set_message(state, ok, message)
+  if ok then
+    state.message = nil
+  else
+    state.message = message
+  end
+  return state
+end
+
 -- ── step 1: welcome ─────────────────────────────────────────────────────────
 local welcome = {
   title = "Welcome",
@@ -160,7 +175,7 @@ local project = {
     if not state.project_exists and key == "c" then
       local code = tui.command({ "new", state.book })
       state.project_exists = code == 0
-      state.message = code == 0 and nil or ("kwik new exited " .. tostring(code))
+      set_message(state, code == 0, "kwik new exited " .. tostring(code))
       if code == 0 then return state, "next" end
       return state, nil
     end
@@ -193,7 +208,7 @@ local pages = {
       local argv = { "page", "add" }
       for _, page in ipairs(state.pages) do argv[#argv + 1] = page end
       local code = tui.command(argv)
-      state.message = code == 0 and nil or ("kwik page add exited " .. tostring(code))
+      set_message(state, code == 0, "kwik page add exited " .. tostring(code))
       if code == 0 then return state, "next" end
     end
     return state, nil
@@ -273,7 +288,7 @@ local render = {
         if code ~= 0 then failures = failures + 1 end
       end
     end
-    state.message = failures == 0 and nil or (failures .. " page(s) failed to queue")
+    set_message(state, failures == 0, failures .. " page(s) failed to queue")
     if failures == 0 then return state, "next" end
     return state, nil
   end,
@@ -310,7 +325,7 @@ local run = {
     if key == "enter" then
       state.ran_with_failed_gate = state.asset_code ~= 0
       local code = tui.command({ "run" })
-      state.message = code == 0 and nil or ("kwik run exited " .. tostring(code))
+      set_message(state, code == 0, "kwik run exited " .. tostring(code))
       if code == 0 then return state, "next" end
     end
     return state, nil
@@ -389,7 +404,7 @@ local scenes = {
             if code ~= 0 then failures = failures + 1 end
           end
         end
-        state.message = failures == 0 and nil or (failures .. " scene(s) were refused")
+        set_message(state, failures == 0, failures .. " scene(s) were refused")
         if failures == 0 then return state, "next" end
       end
       return state, nil
