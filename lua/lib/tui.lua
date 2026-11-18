@@ -24,12 +24,12 @@ local function project_pages(state)
   if state.pages and #state.pages > 0 then return state.pages end
   if M.pages then return M.pages(state) end
   local ok, list = pcall(function()
-    local manifest = require("lib.project").load(".")
-    local book = state.book or (manifest and manifest.project)
+    local manifest = require("lib.project").load(M.root or ".")
+    local book = state.book or (manifest and M.project_book(manifest))
     if not book then return {} end
     state.book = book
     local out = {}
-    for _, page in ipairs(require("lib.scaffold").list_pages(".", book)) do
+    for _, page in ipairs(require("lib.scaffold").list_pages(M.root or ".", book)) do
       out[#out + 1] = page.name
     end
     return out
@@ -156,7 +156,8 @@ local project = {
   enter = function(state, tui)
     local manifest = (M.project or function() return require("lib.project").load(".") end)()
     state.project_exists = manifest ~= nil
-    state.book = state.book or (manifest and manifest.project) or "MyBook"
+    -- The book the pages live in, not the project's name (see M.project_book).
+    state.book = state.book or (manifest and M.project_book(manifest)) or "MyBook"
     return state
   end,
   build = function(state, tui)
@@ -535,8 +536,21 @@ end
 -- one of them in a template project.
 local TEMPLATE_PAGES = { landscape = true, portrait = true, shape = true }
 
+-- The book this project actually holds, resolved the way `kwik page add` resolves it:
+-- `env.book` in main.lua, then the only book under Solar2D/App. `manifest.project` is the
+-- *project*'s name — `kwik new MyBook` writes "MyBook" there while its pages live in the
+-- book called `book` — so using it asked `kwik book set MyBook p1` and the scenes step
+-- could never write anything (#9).
+function M.project_book(manifest)
+  local root = M.root or "."
+  local ok, book = pcall(require("lib.scaffold").resolve_book, root, {})
+  if ok and book then return book end
+  return manifest and manifest.project
+end
+
 -- The pages the wizard prices.
 function M.wizard_pages(state)
+  if not state.book then state.book = M.project_book(require("lib.project").load(M.root or ".")) end
   local out = {}
   for _, page in ipairs(M.project_pages(state)) do
     if not TEMPLATE_PAGES[page] then out[#out + 1] = page end
