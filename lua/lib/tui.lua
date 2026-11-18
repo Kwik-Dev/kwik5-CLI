@@ -38,6 +38,10 @@ local function project_pages(state)
   return state.pages
 end
 
+-- The render and scenes steps need the same reader, from a module function declared at
+-- the end of this file (`M.wizard_pages`, which also drops the template's demo scenes).
+M.project_pages = project_pages
+
 -- A step's exit code becomes the screen's only red line, or clears it.
 --
 -- Written as explicit branches because Lua has no ternary and the `and`/`or` disguise it does
@@ -219,7 +223,9 @@ local pages = {
 -- The one step that spends money, so it is also the one that must say how much
 -- before it does: `N pages x 2 credits`, the balance, and an explicit `y`. A 402
 -- arriving as a surprise is the failure this screen exists to prevent.
-local PAGE_COST = 2
+-- From lib.cloud, not a copy: `cloud render --dry-run` quotes the same number from the
+-- same table (decisions.md D13).
+local PAGE_COST = cloud.price("cast_render", 1)
 
 local render = {
   title = "Render",
@@ -234,23 +240,14 @@ local render = {
       end
       state.balance = probe()
     end
-    -- A page needs a scene file to render; the wizard names the ones it has.
-    if state.scene_files == nil and M.scenes == nil then
-      -- `kwik book set` writes .kwik/scenes/<book>/<page>.json; pick those up so the
-      -- wizard renders what the commands produced without asking for paths.
-      local found = {}
-      for _, page in ipairs(project_pages(state)) do
-        local path = string.format(".kwik/scenes/%s/%s.json", state.book or "", page)
-        if kwik.fs.exists(path) then found[page] = path end
-      end
-      state.scene_files = found
-    else
-      state.scene_files = state.scene_files or M.scenes or {}
-    end
+    -- Always rescan. The scenes step writes the files this step prices, so a table
+    -- cached on the way in prices a book that no longer exists — and a table cached as
+    -- `{}` priced every render at zero (#8). One stat per page is not worth that bug.
+    state.scene_files = M.scenes or M.scan_scenes(state)
     return state
   end,
   build = function(state, tui)
-    local pages = project_pages(state)
+    local pages = M.wizard_pages(state)
     local estimable = 0
     for _, page in ipairs(pages) do
       if state.scene_files[page] then estimable = estimable + 1 end
@@ -279,7 +276,7 @@ local render = {
       return state, nil
     end
     local failures = 0
-    for _, page in ipairs(project_pages(state)) do
+    for _, page in ipairs(M.wizard_pages(state)) do
       local scene = state.scene_files[page]
       if scene then
         local code = tui.command({
@@ -343,9 +340,9 @@ local run = {
 local scenes = {
   title = "Scenes",
   enter = function(state, tui)
-    state.scene_files = state.scene_files or M.scenes or {}
+    state.scene_files = state.scene_files or M.scenes or M.scan_scenes(state)
     state.queue, state.buffer, state.collected = {}, "", {}
-    for _, page in ipairs(project_pages(state)) do
+    for _, page in ipairs(M.wizard_pages(state)) do
       if not state.scene_files[page] then
         state.queue[#state.queue + 1] = { page = page, field = "tags" }
         state.queue[#state.queue + 1] = { page = page, field = "action" }
@@ -365,7 +362,7 @@ local scenes = {
       }
     end
     local body = {}
-    for _, page in ipairs(project_pages(state)) do
+    for _, page in ipairs(M.wizard_pages(state)) do
       local done = state.scene_files[page] or (state.collected[page] and "typed")
       body[#body + 1] = { text = string.format("%s  %s", page, done and "ok" or "…"), style = done and "ok" or "muted" }
     end
@@ -425,6 +422,9 @@ local steps = { welcome = welcome, environment = environment, signin = signin,
 -- project on disk. Rule 3 of the plan: a step owns no logic a command does not
 -- already have, so every step action is one of these calls.
 M.probe = nil
+-- The project the wizard asks about. `kwik tui` always runs in the project root; a spec
+-- has to point the same reducer at a throwaway one, and the host cannot chdir.
+M.root = nil
 M.run_cmd = nil
 M.project = nil
 M.balance = nil
@@ -528,6 +528,34 @@ function M.frame(state)
 end
 
 -- The real probe: the Simulator and the two tools every install needs.
+-- `kwik new`'s template ships three demo scenes in index.lua — landscape, portrait and
+-- shape. They are not pages anyone authored and they have no scenes, so counting them
+-- made the wizard price a three-page book as "2 of 6 pages" (#8). Excluding the names is
+-- safe: `kwik page add` skips an existing page file, so no one can create a page under
+-- one of them in a template project.
+local TEMPLATE_PAGES = { landscape = true, portrait = true, shape = true }
+
+-- The pages the wizard prices.
+function M.wizard_pages(state)
+  local out = {}
+  for _, page in ipairs(M.project_pages(state)) do
+    if not TEMPLATE_PAGES[page] then out[#out + 1] = page end
+  end
+  return out
+end
+
+-- Which pages have a scene, read from disk: `kwik book set` writes
+-- .kwik/scenes/<book>/<page>.json, so this is one stat per page.
+function M.scan_scenes(state)
+  local base = M.root or "."
+  local found = {}
+  for _, page in ipairs(M.wizard_pages(state)) do
+    local path = string.format("%s/.kwik/scenes/%s/%s.json", base, state.book or "", page)
+    if kwik.fs.exists(path) then found[page] = path end
+  end
+  return found
+end
+
 function M.environment()
   if M.probe then return M.probe() end
   local checks = {}
