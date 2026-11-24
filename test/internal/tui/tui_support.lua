@@ -53,7 +53,12 @@ function M.capture_with_input(argv, lines)
     return line
   end
   local ok, code = pcall(cli.main, argv)
-  print, io.write, io.read = real_print, real_write, real_read
+  -- One statement per target on purpose: gopher-lua mis-assigns a multi-target
+  -- assignment that mixes a global with a table field, which left `print`
+  -- holding the `io` table and broke every later suite that calls print().
+  print = real_print
+  io.write = real_write
+  io.read = real_read
   if not ok then error(code, 0) end
   return table.concat(out, ""), code
 end

@@ -55,7 +55,10 @@ function M.capture(argv)
   print = function(line) out[#out + 1] = tostring(line) end
   io.write = function(chunk) out[#out + 1] = tostring(chunk) return io.stdout end
   local ok, code = pcall(cli.main, argv)
-  print, io.write = real_print, real_write
+  -- Separate statements: see tui_support's note on gopher-lua's mixed
+  -- global/field multi-assignment.
+  print = real_print
+  io.write = real_write
   if not ok then error(code, 0) end
   return table.concat(out, ""), code
 end

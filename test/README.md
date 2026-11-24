@@ -65,6 +65,45 @@ Two small shims make lunatest work outside Solar2D, both in
 accepts only `no`/`full`), and the CLI's own progress output is silenced so the
 runner's output stays readable. Real failures are still reported.
 
+### Capturing output: restore globals one statement each
+
+Most support modules capture what a command prints by swapping the global
+`print` (and `io.write`/`io.read`) for a function that appends to a table. Two
+rules keep that safe, and both matter:
+
+- **Restore one target per statement.** Write
+
+  ```lua
+  print = real_print
+  io.write = real_write
+  ```
+
+  and *not* `print, io.write = real_print, real_write`. gopher-lua v1.1.2
+  mis-assigns a multi-target assignment that mixes a global with a table field:
+  the value lands in the wrong place, and the global ends up holding something
+  that is not a function. On 2026-11-24 exactly that left `print` holding the
+  `io` table, and the 36 public recipe specs that call `print("")` — the layer,
+  animation and interaction books — failed with *"attempt to call a non-function
+  object"* for no reason of their own. The offending shape existed in
+  `test/internal/tui/tui_support.lua`, `test/internal/skill/skill_support.lua`
+  and `test/internal/install/update_spec.lua`.
+- **A capture must put back what it took, even on error.** `pcall` the command,
+  restore, and only then re-raise.
+
+The runner does not rely on either rule: `lua/commands/test.lua` snapshots
+`print`, `io.write` and `io.read` before any spec runs, repairs them after every
+test, and reports the spec that leaked —
+
+```
+warn test_line_mode_quits_on_q left print (table)
+==> 822 passed, 0 failed, 0 error(s), 4 skipped, 1 spec(s) leaked a global
+```
+
+`--json` carries the same list as `leaked_globals`, and
+`test/go/test_globals_test.go` fails if a leak reappears (it runs the two
+capturing suites and asserts the list is empty), so this class of bug cannot come
+back silently.
+
 ## Other books: the generated reference recipes
 
 `test/specs/<book>/<page>_spec.lua` covers the remaining `kwik5-sample-books` books

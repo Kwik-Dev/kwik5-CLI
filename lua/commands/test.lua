@@ -276,10 +276,41 @@ function M.run(ctx)
     loaded[#loaded + 1] = spec
   end
 
+  -- A spec captures a command's output by swapping the global `print` (and
+  -- io.write/io.read) and putting it back afterwards. That swap is the weakest
+  -- point in the suite: gopher-lua mis-assigns a multi-target assignment that
+  -- mixes a global with a table field, so `print, io.write = a, b` can leave one
+  -- of them holding the wrong value — and from then on every spec that calls
+  -- print() fails for no reason of its own (36 recipe specs once did). Repair
+  -- the three globals after every test and name the spec that leaked, so the
+  -- damage stops there and is attributed. Captured before any spec runs.
+  local pristine = { print = print, write = io.write, read = io.read }
+  local leaked = {}
+
+  local function repair_globals(name)
+    local bad = {}
+    if type(print) ~= "function" then bad[#bad + 1] = "print (" .. type(print) .. ")" end
+    if type(io.write) ~= "function" then bad[#bad + 1] = "io.write (" .. type(io.write) .. ")" end
+    if type(io.read) ~= "function" then bad[#bad + 1] = "io.read (" .. type(io.read) .. ")" end
+    if #bad == 0 then
+      return
+    end
+    leaked[#leaked + 1] = tostring(name) .. " left " .. table.concat(bad, ", ")
+    print = pristine.print
+    io.write = pristine.write
+    io.read = pristine.read
+  end
+
   -- the hook result is copied into `outcome` field by field: reassigning a
   -- captured local from inside the callback does not stick under gopher-lua
-  local outcome = {}
+  local outcome = { leaked = leaked }
   lunatest.run({
+    post_test = function(name, res)
+      repair_globals(name)
+      if lunatest.default_hooks and lunatest.default_hooks.post_test then
+        lunatest.default_hooks.post_test(name, res)
+      end
+    end,
     done = function(r)
       outcome.pass, outcome.fail, outcome.err, outcome.skip =
         r.pass, r.fail, r.err, r.skip
@@ -308,6 +339,8 @@ function M.run(ctx)
     _G.KWIK_TEST_CLEANUP = nil
   end
 
+  local leaks = #outcome.leaked
+
   if args.bool(ctx, "json") then
     print(kwik.json_encode({
       specs = loaded,
@@ -316,9 +349,17 @@ function M.run(ctx)
       failed = failed,
       errors = errored,
       skipped = skipped,
+      leaked_globals = outcome.leaked,
     }))
   else
-    log.step("%d passed, %d failed, %d error(s), %d skipped", passed, failed, errored, skipped)
+    -- A spec that swaps `print`/io.write/io.read must put them back; say so when
+    -- one does not, because the repair above would otherwise hide a real bug.
+    for _, leak in ipairs(outcome.leaked) do
+      log.warn("%s", leak)
+      log.note("a capture helper must restore print, io.write and io.read one statement each")
+    end
+    log.step("%d passed, %d failed, %d error(s), %d skipped%s", passed, failed, errored, skipped,
+      leaks > 0 and string.format(", %d spec(s) leaked a global", leaks) or "")
   end
 
   if failed > 0 or errored > 0 then

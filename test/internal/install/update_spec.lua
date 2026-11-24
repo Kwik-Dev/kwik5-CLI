@@ -99,7 +99,8 @@ local function ask_with(reply, argv)
 
   local ok, approved = pcall(install.ask, args.parse(argv), plan())
 
-  io.read, io.stderr = real_read, real_err
+  io.read = real_read
+  io.stderr = real_err
   lunatest.assert_true(ok, tostring(approved))
   return approved, reads
 end
