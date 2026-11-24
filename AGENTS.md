@@ -183,8 +183,11 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
 
-This repo is `kwiksher/kwik5-CLI` (private, default branch `main`); it sits on a
-GitButler workspace (`gitbutler/workspace`, feature branches stack on it). The
-CLI's `interact`/`screenshot` depend on a **sibling repo `~/GitHub/kwik5-plugin`**,
-and `test/sample-books` symlinks into it — both live outside this tree, so a change
-there can break a CLI test here.
+This repo is `kwiksher/kwik5-CLI` (private, default branch `main`); it is
+GitButler-managed, so every git write goes through `but` whatever `HEAD` happens to
+be — the top branch of the one applied stack, `gitbutler/workspace` while two or
+more stacks are applied, or the base branch when nothing is. Never key a rule on
+the `gitbutler/workspace` name, and `but teardown` is not a prerequisite for
+committing. The CLI's `interact`/`screenshot` depend on a **sibling repo
+`~/GitHub/kwik5-plugin`**, and `test/sample-books` symlinks into it — both live
+outside this tree, so a change there can break a CLI test here.
