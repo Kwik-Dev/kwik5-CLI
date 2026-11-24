@@ -21,6 +21,7 @@ local COMMANDS = {
   command = "commands.command",
   asset = "commands.asset",
   interact = "commands.interact",
+  setup = "commands.setup",
   request = "commands.request",
   screenshot = "commands.screenshot",
   editor = "commands.editor",

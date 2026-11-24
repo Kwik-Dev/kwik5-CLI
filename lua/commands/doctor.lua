@@ -10,8 +10,31 @@ local project = require("lib.project")
 local release = require("lib.release")
 local shell = require("lib.shell")
 local sim = require("lib.sim")
+local toolchain = require("lib.toolchain")
 
 local M = {}
+
+-- venv_source(entry) -> which interpreter python3 resolved to, for the message
+--
+-- REX.3c: the venv is preferred over PATH, and doctor must say which one it
+-- used — a bare "python3 ✓" would hide that the packages a project needs are in
+-- ~/.kwik/venv while the one on PATH is not.
+local function venv_source(entry)
+  if entry.source == "venv" then
+    return "the kwik venv, preferred over PATH"
+  end
+  return "from PATH; there is no kwik venv"
+end
+
+-- doctor_any_missing(probes) -> bool: at least one tool is missing or wrong
+local function doctor_any_missing(probes)
+  for _, entry in ipairs(probes) do
+    if entry.status ~= "ok" then
+      return true
+    end
+  end
+  return false
+end
 
 local SKINS = {
   "kwikEditorLandscape.lua",
@@ -78,18 +101,66 @@ function M.run(ctx)
     bad("git is not available on PATH")
   end
 
-  -- `kwik psd new` runs the bundled PSD tool through python3 (SPEC.md §27.4);
-  -- a missing interpreter is a warn, not a failure, since nothing else needs it.
-  start("python3")
-  if shell.run("python3 --version") == 0 then
-    ok("python3 is available (kwik psd new)")
-    if shell.run('python3 -c "import psd_tools, PIL, yaml, numpy"') ~= 0 then
-      warn("python3 is present but the PSD packages are not importable")
-      note("install them: pip3 install psd-tools pillow pyyaml numpy")
+  -- The optional toolchain (SPEC.md §30, REX.3c): ffmpeg, ffprobe, python3 +
+  -- packages and (macOS) iconutil. Nothing here is a prerequisite, so a missing
+  -- tool is a warn — the exit code is reserved for things that really fail. A
+  -- tool that is present but wrong is a warn too, and it never reads as ✓: an
+  -- ffmpeg without a theora encoder cannot produce `ogv` (RVC.3b).
+  local probes = toolchain.probe({})
+  for _, entry in ipairs(probes) do
+    start(entry.id)
+    if entry.id == "ffmpeg" then
+      if entry.status == "ok" then
+        ok("ffmpeg %s at %s has the theora encoder (ogv available)",
+          tostring(entry.version or "?"), tostring(entry.path))
+      elseif entry.reason == "no-theora" then
+        warn("ffmpeg %s at %s has no theora encoder: ogv output is unavailable",
+          tostring(entry.version or "?"), tostring(entry.path))
+        note("stock Homebrew ffmpeg no longer ships libtheora; install ffmpeg-full (RVC.3b)")
+        note("`kwik record` still works; only `ogv` needs theora")
+      elseif entry.status == "missing" then
+        warn("ffmpeg is not installed — `kwik record` and `ogv` output need it")
+        note("without it: %s", entry.missing)
+      else
+        warn("%s did not run", tostring(entry.path))
+      end
+      note("gates: %s", entry.gates)
+    elseif entry.id == "ffprobe" then
+      if entry.status == "ok" then
+        ok("ffprobe %s is available (durations in the kwik asset report)", tostring(entry.version or "?"))
+      elseif entry.status == "missing" then
+        warn("ffprobe is not installed — the `kwik asset` HTML report needs it for durations")
+        note("without it: %s", entry.missing)
+      else
+        warn("%s did not run", tostring(entry.path))
+      end
+      note("gates: %s", entry.gates)
+    elseif entry.id == "python3" then
+      if entry.status == "ok" then
+        ok("python3 %s at %s (%s) with psd-tools, pillow, pyyaml and numpy",
+          tostring(entry.version or "?"), tostring(entry.path), venv_source(entry))
+      elseif entry.reason == "no-packages" then
+        warn("python3 %s at %s (%s) cannot import %s",
+          tostring(entry.version or "?"), tostring(entry.path), venv_source(entry),
+          table.concat(entry.missing_packages or {}, ", "))
+        note("`kwik psd new` and `kwik icon` exit 8 until they are there")
+      elseif entry.status == "missing" then
+        warn("python3 is not installed — `kwik psd new` and `kwik icon` need it")
+        note("without it: %s", entry.missing)
+      else
+        warn("%s did not run", tostring(entry.path))
+      end
+      note("gates: %s", entry.gates)
+    elseif entry.id == "iconutil" then
+      if entry.status == "ok" then
+        ok("iconutil is available (kwik icon builds Icon-osx.icns)")
+      else
+        warn("iconutil is not on PATH; `kwik icon` will keep icon.iconset and skip the .icns")
+      end
     end
-  else
-    warn("python3 is not available; `kwik psd new` needs it")
-    note("install Python 3 and the PSD packages: pip3 install psd-tools pillow pyyaml numpy")
+  end
+  if #probes > 0 and doctor_any_missing(probes) then
+    note("run: kwik setup  (asks about each one; installs nothing until you answer)")
   end
 
   start("simulator")
@@ -230,6 +301,7 @@ function M.run(ctx)
       ok = failures == 0,
       failures = failures,
       checks = checks,
+      tools = toolchain.report(probes),
     }))
     if failures > 0 then
       return 2

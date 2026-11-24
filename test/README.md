@@ -294,6 +294,26 @@ a reason without it, like the `layer`/`class` specs.
 controller's `data` must equal what `kwik layer get … --json` prints on the same
 project.
 
+## `test/internal/setup/`
+
+`kwik setup` — the ask-first, never-escalate command surface (SPEC.md §30):
+
+```
+setup/
+└── setup_spec.lua   usage errors, print mode's document, skip installs nothing
+```
+
+Every case answers non-interactively (`--tools=print` / `--tools=skip`) or is a
+usage error, so a spec run can never install anything. The probes themselves are
+injected in `test/go/toolchain_test.go`, which is where the pinned facts live: the
+catalog order, the venv path, `wrong`/`no-theora` for an ffmpeg without libtheora
+(RVC.3b), `wrong`/`no-packages` for a python3 that cannot import them, iconutil
+only on darwin, the seven platform install plans (exec vs print — a print-only plan
+has **no** steps), the root block's exact text, and the print-only menu having no
+"install it now". The apt and winget branches run on any host through
+`KWIK_TEST_TOOLCHAIN_PLATFORM` (**test-only**, the `KWIK_TEST_RELEASE_API` pattern);
+nothing in `kwik help` or `README.md` mentions it.
+
 ## `test/internal/font/`
 
 `kwik font` — the pinned catalog and where `fetch` would put it (SPEC.md §27.3):

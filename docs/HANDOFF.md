@@ -30,6 +30,14 @@ closed; see §8 for the little that is left.
   `feat/editor-controller`, not in the released tarball): `kwik/editor/controller/api.lua`, the panel
   seam, and the `test.helper` decoupling. **B.2 (live preview) dropped** (D12); the `Solar2D/Test`
   suite and its `helper.lua` are preserved as-is by decision.
+- **Phase 9 — the optional toolchain** (2026-11-24): `kwik setup` (new, SPEC §30) and four new
+  `doctor` probes. `lua/lib/toolchain.lua` holds the catalog (ffmpeg, ffprobe, python3 + packages,
+  iconutil), the probes and the install plans; the ffmpeg probe runs `ffmpeg -encoders` so an
+  ffmpeg without libtheora is `wrong`/`no-theora`, never ✓ (RVC.3b). Setup asks per tool and runs
+  only what needs no privileges — brew, winget, `~/.kwik/venv`; the `apt`/`dnf`/`pacman` case prints
+  the documented block and stops (REX.3a), and `skip` (`--tools=skip`, `KWIK_NO_DOWNLOADS=1`) is
+  always enough (REX.3c). `doctor --json` gained `tools[]`. Tests: `test/go/toolchain_test.go`
+  (probes injected, blocks pinned), `test/internal/setup/`.
 - **Phase 7 — utility commands**: `kwik font [list|fetch]` (pinned, sha256-verified catalog),
   `kwik.archive.extract` + `kwik.fs.sha256` (host), `kwik install` (native module/skins installer;
   approval prompt + `--yes`), the `new`/`update` wiring, and `kwik psd [new|check]`. SPEC §27 /
@@ -41,7 +49,8 @@ reference checkout; the reference-gated specs skip without it). CI runs both sui
 **Design docs** — `docs/EDITOR.md` is the `kwik editor` design (the editor controller, the JSONL
 protocol, the live transport; §9 records the first-draft review corrections, Appendix A the control
 surface, Appendix B the `helper.lua` critique) and `docs/EDITOR-TESTING.md` its test contract;
-`docs/UTILITIES.md` is the utility-command design (SPEC §27). Phases 0–7 are done (ROADMAP).
+`docs/UTILITIES.md` is the utility-command design (SPEC §27, plus §7 for `kwik setup`). Phases 0–7
+are done (ROADMAP); SPEC §30 (`kwik setup`, the toolchain probes) is implemented on top.
 
 ---
 

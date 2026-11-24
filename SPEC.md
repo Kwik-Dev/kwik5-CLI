@@ -182,6 +182,8 @@ kwik record [path] [flags]          Record the running Simulator to a video file
 kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
 kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
 kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
+kwik setup [--tools=install|print|skip] [--print-install]  Ask about the optional
+                                    external tools (ffmpeg, ffprobe, python3, iconutil) (§30)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
@@ -3097,3 +3099,136 @@ a mismatch rather than as a vague "not connected".
 
 A test plays the panel with plain file I/O, which is exactly what the contract specifies, so a
 passing test means the CLI speaks the documented protocol rather than speaking to one stub.
+
+---
+
+## 30. The optional toolchain (`kwik doctor`, `kwik setup`)
+
+Four tools sit outside the backend and outside a book build. None of them is a prerequisite, and
+none is on the path to a finished book — but each is needed by *some* command, so both commands
+name them instead of letting a command fail later. This section is the contract; the site-facing
+wording is `kwik5-siteground/docs/guides/01-install.md` § "The toolchain `kwik setup` asks about",
+and the rules are `media-requirements.md` REX.3c (the rule) and REX.3a (the boundary it must not
+cross).
+
+**Status: implemented (2026-11-24).** Command `lua/commands/setup.lua`, catalog + probes + install
+plans in `lua/lib/toolchain.lua`, `kwik doctor` extended in place, `shell.which_path` added.
+Tests: `test/go/toolchain_test.go` (pinned catalog, plans, block text), `test/internal/setup/`.
+
+### 30.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-P** | **A present-but-wrong tool is not ✓.** `ffmpeg -encoders` decides whether `ogv` is available (RVC.3b), so an `ffmpeg` without a theora encoder is reported as *wrong*, with the reason — never as "ffmpeg ✓". Doctor probes, it does not assume. |
+| **D-Q** | **Setup never escalates privileges** (REX.3a applied to the toolchain). An "install it now" answer exists only where the install needs no privileges — Homebrew, `winget`, and Python into `~/.kwik/venv`. Where it would need root (`apt`, `dnf`, `pacman`) the exact block is **printed** and the run stops there: no menu entry executes it, no password is asked, nothing is piped to a shell, and the check is not retried. |
+| **D-R** | **`~/.kwik/venv` is the only Python kwik installs into.** Never `pip --user`, never the system interpreter; `doctor` prefers the venv over `PATH` and says which one it used. |
+| **D-S** | **A missing tool is always skippable.** No tool here is needed to build, render or run a book, so `skip` is a first-class answer even on a locked-down machine. That asymmetry with a missing *model weight* (which fails a locked-down setup, REX.3b) is deliberate. |
+
+### 30.2 The catalog
+
+`lua/lib/toolchain.lua` `M.TOOLS`, in this order — doctor prints it in this order and setup asks in
+this order.
+
+| tool | what it gates | probe | without it |
+|---|---|---|---|
+| **ffmpeg** | `kwik record`, `ogv` output | `command -v ffmpeg`, `ffmpeg -version`, **`ffmpeg -encoders`** for `theora` | `record` exits 3 with the frames kept; `ogv` refuses |
+| **ffprobe** | durations in the `kwik asset` HTML report | `command -v ffprobe`, `ffprobe -version` | the report omits durations, with a warning |
+| **python3** + `psd-tools pillow pyyaml numpy` | `kwik psd new`, `kwik icon` | `~/.kwik/venv/bin/python3` (**preferred**), else `python3`/`python` on `PATH`; `<interp> --version`; one `-c "import <module>"` per package | both exit **8** with the pip line to run |
+| **iconutil** (macOS only) | the `.icns` half of `kwik icon` | `command -v iconutil` | the iconset is kept and the `.icns` is skipped |
+
+A probe entry is `{ id, status, reason, path, version, source, theora, missing_packages, gates }`
+with **`status` ∈ `ok` | `missing` | `wrong`**. `wrong` is what REX.3c is about, and its `reason`
+says why: `no-theora`, `no-packages`, or `no-run` (on `PATH` but did not run). Python also reports
+`source = "venv" | "path"`, which is the "say which interpreter you used" half of D-R.
+
+### 30.3 `kwik doctor` (read-only)
+
+Doctor installs nothing. Each tool is one check row, printed beside the command it gates
+(`gates:` is a note), and a warn rather than a fail: no tool here is a prerequisite, so the exit
+code stays reserved for things that really fail (`git`, the Simulator, the project, the release).
+The `python3` row keeps its name, and `ffmpeg`, `ffprobe`, `iconutil` are added to it — one block,
+extended, not a second parallel one.
+
+`--json` carries them twice, both additive to the existing document:
+
+* `checks[]` — the usual `{name, status, message, notes}`, one per tool;
+* `tools[]` — `toolchain.report(...)`: the precise `{id, status, reason, path, version, source,
+  theora, missing_packages, gates}`, where `status` is `ok`/`missing`/`wrong` and not doctor's
+  warn. `ok = false` and `failures` are unchanged, so a theora-less ffmpeg does not turn a
+  healthy install into exit 2.
+
+### 30.4 `kwik setup`
+
+```
+kwik setup [--tools=install|print|skip] [--print-install] [--json]
+```
+
+`ask` is the default. It probes, reports what is fine, and asks about each tool that is not — one
+question per tool, the site's wording:
+
+```
+  ffmpeg is not installed — `kwik record` and `ogv` output need it.
+
+  ▸ 1  install it now    brew install ffmpeg-full          (no sudo)
+    2  print the command, I'll run it
+    3  skip — record and ogv stay unavailable; everything else works
+```
+
+* **`install it now` exists only for an executable plan.** `M.install(id, platform, …)` returns
+  `kind = "exec"` (`steps` may run) or `kind = "print"` (`steps` is empty and nothing runs):
+  `brew install ffmpeg-full` (darwin), `winget install Gyan.FFmpeg` (windows), and
+  `python3 -m venv ~/.kwik/venv && ~/.kwik/venv/bin/pip install psd-tools pillow pyyaml numpy`.
+  Linux, and darwin/windows without their manager, are print-only.
+* **The root block is printed, not run** (REX.3a), exactly:
+
+  ```
+  ffmpeg is not installed, and installing it here needs root.
+  Run this, then `kwik doctor` will see it:
+
+      sudo apt install ffmpeg
+  ```
+
+  The manager is the one on `PATH` (`apt-get` → `sudo apt install ffmpeg`, `dnf`, `pacman`).
+  `toolchain.block()` is the single source of that text and `test/go/toolchain_test.go` pins it
+  byte for byte — the block that is printed is the block we test.
+* **`skip`** installs nothing, says what degrades (the catalog's `skip` line), and the command
+  that needs the tool fails exactly as documented. Nothing else changes.
+* **`--print-install`** is `--tools=print`: every block, nothing run, exit 0. Combined with
+  `--tools=install` it is a usage error (**1**) rather than a silent choice.
+* **`KWIK_NO_DOWNLOADS=1` means `skip`**, whatever the flag said (`--tools=install` is downgraded
+  with a warning). A machine that cannot answer (`stdin` at EOF) skips too.
+* **One question per install, not per tool.** ffprobe ships with ffmpeg and the Python packages
+  come with the venv, so an identical command is asked once; the other tool is reported `covered`.
+* `--json` returns `{mode, platform, venv, present[], tools[], installed, printed, skipped, failed,
+  covered, exit}`: `present` holds the ids that needed no question, `tools[]` the ones that did.
+  Each record is `{id, status, reason, action, command, kind, path, version, block?}`, and `block` is
+  the printed text (so `--json` keeps stdout to the document alone).
+
+Exit codes (§13): **0** done (including "everything was skipped"), **1** usage — and
+`--tools=install` on a machine whose installs all need root, which prints the block instead of
+running it, the same "printed, nothing run" answer `setup --docker` gives (REX.3a) — **8** when an
+install step failed (the failing step and its output are printed; the tool stays missing).
+
+**Scope note.** This section is the toolchain half of `setup` only. The backend half (Guaardvark /
+ComfyUI, `--native`/`--docker`, the weight menu, `--cloud-only`, `--remove`) is specified in
+`media-requirements.md` REX.3–REX.6 and is **not built**: `kwik setup` with no backend flags asks
+about these four tools and nothing else, and `--tools`/`--print-install` are the only flags it
+takes until that lands.
+
+### 30.5 Host additions
+
+None. The probes reuse `kwik.exec` and the file system; the one library change is
+`lib.shell.which_path(name)` (the path, not just a boolean) so doctor can name the interpreter and
+the plans can quote the binary they run.
+
+### 30.6 Tests
+
+`test/go/toolchain_test.go` — pinned: the catalog and its order; the venv path; a theora-less
+ffmpeg as `wrong`/`no-theora`; python packages as `wrong`/`no-packages` with the missing names;
+iconutil only on darwin; the seven platform plans (exec vs print, and that a print-only plan has no
+steps); the root block's exact text; the print-only menu has no "install it now"; the venv command
+never touches the system interpreter; and, at the command level, `--print-install`, the linux
+`--tools=install` exit 1 with nothing executed, brew actually run when it may be, exit 8 on a
+failed step, `KWIK_NO_DOWNLOADS=1`, and the `--json` document. `test/internal/setup/` covers the
+command surface through the real dispatcher. The apt/winget branches are driven on any host through
+`KWIK_TEST_TOOLCHAIN_PLATFORM` (the same pattern as `KWIK_TEST_RELEASE_API`).

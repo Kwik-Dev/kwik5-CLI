@@ -357,3 +357,43 @@ Order: **7.1 and 7.2 are independent** and can land in parallel; 7.3→7.4 is th
 7. **Approval prompt default** — **confirmed:** a non-TTY install that gets no answer proceeds
    and says so on stderr, so `kwik new` and CI keep working without `--yes`; `--yes` only
    silences the prompt on a TTY. `lib.install.ask` implements exactly this.
+
+---
+
+## 7. `kwik setup` and doctor's toolchain block (SPEC §30, added 2026-11-24)
+
+The utility commands above are the ones the CLI *wraps*; this section is the one it *shells out to*.
+`kwik setup` is the fourth flat noun in this family and follows the same rules as §4 — registered in
+`lua/cli.lua`, `lua/commands/help.lua` and `README.md`, with a SPEC line (§30 instead of §27), the
+same `--json`, and no new exit codes.
+
+| | |
+| tool | what it gates | probe |
+| **ffmpeg** | `kwik record`, `ogv` output | `command -v` + `ffmpeg -version` + **`ffmpeg -encoders`** for `theora` |
+| **ffprobe** | durations in the `kwik asset` HTML report | `command -v` + `ffprobe -version` |
+| **python3** + `psd-tools pillow pyyaml numpy` | `kwik psd new`, `kwik icon` | `~/.kwik/venv/bin/python3` first, then `PATH`; `--version` and one import per package |
+| **iconutil** (darwin) | the `.icns` half of `kwik icon` | `command -v` |
+
+- **`doctor` reports, `setup` asks.** Doctor is read-only and extends the block §4 already
+  describes (`python3`, the PSD packages, `iconutil`) rather than adding a parallel one: one check
+  row per tool, each printed beside the command it gates, and a **warn**, never a failure — no tool
+  here is a prerequisite, so doctor's exit code stays about git/the Simulator/the project/release.
+  `--json` gains `tools[]` (status `ok`/`missing`/`wrong` + `reason`, `path`, `version`, `source`).
+- **A present-but-wrong tool is not ✓** (D-P): `ffmpeg -encoders | grep theora` decides `ogv`
+  (RVC.3b), so a stock Homebrew `ffmpeg` is reported as `wrong`/`no-theora`.
+- **An install is offered only where it needs no privileges** (D-Q, REX.3a). `toolchain.install()`
+  returns `kind = "exec"` (brew, winget, a venv under `~/.kwik/venv`) or `kind = "print"`
+  (`apt`/`dnf`/`pacman`, or no installer at all). A print plan has **no menu entry and no steps**:
+  the documented block is printed and the run stops.
+- **Python never leaves `~/.kwik/venv`** (D-R) — not `pip --user`, never the system interpreter —
+  and doctor names the interpreter it used.
+- **`skip` is always enough** (D-S): no tool here is on the path to a book, so a locked-down
+  machine can skip everything (`--tools=skip`, or `KWIK_NO_DOWNLOADS=1`). That is the deliberate
+  asymmetry with a missing model weight, which fails a locked-down setup.
+- **The printed block is the tested block**: `toolchain.block()` is the single source of the text,
+  `--print-install` (and `--tools=print`) emits it, and `test/go/toolchain_test.go` pins it byte for
+  byte — including `sudo apt install ffmpeg` for the root case.
+- **Tests**: `test/go/toolchain_test.go` injects `run`/`which` into the probes, so the apt and
+  winget branches are asserted on any host (`KWIK_TEST_TOOLCHAIN_PLATFORM`, the
+  `KWIK_TEST_RELEASE_API` pattern); `test/internal/setup/` drives the command surface through the
+  real dispatcher.

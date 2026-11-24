@@ -52,4 +52,26 @@ function M.spawn(cmd, opts)
   return pid
 end
 
+-- which_path(name) -> the path the shell resolves, or nil.
+--
+-- The shell's own answer, kept rather than reduced to a boolean: `kwik doctor`
+-- has to say *which* interpreter it used, and the toolchain install plans have to
+-- quote the binary they run.
+function M.which_path(name)
+  local code, out
+  if is_windows then
+    code, out = M.run("where " .. name)
+  else
+    code, out = M.run("command -v " .. name)
+  end
+  if code ~= 0 then
+    return nil
+  end
+  local first = tostring(out or ""):match("^%s*([^\r\n]+)")
+  if not first or first == "" then
+    return nil
+  end
+  return (first:gsub("%s+$", ""))
+end
+
 return M

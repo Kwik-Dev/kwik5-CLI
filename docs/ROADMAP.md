@@ -6,7 +6,8 @@ for repo state; the per-feature detail lives in `HANDOFF-asset.md` (SPEC §23) a
 (syntax help); **`EDITOR.md` is the design for `kwik editor` (Phase 6)**. Paths are relative to
 the repository root unless they start with `docs/`; this document lives in `docs/`.
 
-**Status: complete (refreshed 2026-10-03).** Phases −1 through 7 are **done and landed on `main`**
+**Status: complete through Phase 9 (refreshed 2026-11-24).**
+Phases −1 through 7 are **done and landed on `main`**
 (the Phase 2–7 stack merged at `acd5d70`; PRs #16/#17 before it). This document is kept as the
 implementation-order record — the per-phase tables below are the historical plan, with each row's
 `done` marker as it landed. Read `HANDOFF.md` §7–§8 for what is actually left (upstream/plugin
@@ -293,9 +294,25 @@ Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recor
 answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e
 output path, and `--stop` + a `status` route).
 
+## Phase 9 — the optional toolchain (`kwik setup`, doctor's probes)
+
+**Done (2026-11-24)**: SPEC §30 is the contract; the site-facing wording is
+`kwik5-siteground/docs/guides/01-install.md` and the rules are `media-requirements.md` REX.3c /
+REX.3a. `doctor` reports the four tools beside the command each gates (read-only), and `setup` asks
+about each one it did not find.
+
+| # | Task | Files | Effort | Depends on |
+| 9.1 | **done** — **catalog + probes** — ffmpeg (`-encoders` for theora, RVC.3b), ffprobe, python3 + packages (`~/.kwik/venv` preferred), iconutil (darwin); `shell.which_path` | `lua/lib/toolchain.lua`, `lua/lib/shell.lua` | M | — |
+| 9.2 | **done** — **`doctor`** — one row per tool in the existing python3/iconutil block, plus `tools[]` in `--json`; missing/wrong is a warn | `lua/commands/doctor.lua` | S | 9.1 |
+| 9.3 | **done** — **`kwik setup`** — per-tool questions, `install` only where no privileges are needed, printed block where root is required, `--tools=install\|print\|skip`, `--print-install`, `KWIK_NO_DOWNLOADS=1` | `lua/commands/setup.lua`, `lua/cli.lua`, `lua/commands/help.lua` | M | 9.1 |
+| 9.4 | **done** — **docs** — README section, SPEC §30, `docs/UTILITIES.md` §7, HANDOFF/ROADMAP | `README.md`, `SPEC.md`, `docs/` | S | 9.3 |
+| 9.5 | **done** — **tests** — injected probes per platform, the pinned block text, the exec-vs-print plans, the command surface | `test/go/toolchain_test.go`, `test/internal/setup/` | M | 9.1–9.3 |
+
+Independent of the plugin and the Simulator, like Phase 8 — which is why it landed next.
+
 ## Next action
 
-**Nothing CLI-side.** Phases 0–7 are done and landed on `main` (see the status note at the top of
+**Nothing CLI-side.** Phases 0–9 are done and landed (see the status note at the top of
 this document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
 §25 `record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (6.A.2–A.6 + B.1).
 The one spec'd but unbuilt CLI flag is **`asset … --copy`** (SPEC §23.3, Q34). The optional

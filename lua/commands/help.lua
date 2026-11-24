@@ -77,6 +77,7 @@ local LINES = {
   "  exporter serve   run the exporter HTTP API for tools and agents",
   "  test [file]     run lunatest specs from test/specs + test/internal",
   "  doctor [path]   check the environment and the project",
+  "  setup           ask about the optional tools (ffmpeg, ffprobe, python3, iconutil)",
   "  version         print versions",
   "  help [topic]    this text, or the syntax reference",
   "",

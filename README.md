@@ -24,6 +24,10 @@ rationale: **[SPEC.md](SPEC.md)**.
   (default: `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`)
 - Network access: `new` and `update` download the plugin release (~13 MB) and the
   exporter is ~25 MB
+- Optional: `ffmpeg`/`ffprobe` (`kwik record`, `ogv`, the asset report) and `python3` +
+  `psd-tools pillow pyyaml numpy` (`kwik psd new`, `kwik icon`). Nothing here is needed to build,
+  render or run a book — `kwik setup` detects them and offers to install only what needs no
+  privileges.
 
 ## Build
 
@@ -80,7 +84,8 @@ test suites on every push and PR (`.github/workflows/ci.yml`).
 | `kwik font [list]` / `kwik font fetch` | list the pinned Google fonts / download them into the project, sha256-verified (SPEC.md §27.3) |
 | `kwik psd [new]` / `kwik psd check` | build a layered PSD from a YAML scene spec with the bundled Python tool / validate the spec and report out-of-bounds layers (**SPEC.md §27.4**) |
 | `kwik test [file]` | run the lunatest specs in `test/specs/` (recipes) and `test/internal/` |
-| `kwik doctor [path]` | check the environment, the project and the release channel |
+| `kwik setup [--tools=install\|print\|skip]` | ask about the optional tools it did not find — install only where that needs no privileges, print the block where it would need root, or skip (**SPEC.md §30**) |
+| `kwik doctor [path]` | check the environment, the project and the release channel (read-only; names every optional tool beside the command it gates) |
 | `kwik version` | print CLI/host/project versions |
 | `kwik help [topic]` | usage, or the action/class syntax reference (**SPEC.md §24**) |
 
@@ -92,7 +97,7 @@ Aliases: `init` → `new`, `sim`/`open` → `run`, `dispatch`/`mouse` → `inter
 (**SPEC.md §23**).
 
 Most commands require a project created by `kwik new` (a directory containing
-`.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `help`,
+`.kwik/project.json`), otherwise they exit 9; the exceptions are `new`, `doctor`, `setup`, `help`,
 `request`, `test` and `version`, plus `editor`'s live forms (bare and a live command; an offline
 `editor` row still needs a project).
 
@@ -110,6 +115,7 @@ run     --solar2d <path>   --console   --follow   --log-file <path>
 test    --dir <path>   --lunatest <path>   --verbose   --json
         --record   --record-fps <n>   --record-hold <s>
 doctor  --solar2d <path>   --offline   --json
+setup   --tools <install|print|skip>   --print-install   --json
 book    --project <path>   --json
 book new  --pages <a,b>   --layer <f>   --src <f>   --class <a,b>   --no-layer
           --replace <from>=<to>   --no-replace   --force   --force-index
@@ -194,6 +200,7 @@ $K version ; echo "exit=$?"
 $K help
 $K doctor ; echo "exit=$?"          # outside a project: warns, exit 0
 $K doctor --offline                 # same, skipping the GitHub check
+$K setup --tools=print              # the optional tools' install blocks, exit 0
 ```
 
 `doctor` should report `git is available`, your Simulator path, then
@@ -885,6 +892,82 @@ $K record --book animation --page blink --frames 60 --keep-frames --json
   `kwik run` and write `<project>/.kwik/logs/record/<page>.mp4`. The e2e result is unchanged; a
   failed recording is a warning, not a page failure.
 
+## The optional toolchain (`kwik doctor`, `kwik setup`)
+
+Four tools sit outside a book build and none of them is a prerequisite — but each is needed by
+*some* command, so both commands name them instead of letting a command fail later:
+
+| tool | what it gates | without it |
+| --- | --- | --- |
+| **ffmpeg** | `kwik record`, `ogv` output | `record` exits 3 with the frames kept; `ogv` refuses |
+| **ffprobe** | durations in the `kwik asset` HTML report | the report omits durations, with a warning |
+| **python3** + `psd-tools pillow pyyaml numpy` | `kwik psd new`, `kwik icon` | both exit 8 with the pip line to run |
+| **iconutil** (macOS only) | the `.icns` half of `kwik icon` | the iconset is kept and the `.icns` is skipped |
+
+**`kwik doctor` reports, `kwik setup` asks.** Doctor is read-only and prints each tool beside the
+command it gates:
+
+```bash
+$K doctor
+  ...
+ ok ffprobe 6.1.1 is available (durations in the kwik asset report)
+warn ffmpeg 6.1.1 at /opt/homebrew/bin/ffmpeg has no theora encoder: ogv output is unavailable
+    stock Homebrew ffmpeg no longer ships libtheora; install ffmpeg-full (RVC.3b)
+    `kwik record` still works; only `ogv` needs theora
+```
+
+An `ffmpeg` without a theora encoder is **not** "ffmpeg ✓": `ffmpeg -encoders` decides whether `ogv`
+is available, so the row says what is wrong and why. `--json` carries the same facts twice — a
+`checks[]` row per tool, and a `tools[]` array with `status` (`ok`/`missing`/`wrong`), `reason`
+(`no-theora`, `no-packages`, `no-run`), `path`, `version` and, for Python, `source`
+(`venv`/`path`). A missing tool is a **warn**, never a failure: it does not make `doctor` exit 2.
+
+```bash
+$K setup --tools=print      # every block, nothing run, exit 0
+$K setup --tools=skip       # nothing installed; says what degrades
+$K setup                    # asks about each tool it did not find
+```
+
+Setup asks one question per tool and runs nothing until you answer:
+
+```
+  ffmpeg is not installed — `kwik record` and `ogv` output need it.
+
+  ▸ 1  install it now    brew install ffmpeg-full          (no sudo)
+    2  print the command, I'll run it
+    3  skip — record and ogv stay unavailable; everything else works
+```
+
+- **`install it now` exists only where the install needs no privileges** — Homebrew, `winget`, and
+  Python into `~/.kwik/venv`. Where it would need root (`apt`, `dnf`, `pacman`) there is no menu
+  entry that runs it: the block is printed and the run stops.
+
+  ```
+  ffmpeg is not installed, and installing it here needs root.
+  Run this, then `kwik doctor` will see it:
+
+      sudo apt install ffmpeg
+  ```
+
+  `kwik` never asks for your password, never pipes a script to a shell, and never retries the check
+  on its own.
+- **Python goes into `~/.kwik/venv`**, never the system interpreter
+  (`python3 -m venv ~/.kwik/venv && ~/.kwik/venv/bin/pip install psd-tools pillow pyyaml numpy`).
+  `kwik doctor` prefers that venv over `PATH` and says which one it used.
+- **`skip` is always enough.** Nothing here is needed to build, render or run a book; a skipped
+  tool only narrows what the CLI can do.
+- **`--print-install`** prints the same blocks (`--tools=print`), so what you paste is what is
+  tested. `KWIK_NO_DOWNLOADS=1` means `skip`.
+- One question per install, not per tool: `ffprobe` ships with `ffmpeg`, so an install that covers
+  both is asked once.
+
+Exit codes: **0** done (including "everything skipped"), **1** usage — or `--tools=install` on a
+machine whose installs all need root, which prints the block instead of running it — and **8** when
+an install step failed (the failing step is printed and the tool stays missing).
+
+> `kwik setup` currently asks about this toolchain only. The local backend half of setup
+> (Guaardvark / ComfyUI, model weights) is specified but not built; see SPEC.md §30.4.
+
 ## Run, inspect, update
 
 ```bash
@@ -1006,6 +1089,10 @@ than launching with a silently unreachable endpoint.
 | 8 | module install failed |
 | 9 | not a kwik project (no manifest) |
 | 10 | internal error (a CLI bug — please report it) |
+
+`doctor` exits **2** only for a real failure (git, the Simulator, the project, the release): a
+missing optional tool is a warn. `setup` exits **1** when you asked it to install and the only
+install needs root (it printed the block instead).
 
 Every failure prints the cause and the next command:
 

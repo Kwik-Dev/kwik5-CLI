@@ -18,8 +18,8 @@ host/              thin syscall surface exposed to Lua — contains NO CLI logic
 lua/               ALL CLI logic lives here (go:embed all:lua)
   cli.lua          argv dispatch + exit-code contract
   lib/             args, log, project, sim, shell, template, scene, layer,
-                   action, classes, mustache, editor, http, release
-  commands/        new, update, run, doctor, book, page, layer, command,
+                   action, classes, mustache, editor, http, release, toolchain
+  commands/        new, update, run, doctor, setup, book, page, layer, command,
                    interact, request, screenshot, test, version, help
 test/go/           Go unit / contract tests for the Lua libs (package gotest)
 ```
@@ -106,7 +106,7 @@ go build -o kwik ./cmd/kwik   # produces the `kwik` binary (Go 1.26+ required)
   subcommand flags (`kwik new MyBook --force`) arrive untouched in `flag.Args()`.
   That is why global flags must precede the subcommand.
 - Most commands require a kwik project (a dir containing `.kwik/project.json`) and
-  exit 9 without one; the exceptions are `new`, `doctor`, `help`, `request`, `test`,
+  exit 9 without one; the exceptions are `new`, `doctor`, `setup`, `help`, `request`, `test`,
   `version`, `font` (`list`, and `fetch --target`), and `editor`'s live forms (an offline
   `editor` row still needs a project). The manifest is loaded by `lua/lib/project.lua`.
 
@@ -177,8 +177,8 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
   `ISSUES.md` (defects), `ROADMAP.md` (cross-feature implementation order, by
   dependency × risk).
 - `SPEC.md` — the authoritative design/decision record (`§2` locked decisions,
-  `§13` error taxonomy, `§4` architecture, `§19-27` feature specs). Everything
-  through §27 is **implemented**; the only spec'd-but-unbuilt CLI surface is
+  `§13` error taxonomy, `§4` architecture, `§19-30` feature specs). Everything
+  through §30 is **implemented**; the only spec'd-but-unbuilt CLI surface is
   `asset … --copy` (§23.3, Q34).
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
