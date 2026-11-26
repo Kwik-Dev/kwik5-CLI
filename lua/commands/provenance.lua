@@ -378,7 +378,7 @@ local function colophon(ctx)
         -- document — which can never be an artifact hash, so every book with a colophon failed
         -- verification with "chain BROKEN at page/colophon.json" without anything being edited. The page
         -- is generated from the book's metadata, not from artifact bytes, so it has no derivation to
-        -- declare; its tool digest is what makes it checkable.
+        -- declare. The artifact's own sha256 is what makes it checkable; the tool is named and versioned.
         derived_from = {},
       })
     end

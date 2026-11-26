@@ -3369,7 +3369,7 @@ signature has no counterparty.
 | `withdraw` `<bk_…> [--endpoint] [--key]` | `DELETE /v1/club/index/<book>`: the listing goes, the seat count drops, and the document plus its receipts keep verifying |
 | `attest` `[<dir>] [--endpoint] [--key] [--json]` | POST the *subject* payload to `/v1/attest`, write `book.provenance.cloud.json`, record it in the local document's `attests`, re-sign (§31.8) |
 | `anchor` `[<dir>] [--endpoint] [--key]` | submit the one 32-byte leaf to `/v1/anchors/leaf`; the only bytes that ever leave |
-| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact with its tool digest and **no** derivation edge — opt-in, because it prints a name into the book (`membership-model.md` §2c) |
+| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact with its tool **name and version** and **no** derivation edge — the artifact's own `sha256` is the check — opt-in, because it prints a name into the book (`membership-model.md` §2c) |
 
 ### 31.2 The document
 

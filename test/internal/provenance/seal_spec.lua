@@ -406,7 +406,7 @@ function M.test_colophon_is_opt_in_and_refuses_without_a_name()
   lunatest.assert_equal(before, kwik.fs.read(S.path("book.provenance.json")))
 end
 
-function M.test_a_colophon_page_is_sealed_and_editing_it_breaks_the_chain()
+function M.test_a_colophon_page_is_sealed_and_editing_it_after_the_build_is_reported()
   S.reset()
   S.json({ "provenance", "build", S.root })
   lunatest.assert_equal(0, (S.json({
