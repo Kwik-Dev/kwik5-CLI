@@ -361,7 +361,8 @@ local function colophon(ctx)
   kwik.fs.write(text_path, table.concat(lines, "\n") .. "\n")
 
   -- The page is an artifact of the book, so it goes in the journal like any other assembled file;
-  -- the next `build` folds it in with an edge, and editing it afterwards breaks the chain.
+  -- the next `build` picks it up as an `assembly` artifact with no edge; editing it afterwards is reported
+  -- as a hash mismatch, the same as an edited page image.
   local assembly = require("lib.assembly")
   -- Roles are relative to the sealed root (`build` walks from there), so the journal is keyed the
   -- same way; an absolute path here would never match an artifact and the edge would be lost.
