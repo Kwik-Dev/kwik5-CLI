@@ -129,7 +129,7 @@ local function verify(ctx)
     anchor = select(1, seal.anchor_check(seal.read(path), { endpoint = ctx.flags["base-url"] }))
   end
 
-  local doc, err = seal.read(path)
+  local doc, err, raw = seal.read(path)
   if not doc then
     log.failure(1, tostring(err), "kwik provenance verify <book.provenance.json>")
   end
@@ -139,11 +139,13 @@ local function verify(ctx)
   -- The cloud's half lives beside the local document. When it is there, both are checked; when it
   -- is not, an unsealed book is still a verifiable book (the local issuer is the one that made it).
   local cloud = nil
+  local cloud_raw = nil
   local cloud_path = seal.cloud_path(path)
   if kwik.fs.exists(cloud_path) then
-    local loaded, cerr = seal.read(cloud_path)
+    local loaded, cerr, craw = seal.read(cloud_path)
     if loaded then
       cloud = loaded
+      cloud_raw = craw
     else
       log.warn("%s is unreadable: %s", cloud_path, tostring(cerr))
     end
@@ -151,7 +153,9 @@ local function verify(ctx)
 
   local report = seal.verify(doc, {
     dir = dir,
+    raw = raw,
     cloud = cloud,
+    cloud_raw = cloud_raw,
     check_files = ctx.flags["no-files"] ~= true,
   })
 
@@ -450,7 +454,7 @@ local function attest(ctx)
       "kwik cloud login   (then re-run; the key is the identity, D4)")
   end
 
-  local cloud, outcome, res = seal.attest(doc, {
+  local cloud, outcome, res, cloud_text = seal.attest(doc, {
     key = ctx.flags.key or key,
     endpoint = endpoint,
   })
@@ -477,13 +481,21 @@ local function attest(ctx)
   end
 
   local cloud_path = seal.cloud_path(path)
-  seal.write(cloud_path, cloud)
+  -- Verbatim: the service's own bytes, because the signature covers exactly those. Pretty-printing a
+  -- foreign document here would be enough to break it.
+  kwik.fs.write(cloud_path, cloud_text)
 
   -- Record the cloud document in the local one and re-sign. The order matters: the cloud signed
   -- the subject payload, which is this document *without* `attests`, so adding it afterwards keeps
   -- the binding checkable in both directions.
   local keypair = seal.key()
-  doc.attests = { { doc_sha256 = kwik.crypto.sha256(seal.canonical(cloud)) } }
+  -- The digest recorded in `attests` is over the document *as the service signed it*, so it is taken
+  -- from the response text, never from a table round-trip (which would turn `[]` into `{}`).
+  local signed, cerr = seal.canonical_omit(cloud_text, {}, "document")
+  if not signed then
+    log.failure(1, "cannot read the cloud document: " .. tostring(cerr), "kwik provenance attest")
+  end
+  doc.attests = { { doc_sha256 = kwik.crypto.sha256(signed) } }
   doc.seal = nil
   local sealed, serr = seal.seal(doc, keypair)
   if not sealed then

@@ -463,4 +463,37 @@ function M.test_merkle_root_matches_a_published_manifest()
   lunatest.assert_equal(leaf_node(a), seal.merkle_root({ a }))
 end
 
+function M.test_a_cloud_document_with_empty_arrays_verifies()
+  -- The defect a real attestation exposed: Lua decodes `[]` and `{}` to the same empty table, so a
+  -- service-signed `"render":[]` was re-encoded as `{}` on the way to disk and every cloud signature
+  -- failed. The document is written as text here for that reason, and canonicalised from the text.
+  S.reset()
+  S.json({ "provenance", "build", S.root })
+  local doc = seal.read(S.path("book.provenance.json"))
+  local key = seal.key()
+  local subject = kwik.crypto.sha256(seal.subject_payload(doc))
+
+  local text = '{"book_id":"' .. doc.book_id .. '","issued_at":"2026-11-26T00:00:00Z",'
+    .. '"issuer":"kwik cloud","render":[],"subject":{"doc_sha256":"' .. subject .. '"},'
+    .. '"unverified":[],"v":1}'
+  local payload = seal.canonical_omit(text, {})
+  local signature = kwik.crypto.ed25519_sign(key.private, payload)
+  local sealed_text = text:sub(1, #text - 1) .. ',"seal":{"alg":"ed25519","kid":"' .. key.kid
+    .. '","pub":"' .. key.public .. '","sig":"' .. signature .. '"}}'
+
+  kwik.fs.write(seal.cloud_path(S.path("book.provenance.json")),
+    '{"doc_sha256":"x","document":' .. sealed_text .. ',"scopes":{"render":0}}')
+
+  local report = seal.verify(doc, {
+    dir = S.root,
+    dir_ok = true,
+    raw = kwik.fs.read(S.path("book.provenance.json")),
+    cloud = kwik.json_decode(kwik.fs.read(seal.cloud_path(S.path("book.provenance.json")))),
+    cloud_raw = kwik.fs.read(seal.cloud_path(S.path("book.provenance.json"))),
+    check_files = false,
+  })
+  lunatest.assert_equal("ok", report.cloud.signature)
+  lunatest.assert_true(report.ok, table.concat(report.problems, " | "))
+end
+
 return M

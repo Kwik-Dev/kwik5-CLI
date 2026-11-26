@@ -59,9 +59,24 @@ function M.canonical(value)
   return canon
 end
 
--- payload(doc) -> string. What is signed: everything except the signature and
+-- canonical_omit(raw, names) -> string | nil, err
+--
+-- The canonical form of a JSON *text* with some top-level keys removed. Used whenever a document
+-- was signed somewhere else: Lua cannot tell `[]` from `{}`, so round-tripping a foreign document
+-- through a table turns an empty array into an object and the signature stops matching. Working
+-- from the text keeps it exact (host/json.go `json_canonical_omit`, and the reason is in its
+-- comment).
+function M.canonical_omit(raw, names, under)
+  local canon, err = kwik.json_canonical_omit(raw, names, under)
+  if not canon then return nil, tostring(err) end
+  return canon
+end
+
+-- payload(doc, raw) -> string. What is signed: everything except the signature and
 -- the anchor. Both are added after signing, so they cannot be part of it.
-function M.payload(doc)
+-- Pass `raw` (the file's text) for a document that was signed elsewhere.
+function M.payload(doc, raw, under)
+  if raw then return M.canonical_omit(raw, { "seal", "anchor" }, under) end
   local stripped = {}
   for k, v in pairs(doc) do
     if k ~= "seal" and k ~= "anchor" then
@@ -74,7 +89,8 @@ end
 -- subject_payload(doc) -> string. What the *cloud* signs about: the document without the
 -- signature, the anchor and the attestation list. `attests` is derived state added after the
 -- cloud answered, so including it would make the binding circular.
-function M.subject_payload(doc)
+function M.subject_payload(doc, raw)
+  if raw then return M.canonical_omit(raw, { "seal", "anchor", "attests" }) end
   local stripped = {}
   for k, v in pairs(doc) do
     if k ~= "seal" and k ~= "anchor" and k ~= "attests" then
@@ -89,7 +105,7 @@ end
 -- The algorithm is a field, not an assumption: the local issuer signs Ed25519 in Go, the cloud
 -- signs ES256 through WebCrypto (raw r‖s, not DER). A document is checked with the verifier its
 -- own `alg` names, and an unknown algorithm is a problem rather than a silent pass.
-function M.verify_seal(doc)
+function M.verify_seal(doc, raw, under)
   local report = { state = "absent", problems = {} }
   local seal = doc.seal
   if type(seal) ~= "table" or not seal.pub or not seal.sig then
@@ -99,7 +115,7 @@ function M.verify_seal(doc)
   report.kid = seal.kid
   report.alg = seal.alg
 
-  local bytes, berr = M.payload(doc)
+  local bytes, berr = M.payload(doc, raw, under)
   if not bytes then
     report.state = "invalid"
     report.problems[#report.problems + 1] = "cannot canonicalise the document: " .. tostring(berr)
@@ -384,10 +400,15 @@ function M.attest(doc, opts)
   if not subject then return nil, "cannot canonicalise: " .. tostring(serr) end
 
   local cloud = require("lib.cloud")
+  -- `raw = true`: the answer is stored and verified byte-for-byte. Re-encoding it through a Lua
+  -- table would turn the empty `render: []` of a book with no attested renders into `{}`, and the
+  -- signature would no longer match the bytes it was computed over. Found on the first real cloud
+  -- document; the file on disk had `{}` where the service signed `[]`.
   local res = cloud.request("/v1/attest", {
     method = "POST",
     key = opts.key,
     endpoint = opts.endpoint,
+    raw = true,
     body = { provenance = kwik.json_decode(subject) },
   })
 
@@ -395,7 +416,8 @@ function M.attest(doc, opts)
     return nil, nil, res
   end
 
-  local body = res.body or {}
+  local text = res.text or ""
+  local body = kwik.json_decode(text) or {}
   if type(body.document) ~= "table" then
     return nil, "the service answered 200 without a document", res
   end
@@ -407,7 +429,8 @@ function M.attest(doc, opts)
     return nil, "the cloud document attests a different document", res
   end
 
-  return body.document, body, res
+  -- The text to store verbatim, plus the parsed pieces the caller reports on.
+  return body.document, body, res, text
 end
 
 -- ── anchors ───────────────────────────────────────────────────────────────────
@@ -528,7 +551,7 @@ function M.verify(doc, opts)
   end
 
   report.issuer = doc.issuer
-  local sealed = M.verify_seal(doc)
+  local sealed = M.verify_seal(doc, opts.raw, opts.under)
   report.signature = sealed.state
   report.kid = sealed.kid
   report.alg = sealed.alg
@@ -548,21 +571,26 @@ function M.verify(doc, opts)
   -- render row it signed must exist in the local artifact list.
   if opts.cloud then
     local cloud = opts.cloud
-    local cloud_seal = M.verify_seal(cloud)
+    -- An attestation is stored as the service's response envelope (it carries `scopes` and the
+    -- day's counter as evidence); the signed thing is its `document`, named here so the bytes are
+    -- read from the text rather than re-encoded from a table.
+    local cloud_doc = type(cloud.document) == "table" and cloud.document or cloud
+    local under = type(cloud.document) == "table" and "document" or nil
+    local cloud_seal = M.verify_seal(cloud_doc, opts.cloud_raw, under)
     report.cloud = { signature = cloud_seal.state, kid = cloud_seal.kid, render = 0, unverified = 0 }
     for _, issue in ipairs(cloud_seal.problems) do problem("cloud document: " .. issue) end
 
-    local subject, serr = M.subject_payload(doc)
+    local subject, serr = M.subject_payload(doc, opts.raw)
     if not subject then
       problem("cannot canonicalise the subject: " .. tostring(serr))
-    elseif type(cloud.subject) ~= "table"
-      or cloud.subject.doc_sha256 ~= kwik.crypto.sha256(subject) then
+    elseif type(cloud_doc.subject) ~= "table"
+      or cloud_doc.subject.doc_sha256 ~= kwik.crypto.sha256(subject) then
       problem("the cloud document attests a different document (subject.doc_sha256 mismatch)")
     end
 
     local by_role = {}
     for _, a in ipairs(doc.artifacts or {}) do by_role[a.role] = a end
-    for _, row in ipairs(cloud.render or {}) do
+    for _, row in ipairs(cloud_doc.render or {}) do
       report.cloud.render = report.cloud.render + 1
       local local_artifact = by_role[row.role]
       if not local_artifact then
@@ -572,7 +600,7 @@ function M.verify(doc, opts)
           .. tostring(local_artifact.source) .. " with a different digest")
       end
     end
-    report.cloud.unverified = #(cloud.unverified or {})
+    report.cloud.unverified = #(cloud_doc.unverified or {})
   end
 
   -- The artifact list must agree with the book id, or a re-ordered/replaced list

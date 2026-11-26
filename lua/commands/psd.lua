@@ -228,6 +228,34 @@ local function new(ctx, config)
     kwik.fs.rm_rf(default_dir)
   end
 
+  -- The seal's edge, recorded where the work happened: this PSD came out of that script, from
+  -- those layer PNGs. `kwik provenance build` folds it into the document and re-checks every hash
+  -- before it does (lib/assembly.lua), so a later touch-up drops the edge instead of keeping a
+  -- stale one.
+  --
+  -- The journal is written beside the project (`book.assembly.json`, cwd-relative) because that is
+  -- the directory `kwik provenance build` is given; a PSD built somewhere else is simply sealed
+  -- without an edge, which is honest and visible.
+  local assembly = require("lib.assembly")
+  local digest = kwik.fs.sha256(out)
+  local derived = {}
+  if kwik.fs.is_dir(document.layersDir or "") then
+    local names = kwik.fs.list(document.layersDir) or {}
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local layer_digest = kwik.fs.sha256(document.layersDir .. "/" .. name)
+      if layer_digest then derived[#derived + 1] = layer_digest.sha256 end
+    end
+  end
+  if digest then
+    assembly.record(".", {
+      role = out,
+      sha256 = digest.sha256,
+      tool = (not script) and assembly.tool_digest(BUNDLED) or { name = script, version = "external" },
+      derived_from = derived,
+    })
+  end
+
   document.ran = true
   if json then
     print(kwik.json_encode(document))
