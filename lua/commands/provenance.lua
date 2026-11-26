@@ -390,7 +390,8 @@ end
 -- The one public place a member's key may appear. Publishing sends three things — the opaque book id, the
 -- `holder.pk` the document already carries, and its leaf (already public in the manifest) — and nothing
 -- else. Withdrawing removes the listing; the document and its receipts are untouched, which is what "a
--- member who unlinks disappears and their book still verifies" has to mean.
+-- member who withdraws disappears and their book still verifies" has to mean. `unlink` is the local half: it
+-- drops holder.pk from the document and re-signs it, without calling this route.
 local function club_key(ctx)
   local cloudconf = require("lib.cloud")
   local key = ctx.flags.key or (cloudconf.load() and cloudconf.load().key) or ""
