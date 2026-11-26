@@ -143,6 +143,11 @@ adding a `.lua` file.
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
+| `kwik.fs.hash_tree(root, {include, exclude, out, source})` | walk a tree and return `{artifacts = {{role, sha256, bytes, source}}, skipped, key}`, sorted by role; `dir/**` matches a subtree, a pattern with no `/` matches the basename, `*`/`?` never cross a `/`; a symlinked directory is skipped (cycle), a symlinked file is hashed. `key` is the deterministic digest of the `role:sha256` lines — the book id's input (§28.2) |
+| `kwik.json_canonical(text)` | RFC 8785 in the subset a provenance seal signs: sorted keys, no insignificant whitespace, no HTML escaping, numbers keep their text. Signing the canonical form (not the file) is what lets an editor re-format a seal (§28.3) |
+| `kwik.crypto.sha256(text)` | hex digest of a Lua string **as bytes** — the leaf hash and the anchor's Merkle nodes start with NUL, which a file-only digest cannot express |
+| `kwik.crypto.ed25519_keygen/sign/verify/public` | the device key and the seal's signature. `verify` returns `false` for a bad signature and an error only for malformed input: "this document was tampered with" and "your key file is corrupt" are different conversations (§28.4) |
+| `kwik.crypto.tree_key(artifacts)` | the same digest `fs.hash_tree` returns, recomputed from a document read back from disk (`kwik verify` needs it and has no tree) |
 | `kwik.json_encode/decode` | used for the manifest and release metadata |
 
 `gopher-lua`'s `os`, `io`, `string`, `table`, `math` libs stay open. Commands should prefer
@@ -182,6 +187,7 @@ kwik record [path] [flags]          Record the running Simulator to a video file
 kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
 kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
 kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
+kwik icon [list|new|render|check|install]  Icon PSDs and every icon image (§29)
 kwik setup [--tools=install|print|skip] [--print-install]  Ask about the optional
                                     external tools (ffmpeg, ffprobe, python3, iconutil) (§30)
 kwik doctor [path] [flags]          Diagnose environment and project health
@@ -435,6 +441,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 8 | module install failed (a download, extract or swap step) |
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
+| 11 | `kwik verify` / `kwik provenance verify` found a problem: a hash differs, a file is missing, the signature is invalid, or the document was edited after sealing (§28.6) |
 
 Every error prints: what failed, why, and the exact next command.
 
@@ -509,7 +516,9 @@ A **Homebrew tap** is still a separate repository and is not set up; the
 - Adopting pre-existing/hand-made clones (D-I).
 
 *(Amended 2026-10-01: native module installation is now in scope — D-E revised, §27; PSD
-authoring is a wrapper over the template's Python tool — D-K, §27.)*
+authoring is a wrapper over the template's Python tool — D-K, §27. Amended 2026-10-04: icon
+PSD/image generation is in scope as `kwik icon` — a second wrapper over the same toolchain,
+D-M/D-N, §29.)*
 
 ## 18. Implementation status (refreshed 2026-10-03; Phases 0–7 landed)
 
@@ -519,8 +528,8 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 
 *(The table below was first written 2026-09-28 and is kept as the §18 baseline; the rows now carry
 the state after Phases 0–7 landed on `main` — see `docs/HANDOFF.md` for the authoritative,
-current status. Every command spec'd through §27 is implemented; the one CLI surface still
-outstanding is `asset … --copy` (§23.3, Q34).)*
+current status. Every command spec'd through §27 is implemented; the CLI surfaces still
+outstanding is `asset … --copy` (§23.3, Q34). `kwik icon` (§29) landed 2026-10-04.)*
 
 | Area | State |
 |---|---|
@@ -583,8 +592,8 @@ kwik5-CLI/
 ├── host/                   exec.go fs.go http.go platform.go json.go host.go
 ├── lua/
 │   ├── cli.lua             dispatch + exit-code contract
-│   ├── lib/                args log shell project sim release editor template scaffold layer classes scene mustache http
-│   └── commands/           new update run doctor book page layer command interact request screenshot test version help
+│   ├── lib/                args log shell project sim release editor template scaffold layer classes scene mustache http seal
+│   └── commands/           new update run doctor book page layer command interact request screenshot test version help provenance verify
 ├── test/go/                Go unit / contract tests (package gotest)
 └── kwik                    built binary (gitignored)
 ```
@@ -3102,6 +3111,108 @@ passing test means the CLI speaks the documented protocol rather than speaking t
 
 ---
 
+## 29. `kwik icon` — icon PSDs and every icon image
+
+The detailed design is **`docs/ICONS.md`**; this section is the contract. Ports (and completes) the
+template's `Photoshop/icon/` sample set plus the target matrix in
+`kwik5-document/content/get_started/app_icon_launch_splash.md`.
+
+**Status: implemented (2026-10-04), ROADMAP Phase 8.1–8.6.** Commands `lua/commands/icon.lua`,
+catalog/plan/manifest `lua/lib/icons.lua`, install table `lua/lib/icon_install.lua`, bundled renderer
+`share/create_icons.py`, host field `kwik.image.info(...).alpha`. Tests: `test/go/icons_test.go`,
+`test/internal/icon/`.
+
+### 29.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-M** | The generated PSD is the **source of truth**, addressed by **reserved layer names**: `background`, `icon` (required), `foreground` (Android ≥26), `splash`; `_`-prefixed and hidden layers are ignored (guides). A missing `icon` layer is a diagnosed failure (**3**), never an empty image. |
+| **D-N** | The **size catalog lives in Lua** (`lua/lib/icons.lua`), which writes a frozen manifest `<out>/icons.json`; the bundled Python only composites the layer roles at the sizes the manifest names. This is D-K applied a second time: still a wrapped tool, still no new host surface. |
+| **D-O** | Deploying into `Solar2D/` is a separate idempotent **`install`** verb, not a flag on `new`. |
+
+### 29.2 Surface
+
+```
+kwik icon [list] [--json]
+kwik icon new <source> [--out <dir>] [--target <t>[,…]] [--fit contain|cover|stretch|none]
+             [--padding <pct>] [--background <#rrggbb|none|<image>>]
+             [--mask none|rounded|squircle|circle] [--radius <pct>]
+             [--foreground <image>] [--splash <image>] [--splash-scale <pct>]
+             [--adaptive-background color|image] [--ios-opaque|--no-ios-opaque]
+             [--no-psd|--psd-only] [--force] [--dry-run] [--json] [--project <path>]
+kwik icon render <dir|psd> [--out <dir>] [--target <t>[,…]] [--force] [--dry-run] [--json]
+kwik icon check <dir> [--json]
+kwik icon install <dir> [--project <path>] [--force] [--dry-run] [--json]
+```
+
+A bare `kwik icon` lists the catalog (the house rule for a bare noun). `new` needs a positional
+source (`png`/`jpg`/`webp`/`psd`); `render`/`check`/`install` need a directory, `render` also takes a
+`.psd` whose folder supplies the manifest.
+
+### 29.3 Targets
+
+| target | files |
+|---|---|
+| `ios` | `Icon-{40,58,76,80,87,120,152,167,180,1024}.png` + `Contents.json`; **all opaque** |
+| `android` | `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png` 48/72/96/144/192; `ic_launcher_foreground.png` 108/162/216/324/432 (content pre-scaled into the **66/108** safe zone); `mipmap-anydpi-v26/ic_launcher.xml`; `values/values.xml` **or** `ic_launcher_background.png` |
+| `launch` | `Launch.png` 512, `Launch@2x.png` 1024, `Launch@3x.png` 1536 |
+| `splash` | `mySplashScreen.png` 1536×1536 |
+| `desktop` | `desktop_icon-assets/icon_{16,32,48,64,128,256,512,1024}.png`, `icon.iconset/` (the ten `iconutil` names), `Icon-osx.icns`, `Icon-win32.ico` (16/32/48/64/128/256), `mac_icon.command`, `win_icon.bat` |
+| `store` | `AppStore-1024.png`, `PlayStore-512.png`, `play-feature-1024x500.png` (opt-in, not in the default set) |
+
+Default `--target` = `ios,android,launch,splash,desktop`; `--target all` is that; `store` is only
+generated when named.
+
+### 29.4 `new`
+
+1. Validate the source (readable; short side ≥ 512, warn < 1024); a PSD source is composited by
+   `psd_tools`. An **adopted** PSD (`new --source existing.psd`) whose layers are not the reserved
+   names maps its full-canvas/first visible layer to `icon` and warns per unmapped layer (Q37).
+2. Build the plan (§29.6) and print it; `--dry-run` stops here.
+3. Write `<out>/icons.json` — the frozen plan: source, options, masters, and one `outputs[]` entry
+   per file (`path`, `width`, `height`, `role`, `flatten`, `safeZone`, `alpha`).
+4. Run the bundled `share/create_icons.py new` (via `kwik.resource.read`, like §27.4) to write the
+   masters and every image; `--no-psd` skips the masters, `--psd-only` skips the images.
+5. Verify natively: every planned path exists, every size matches, every `ios` file is opaque. A
+   mismatch is **10** (a CLI bug), never a success message.
+
+Reserved layers written into `icon.psd` (1024×1024): `background` (when the background is not
+transparent), `icon`, `foreground`/`splash` (when given), and a hidden `_guides` group (66/108 rect,
+72 dp circle, bleed). Options: `--fit` (default `contain`), `--padding` (default **10 %**),
+`--mask` applied per output **never to the master** (iOS and the adaptive foreground are masked by
+the OS), `--radius` (default 22.5 %), `--ios-opaque` default **on** (flatten onto the background, or
+white, and strip alpha, with a warning naming the file).
+
+### 29.5 `render`, `check`, `install`
+
+* **`render`** re-reads `icons.json`, opens the named masters, composites the recorded roles, and
+  rewrites exactly the planned outputs — same paths, sizes, masks, alpha policy. It never re-places
+  the source. This is the refine loop: edit the PSD, `render`, `install`. No manifest → **3**;
+  missing master or missing `icon` layer → **3**; toolchain → **8**.
+* **`check`** is **native** (no Python) and validates the tree against its manifest: `missing`,
+  `size`, `alpha`, `manifest`, `master`, `binary` (warn off darwin) findings; any finding → **3**,
+  else **0**. `--json` → `{dir, ok, files[], findings[], counts}`.
+* **`install`** copies per target into `Solar2D/` (`Images.xcassets/AppIcon.appiconset`,
+  `AndroidResources/res/…`, `mySplashScreen.png`, `Launch*.png`, `Icon-osx.icns`,
+  `Icon-win32.ico`). Identical files are `skipped`; differing ones are listed and **3** without
+  `--force`. `values.xml` is patched **only** at the `ic_launcher_background` colour; everything
+  else is preserved. Not a project → **9**.
+
+### 29.6 Host additions
+
+One field, **implemented**: `kwik.image.info(path)` returns **`alpha` (bool)** so the App Store
+alpha rule is checked natively (shared pixel walk with `colours`; `colours=false` still reports it). Everything else reuses `kwik.resource.read`, `kwik.fs.*` and `shell.run`. No new Go file,
+no new dependency, no new embedded binary.
+
+### 29.7 Errors and flags
+
+SPEC §13 unchanged: **1** usage, **3** conflict/finding, **8** Python/`psd_tools`/`Pillow`/`iconutil`
+failure, **9** not a project, **10** post-generation verification mismatch. All four verbs take
+`--json`; `new`/`render`/`install` take `--dry-run` and `--force`; `--project` is the usual path
+override. `doctor`'s Python line names `kwik icon` too, and adds `iconutil` (darwin) as a warn.
+
+---
+
 ## 30. The optional toolchain (`kwik doctor`, `kwik setup`)
 
 Four tools sit outside the backend and outside a book build. None of them is a prerequisite, and
@@ -3232,3 +3343,110 @@ never touches the system interpreter; and, at the command level, `--print-instal
 failed step, `KWIK_NO_DOWNLOADS=1`, and the `--json` document. `test/internal/setup/` covers the
 command surface through the real dispatcher. The apt/winget branches are driven on any host through
 `KWIK_TEST_TOOLCHAIN_PLATFORM` (the same pattern as `KWIK_TEST_RELEASE_API`).
+
+## 31. The book's seal (`kwik provenance`, `kwik verify`)
+
+Status: **implemented, local only** (2026-11-25) — `lua/lib/seal.lua`,
+`lua/commands/provenance.lua`, `lua/commands/verify.lua`, `host/crypto.go`,
+`host/hashtree.go`, `test/internal/provenance/`. The cloud half (`attest`, `anchor`) is
+**refused with exit 1 and a next command**, not stubbed.
+
+Design: `kwik5-siteground/docs/provenance-plan.md` (phases R0–R5) and
+`docs/guides/08-provenance.md`. Vocabulary: the file is a **provenance document**, each
+signature is an **attestation**, and *seal* is what we call the result. Never "receipt" —
+that asserts a transaction between two parties, collides with 領収書, and the local
+signature has no counterparty.
+
+### 31.1 The three local verbs
+
+| verb | does |
+|---|---|
+| `build [<dir>] [--out <file>] [--include <glob>] [--exclude <glob>] [--no-sign] [--json]` | hash the tree, write `<dir>/book.provenance.json`, sign with the device key |
+| `verify <file> [--dir <root>] [--no-files] [--json]` (also `kwik verify <file>`) | re-hash what is on disk, check the signature, report per artifact |
+| `link` / `unlink` `[<dir>]` | add or remove `holder` — a **public key**, never a name — and re-sign |
+| `attest` `[<dir>] [--endpoint] [--key] [--json]` | POST the *subject* payload to `/v1/attest`, write `book.provenance.cloud.json`, record it in the local document's `attests`, re-sign (§31.8) |
+| `anchor` `[<dir>] [--endpoint] [--key]` | submit the one 32-byte leaf to `/v1/anchors/leaf`; the only bytes that ever leave |
+| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact — opt-in, because it prints a name into the book (§31.9) |
+
+### 31.2 The document
+
+```json
+{ "v": 1, "book_id": "bk_…", "issued_at": "…", "issuer": "kwik",
+  "pipeline": { "kwik": "0.10.0" },
+  "scope": { "exclude": ["..."] },
+  "artifacts": [ { "role": "Solar2D/main.lua", "sha256": "…", "bytes": 12, "source": "assembly" } ],
+  "seal": { "alg": "ed25519", "kid": "local-…", "pub": "…", "sig": "…" } }
+```
+
+- **`seal.pub` travels inside the document.** That is why a seal verifies on another machine with
+  no key store, no account and no network; `kid` is derived from the public key, so a new machine
+  is a new kid and old documents still verify.
+- **`scope`** records what the seal does *not* cover. A document that silently skipped files would
+  be weaker than none; the count is only meaningful beside the patterns.
+- **`book_id`** is deterministic: `sha256` over the `role:sha256` lines in role order, truncated.
+  Re-sealing the same bytes yields the same id, so an anchor stays meaningful.
+- **Never** a manuscript, prompt, scene text, cast name, email or wallet: only hashes, roles,
+  versions, a timestamp and (opt-in) a public key.
+
+### 31.3 What is signed
+
+The **canonical form** (`kwik.json_canonical`, RFC 8785 subset) of the document *without* `seal`
+and `anchor`. Not the file bytes: a seal that has been pretty-printed by an editor must still
+verify, and the same canonical bytes must be reproducible in another language.
+
+### 31.4 The device key
+
+`<support dir>/keys/device.json`, mode 0600, created on first `build`, never uploaded. No
+passphrase and no keychain: the threat model is "did this book change after it was built", not
+"who stole the laptop". There is no revocation story, because there is no authority — a self-signed
+document says so on every verify (`issuer kwik`).
+
+### 31.5 Two limits worth knowing
+
+- **Not reproducible-by-rebuild.** The document says where the bytes came from; it does not promise
+  a second build produces identical bytes (PSDs carry timestamps).
+- **A seal is not authorship.** `verify` prints that sentence on purpose: the hash is evidence about
+  production, not ownership.
+
+### 31.6 Exit codes
+
+`0` verified · `1` usage or an unbuilt verb · `4` `--anchor` (the daily manifest is the cloud's,
+phase R4) · `11` verification found a problem (a hash differs, a file is missing, the signature is
+invalid, or the document was edited after sealing). §13 carries `11`.
+
+### 31.8 The two documents, and why the order matters
+
+`attest` sends the *subject payload* (`lib/seal.lua` `subject_payload`: the document without `seal`,
+`anchor` **and** `attests`), because `attests` is derived state added after the cloud answers —
+including it would make the binding circular. The cloud signs a document carrying
+`subject.doc_sha256` = the digest of exactly that payload; the CLI checks it before writing, adds
+`attests = [{doc_sha256 = <digest of the cloud document>}]` to the local document and re-signs.
+`kwik verify` then checks both directions: the cloud's subject must be this document, and every
+render row the cloud signed must appear here with `source = "render"` and the same digest.
+
+Two algorithms, both required: the local issuer signs **Ed25519** (Go), the cloud signs **ES256**
+(WebCrypto, raw `r‖s` — not DER). `verify_seal` dispatches on `seal.alg` and refuses an unknown one.
+
+### 31.9 Anchors
+
+`anchor` submits `sha256("kwik-provenance/v1" ‖ canonical payload)` — one leaf, 32 bytes, and the only
+thing that leaves the machine. `verify --anchor --base-url <deployment>` fetches
+`/.well-known/kwik-anchors/<day>.json` for the document's issue day, the two days before it and the
+seven after (a leaf submitted today lands in the *next* nightly manifest, and a book sealed just
+before midnight can land in the previous one), **recomputes** the RFC 6962 root from the manifest's own
+`leaves`, and compares it to the manifest's `root` before looking for this leaf. Exit `0` when found,
+`4` when no fetched day contains it — never `0` for a timestamp that could not be checked, and a
+manifest whose root does not recompute is a verification failure (`11`: "do not trust that day").
+
+The manifest is built by the cloud's own cron and written through its bucket binding
+(`api/src/anchor.ts`); `ots` remains the only external step, and it is the timestamp rather than the
+manifest.
+
+### 31.7 The registry constraint that shaped the host surface
+
+A Lua walk that called three host primitives per file overflowed gopher-lua's registry at about
+2,700 files — an ordinary size for a book with page assets — and the same happened to a Lua loop
+building the `book_id` over that many artifacts. So `kwik.fs.hash_tree`, the `key` it returns and
+`kwik.crypto.tree_key` exist: the traversal and the identity computation are one host pass each,
+and the Lua side keeps only policy (which patterns, what `scope` records, how the document is
+assembled and signed). `--include 'dir/**'` is the one glob form a seal needs.
