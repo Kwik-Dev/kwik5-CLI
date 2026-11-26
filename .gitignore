@@ -25,3 +25,7 @@
 # scratch project, so it is tracked.
 !/test/reference-books/
 !/test/reference-books/**
+
+# Python bytecode from importing a bundled share/ script during development.
+__pycache__/
+*.pyc

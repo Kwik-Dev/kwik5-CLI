@@ -6,7 +6,8 @@ for repo state; the per-feature detail lives in `HANDOFF-asset.md` (SPEC §23) a
 (syntax help); **`EDITOR.md` is the design for `kwik editor` (Phase 6)**. Paths are relative to
 the repository root unless they start with `docs/`; this document lives in `docs/`.
 
-**Status: complete (refreshed 2026-10-03).** Phases −1 through 7 are **done and landed on `main`**
+**Status: complete through Phase 9 (refreshed 2026-11-24).**
+Phases −1 through 7 are **done and landed on `main`**
 (the Phase 2–7 stack merged at `acd5d70`; PRs #16/#17 before it). This document is kept as the
 implementation-order record — the per-phase tables below are the historical plan, with each row's
 `done` marker as it landed. Read `HANDOFF.md` §7–§8 for what is actually left (upstream/plugin
@@ -293,10 +294,46 @@ Resolved, no longer blocking: the `kwik record` route surface — `HANDOFF-recor
 answered in **SPEC §25.9** (flat frames, both `--seconds`/`--frames`, remote deferred, the e2e
 output path, and `--stop` + a `status` route).
 
+## Phase 8 — `kwik icon` (medium; independent of the plugin and the Simulator)
+
+**Done (2026-10-04)**: SPEC §29 is the contract, `docs/ICONS.md` the detail. Ports (and completes)
+the template's `Photoshop/icon/` sample set — the last asset family the CLI did not produce — from
+one source image, with the PSD as an editable source of truth. Verified on
+`~/workspace/kwik/biscuit-comes-home` (Biscuit's artwork, generated and installed into `Solar2D/`).
+
+| # | Task | Files | Effort | Depends on |
+|---|---|---|---|---|
+| 8.1 | **done** — **catalog + plan + manifest** — `list`, `--dry-run`, and native `check` go green here, no Python yet | `lua/lib/icons.lua`, `lua/commands/icon.lua`, `lua/cli.lua` | M (0.5–1d) | — |
+| 8.2 | **done** — **`kwik.image.info` gains `alpha`** so the App Store opacity rule is native | `host/imageinfo.go`, `test/go/image_test.go` | S (0.25d) | — |
+| 8.3 | **done** — **`share/create_icons.py`** — `new`/`render`/`inspect`: the reserved-layer master writer, LANCZOS + area-premultiplied resize, masks per output, `.ico` via Pillow, `.icns` via `iconutil` | `share/create_icons.py` | L (1d) | 8.1 |
+| 8.4 | **done** — **`new`/`render` wiring** — python3 invocation via `kwik.resource.read`, post-generation native verification, `--no-psd`/`--psd-only` | `lua/commands/icon.lua`, `lua/commands/doctor.lua`, `lua/commands/help.lua`, `README.md` | M (0.5d) | 8.2, 8.3 |
+| 8.5 | **done** — **`install`** — the `Solar2D/` copy table, byte compare + `--force`, the `values.xml` colour patch | `lua/lib/icon_install.lua` | M (0.5d) | 8.1 |
+| 8.6 | **done** — **tests** — catalog invariants, offline specs (`list`/`--dry-run`/`check`/`install`), and a Python-gated real-generation round trip incl. `inspect` on the master | `test/go/icons_test.go`, `test/internal/icon/` | M (0.5–1d) | 8.1–8.5 |
+
+Why last and why separate: it needs no plugin, no Simulator and no network, so it landed while the
+plugin release and the editor-controller decisions (below) are still open. Q35–Q40 in
+`docs/ICONS.md` §8 are answered; all but Q37 (adopting a foreign PSD's layer names) are implemented.
+
+## Phase 9 — the optional toolchain (`kwik setup`, doctor's probes)
+
+**Done (2026-11-24)**: SPEC §30 is the contract; the site-facing wording is
+`kwik5-siteground/docs/guides/01-install.md` and the rules are `media-requirements.md` REX.3c /
+REX.3a. `doctor` reports the four tools beside the command each gates (read-only), and `setup` asks
+about each one it did not find.
+
+| # | Task | Files | Effort | Depends on |
+| 9.1 | **done** — **catalog + probes** — ffmpeg (`-encoders` for theora, RVC.3b), ffprobe, python3 + packages (`~/.kwik/venv` preferred), iconutil (darwin); `shell.which_path` | `lua/lib/toolchain.lua`, `lua/lib/shell.lua` | M | — |
+| 9.2 | **done** — **`doctor`** — one row per tool in the existing python3/iconutil block, plus `tools[]` in `--json`; missing/wrong is a warn | `lua/commands/doctor.lua` | S | 9.1 |
+| 9.3 | **done** — **`kwik setup`** — per-tool questions, `install` only where no privileges are needed, printed block where root is required, `--tools=install\|print\|skip`, `--print-install`, `KWIK_NO_DOWNLOADS=1` | `lua/commands/setup.lua`, `lua/cli.lua`, `lua/commands/help.lua` | M | 9.1 |
+| 9.4 | **done** — **docs** — README section, SPEC §30, `docs/UTILITIES.md` §7, HANDOFF/ROADMAP | `README.md`, `SPEC.md`, `docs/` | S | 9.3 |
+| 9.5 | **done** — **tests** — injected probes per platform, the pinned block text, the exec-vs-print plans, the command surface | `test/go/toolchain_test.go`, `test/internal/setup/` | M | 9.1–9.3 |
+
+Independent of the plugin and the Simulator, like Phase 8 — which is why it landed next.
+
 ## Next action
 
-**Nothing CLI-side.** Phases 0–7 are done and landed on `main` (see the status note at the top of
-this document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
+**Nothing CLI-side.** Phases 0–9 are done and landed (see the status note at the top of this
+document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
 §25 `record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (6.A.2–A.6 + B.1).
 The one spec'd but unbuilt CLI flag is **`asset … --copy`** (SPEC §23.3, Q34). The optional
 `layer add --target` filler in Phase 5 is also open, but it is convenience only.
