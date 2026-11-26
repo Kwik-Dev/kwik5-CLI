@@ -41,6 +41,20 @@ func Register(L *lua.LState, opts Options) {
 	set(mod, "args", argsFn(opts.Args))
 	set(mod, "json_encode", jsonEncodeFn)
 	set(mod, "json_decode", jsonDecodeFn)
+	set(mod, "json_canonical", jsonCanonicalFn)
+	set(mod, "json_canonical_omit", jsonCanonicalOmitFn)
+
+	// The provenance seal's two primitives (`docs/provenance-plan.md` §4.3).
+	// Small on purpose: a signature and a digest of bytes is the whole surface.
+	cryptoTbl := L.NewTable()
+	set(cryptoTbl, "sha256", cryptoSHA256Fn)
+	set(cryptoTbl, "ed25519_keygen", cryptoEd25519KeygenFn)
+	set(cryptoTbl, "ed25519_sign", cryptoEd25519SignFn)
+	set(cryptoTbl, "ed25519_verify", cryptoEd25519VerifyFn)
+	set(cryptoTbl, "ed25519_public", cryptoPublicFromPrivateFn)
+	set(cryptoTbl, "es256_verify", cryptoEs256VerifyFn)
+	set(cryptoTbl, "tree_key", cryptoTreeKeyFn)
+	mod.RawSetString("crypto", cryptoTbl)
 	set(mod, "host_version", func(L *lua.LState) int {
 		L.Push(lua.LString(opts.Version))
 		return 1
@@ -65,6 +79,7 @@ func Register(L *lua.LState, opts Options) {
 	set(fsTbl, "is_file", fsIsFileFn)
 	set(fsTbl, "is_dir", fsIsDirFn)
 	set(fsTbl, "stat", fsStatFn)
+	set(fsTbl, "hash_tree", fsHashTreeFn)
 	mod.RawSetString("fs", fsTbl)
 
 	httpTbl := L.NewTable()
