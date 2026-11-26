@@ -10,14 +10,14 @@
 --   build [dir]      hash the tree, write <dir>/book.provenance.json, sign with the device key
 --   verify <file>    re-hash what is on disk, check the signature, report per artifact
 --   link / unlink    add or remove `holder` (a public key, never a name) and re-sign
+--   colophon [dir]   write the credits page (奥付) that prints the seal — opt-in, because printed
+--   attest [dir]     ask the cloud for its half: `POST /v1/attest`, render hashes only, never a file
+--   anchor [dir]     submit the one 32-byte leaf: `POST /v1/anchors/leaf`
 --
--- Two do not exist, and this command says so instead of pretending:
---
---   attest           needs POST /v1/attest (provenance-plan.md R2) — the cloud's half
---   anchor           needs the daily manifest (R4) — the timestamp
---
--- Nothing here talks to the network, and nothing here uploads a file: `build` is local,
--- and the whole point of the design is that the service never keeps a copy of the document.
+-- `build`, `verify`, `link`, `unlink` and `colophon` are local and offline; they are the majority of the
+-- work and they never need an account. `attest` and `anchor` are the two cloud verbs, and they are the
+-- only ones that talk to the network — hashes out, a signature back. The service keeps no copy of the
+-- document (docs/provenance-plan.md §2), so an unattested, unanchored seal leaves no trace at all.
 
 local args = require("lib.args")
 local log = require("lib.log")
@@ -38,11 +38,12 @@ local USAGE = {
   "       kwik provenance link [<dir>]",
   "       kwik provenance unlink [<dir>]",
   "       kwik provenance attest [<dir>] [--endpoint <url>] [--json]",
-  "       kwik provenance anchor [<dir>]         (not built: needs the daily manifest)",
+  "       kwik provenance anchor [<dir>] [--endpoint <url>] [--json]",
   "",
   "  build     hash everything under <dir>, write book.provenance.json, sign it locally",
   "  verify    re-hash the files and check the signature; 0 ok, 11 found a problem",
   "  attest    ask the cloud for its half (render hashes only); writes book.provenance.cloud.json",
+  "  anchor    submit the one 32-byte leaf; the manifest publishes it unchanged",
   "  colophon  write the credits page (奥付) that prints the seal; printed in the book, so opt-in",
   "  link      publish your public key as `holder` so a book can count towards a membership",
   "  unlink    remove `holder` and re-sign",
