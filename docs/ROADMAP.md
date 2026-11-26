@@ -334,6 +334,8 @@ Independent of the plugin and the Simulator, like Phase 8 — which is why it la
 
 **Nothing CLI-side.** Phases 0–9 are done and landed (see the status note at the top of this
 document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
+**Nothing CLI-side.** Phases 0–9 are done and landed (see the status note at the top of
+this document): §19–§21 CRUD, §22 `interact`/`request`/`screenshot`, §23 `asset`, §24 syntax help,
 §25 `record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (6.A.2–A.6 + B.1).
 The one spec'd but unbuilt CLI flag is **`asset … --copy`** (SPEC §23.3, Q34). The optional
 `layer add --target` filler in Phase 5 is also open, but it is convenience only.

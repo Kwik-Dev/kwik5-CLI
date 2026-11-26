@@ -24,12 +24,17 @@ local COMMANDS = {
   command = "commands.command",
   asset = "commands.asset",
   interact = "commands.interact",
+  setup = "commands.setup",
   request = "commands.request",
   screenshot = "commands.screenshot",
   editor = "commands.editor",
   record = "commands.recording",
   font = "commands.font",
   psd = "commands.psd",
+  provenance = "commands.provenance",
+  verify = "commands.verify",
+  icon = "commands.icon",
+  exporter = "commands.exporter",
   test = "commands.test",
   version = "commands.version",
   help = "commands.help",
@@ -43,6 +48,7 @@ local ALIASES = {
   mouse = "interact",
   shot = "screenshot",
   rec = "record",
+  icons = "icon",
 }
 
 function M.main(argv)

@@ -1,0 +1,128 @@
+# Every error this API can answer, and what the CLI turns each into.
+#
+# HTTP codes describe **request-level** outcomes only. A verb that ran and failed
+# is a 200 with `status: "error"` (see 02-commands.http) — there is deliberately
+# no 500/504.
+#
+#   400 bad_request        malformed JSON, missing/invalid arg, non-object args,
+#                          reused id
+#   400 unknown_verb       not in the §5 catalog
+#   400 protocol_mismatch  missing or wrong `protocol`
+#   404 unknown_id         /result/<id> unknown or already reaped
+#   404 unknown_path       path outside the endpoint set
+#   405 method_not_allowed wrong method on a known path
+#   409 no_plugin          a blocking (wait > 0) enqueue and the panel heartbeat
+#                          is stale — the CLI exits 12
+#   500 io_error           the mailbox could not be read or written (disk)
+#
+# An id must match ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ and is single-use: it is a
+# file name as well as a URL segment, so a dot segment would leave the mailbox.
+# A refused request never leaves a command in the outbox.
+#
+# Run: httpyac send test/http/exporter/05-errors.http --all
+
+@baseUrl = http://127.0.0.1:8790
+@contentType = application/json
+
+### unknown verb → 400
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "export.everything", "args": {}, "wait": 5 }
+?? status == 400
+?? body error.code == unknown_verb
+?? body error.message exists
+
+### missing a required arg → 400
+# `project.open` requires `root`; the hint names the field.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "project.open", "args": {}, "wait": 5 }
+?? status == 400
+?? body error.code == bad_request
+
+### args of the wrong type → 400
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": "not-an-object", "wait": 5 }
+?? status == 400
+?? body error.code == bad_request
+
+### negative wait → 400
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "wait": -1 }
+?? status == 400
+?? body error.code == bad_request
+
+### missing protocol → 400 protocol_mismatch
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "verb": "ping", "args": {}, "wait": 5 }
+?? status == 400
+?? body error.code == protocol_mismatch
+
+### wrong protocol → 400 protocol_mismatch
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 2, "verb": "ping", "args": {}, "wait": 5 }
+?? status == 400
+?? body error.code == protocol_mismatch
+
+### …but /health still answers, so the mismatch is discoverable
+GET {{baseUrl}}/exporter/health
+?? status == 200
+?? body protocol == 1
+
+### re-using an id → 400. Ids are single-use.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "id": "used-once", "wait": 0 }
+?? status == 202
+
+### …second use is refused
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "id": "used-once", "wait": 0 }
+?? status == 400
+?? body error.code == bad_request
+
+### a path-traversal id → 400
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "ping", "args": {}, "id": "../../project.json", "wait": 0 }
+?? status == 400
+?? body error.code == bad_request
+
+### unknown result id → 404
+GET {{baseUrl}}/exporter/result/cmd-9999
+?? status == 404
+?? body error.code == unknown_id
+
+### unknown path → 404
+GET {{baseUrl}}/exporter/nope
+?? status == 404
+?? body error.code == unknown_path
+
+### wrong method on a known path → 405
+GET {{baseUrl}}/exporter/enqueue
+?? status == 405
+?? body error.code == method_not_allowed
+
+### no panel connected → 409 no_plugin
+#
+# Only reachable when nothing is polling the mailbox. Against the stub's
+# synthetic plugin the heartbeat is always fresh, so this needs the stub's
+# mailbox mode with the watcher stopped — see README.md. Documented here because
+# it is the error a user actually hits: "open the Kwik Exporter panel".
+GET {{baseUrl}}/exporter/status
+?? status == 200
+?? body plugin.connected isBoolean

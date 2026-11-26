@@ -1,0 +1,41 @@
+# `GET /exporter/health` and `GET /exporter/status` — liveness and state.
+#
+#   GET /exporter/health   → is the API up, and which project is it bound to?
+#   GET /exporter/status   → what does the CLI know about the plugin and the queue?
+#
+# Run: httpyac send test/http/exporter/01-health.http --all
+
+@baseUrl = http://127.0.0.1:8790
+
+### health — liveness only; no parameters
+#
+# Answers the protocol version so a client can detect a mismatch before sending
+# a command, the CLI's version, the bound project root, and which transport is in
+# use (`file` = mailbox, `synthetic` = the stub answering by itself).
+GET {{baseUrl}}/exporter/health
+?? status == 200
+?? body protocol == 1
+?? body project exists
+
+### status — everything `kwik exporter status` prints
+#
+# `plugin.connected` is the one field that decides whether a blocking command can
+# run at all: it is true while the panel's mailbox heartbeat is under 30 s old.
+# `queue.outbox` counts commands waiting for the plugin, `queue.inbox` counts
+# results waiting to be read, and `queue.stale` counts commands past their
+# deadline with no answer — a stuck export shows up here rather than as a hang.
+GET {{baseUrl}}/exporter/status
+?? status == 200
+?? body protocol == 1
+?? body transport exists
+?? body project.root exists
+?? body plugin.connected isBoolean
+?? body plugin.heartbeat_age_s isNumber
+?? body queue.outbox isNumber
+?? body queue.inbox isNumber
+?? body queue.stale isNumber
+?? body queue.completed isNumber
+
+### OPTIONS is answered 204 on every path
+OPTIONS {{baseUrl}}/exporter/enqueue
+?? status == 204

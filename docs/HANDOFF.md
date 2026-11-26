@@ -59,6 +59,8 @@ surface, Appendix B the `helper.lua` critique) and `docs/EDITOR-TESTING.md` its 
 **`docs/ICONS.md` is the `kwik icon` design (SPEC §29, ROADMAP Phase 8 — implemented
 2026-10-04).** Phases 0–8 are done (ROADMAP); SPEC §30 (`kwik setup`, the toolchain probes) is
 implemented on top.
+`docs/UTILITIES.md` is the utility-command design (SPEC §27, plus §7 for `kwik setup`). Phases 0–7
+are done (ROADMAP); SPEC §30 (`kwik setup`, the toolchain probes) is implemented on top.
 
 ---
 

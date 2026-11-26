@@ -1,0 +1,44 @@
+# Fire-and-forget commands: `wait: 0` plus `GET /exporter/result/<id>`.
+#
+#   POST /exporter/enqueue { …, "wait": 0 }   → 202 { id, verb, status: "queued" }
+#   GET  /exporter/result/<id>                → the Result, then it is reaped
+#
+# Use this when the caller will not sit and wait: a UI that wants to poll, or an
+# agent that issued a long export and moved on. A missing result answers
+# `404 unknown_id` — the same code as an unknown id, because a result is only
+# readable once, and only while the CLI still holds it.
+#
+# Run: httpyac send test/http/exporter/04-async.http --all
+
+@baseUrl = http://127.0.0.1:8790
+@contentType = application/json
+
+### queue a command without waiting, with an explicit id so it can be fetched
+#
+# `id` is optional — omit it and the CLI assigns `cmd-<n>` and returns it here.
+POST {{baseUrl}}/exporter/enqueue
+Content-Type: {{contentType}}
+
+{ "protocol": 1, "verb": "export.images", "args": { "selectionOnly": false }, "id": "demo-async-1", "wait": 0 }
+?? status == 202
+?? body protocol == 1
+?? body id == demo-async-1
+?? body status == queued
+
+### fetch the result
+#
+# Against the stub's synthetic plugin the result is already there. Against a real
+# CLI talking to a real panel, poll this until it answers 200 — a mailbox command
+# is executed at the plugin's next poll (250 ms–1 s), and a large export takes
+# seconds to minutes. `kwik exporter export --wait <s>` does that polling for you.
+GET {{baseUrl}}/exporter/result/demo-async-1
+?? status == 200
+?? body id == demo-async-1
+?? body verb == export.images
+?? body ok isTrue
+?? body status == done
+
+### reading a result consumes it
+GET {{baseUrl}}/exporter/result/demo-async-1
+?? status == 404
+?? body error.code == unknown_id

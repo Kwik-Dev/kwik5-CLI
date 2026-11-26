@@ -143,6 +143,11 @@ adding a `.lua` file.
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
+| `kwik.fs.hash_tree(root, {include, exclude, out, source})` | walk a tree and return `{artifacts = {{role, sha256, bytes, source}}, skipped, key}`, sorted by role; `dir/**` matches a subtree, a pattern with no `/` matches the basename, `*`/`?` never cross a `/`; a symlinked directory is skipped (cycle), a symlinked file is hashed. `key` is the deterministic digest of the `role:sha256` lines — the book id's input (§28.2) |
+| `kwik.json_canonical(text)` | RFC 8785 in the subset a provenance seal signs: sorted keys, no insignificant whitespace, no HTML escaping, numbers keep their text. Signing the canonical form (not the file) is what lets an editor re-format a seal (§28.3) |
+| `kwik.crypto.sha256(text)` | hex digest of a Lua string **as bytes** — the leaf hash and the anchor's Merkle nodes start with NUL, which a file-only digest cannot express |
+| `kwik.crypto.ed25519_keygen/sign/verify/public` | the device key and the seal's signature. `verify` returns `false` for a bad signature and an error only for malformed input: "this document was tampered with" and "your key file is corrupt" are different conversations (§28.4) |
+| `kwik.crypto.tree_key(artifacts)` | the same digest `fs.hash_tree` returns, recomputed from a document read back from disk (`kwik verify` needs it and has no tree) |
 | `kwik.json_encode/decode` | used for the manifest and release metadata |
 
 `gopher-lua`'s `os`, `io`, `string`, `table`, `math` libs stay open. Commands should prefer
@@ -182,6 +187,9 @@ kwik record [path] [flags]          Record the running Simulator to a video file
 kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
 kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
 kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
+kwik icon [list|new|render|check|install]  Icon PSDs and every icon image (§29)
+kwik setup [--tools=install|print|skip] [--print-install]  Ask about the optional
+                                    external tools (ffmpeg, ffprobe, python3, iconutil) (§30)
 kwik doctor [path] [flags]          Diagnose environment and project health
 kwik version                        Print CLI, template, and plugin versions
 kwik help [topic]                   Usage, or the action/class syntax reference     (§24)
@@ -433,6 +441,7 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 8 | module install failed (a download, extract or swap step) |
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
+| 11 | `kwik verify` / `kwik provenance verify` found a problem: a hash differs, a file is missing, the signature is invalid, or the document was edited after sealing (§28.6) |
 
 Every error prints: what failed, why, and the exact next command.
 
@@ -507,7 +516,9 @@ A **Homebrew tap** is still a separate repository and is not set up; the
 - Adopting pre-existing/hand-made clones (D-I).
 
 *(Amended 2026-10-01: native module installation is now in scope — D-E revised, §27; PSD
-authoring is a wrapper over the template's Python tool — D-K, §27.)*
+authoring is a wrapper over the template's Python tool — D-K, §27. Amended 2026-10-04: icon
+PSD/image generation is in scope as `kwik icon` — a second wrapper over the same toolchain,
+D-M/D-N, §29.)*
 
 ## 18. Implementation status (refreshed 2026-10-03; Phases 0–7 landed)
 
@@ -517,8 +528,8 @@ development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
 
 *(The table below was first written 2026-09-28 and is kept as the §18 baseline; the rows now carry
 the state after Phases 0–7 landed on `main` — see `docs/HANDOFF.md` for the authoritative,
-current status. Every command spec'd through §27 is implemented; the one CLI surface still
-outstanding is `asset … --copy` (§23.3, Q34).)*
+current status. Every command spec'd through §27 is implemented; the CLI surfaces still
+outstanding is `asset … --copy` (§23.3, Q34). `kwik icon` (§29) landed 2026-10-04.)*
 
 | Area | State |
 |---|---|
@@ -581,8 +592,8 @@ kwik5-CLI/
 ├── host/                   exec.go fs.go http.go platform.go json.go host.go
 ├── lua/
 │   ├── cli.lua             dispatch + exit-code contract
-│   ├── lib/                args log shell project sim release editor template scaffold layer classes scene mustache http
-│   └── commands/           new update run doctor book page layer command interact request screenshot test version help
+│   ├── lib/                args log shell project sim release editor template scaffold layer classes scene mustache http seal
+│   └── commands/           new update run doctor book page layer command interact request screenshot test version help provenance verify
 ├── test/go/                Go unit / contract tests (package gotest)
 └── kwik                    built binary (gitignored)
 ```
@@ -2939,3 +2950,535 @@ SPEC §13's taxonomy, unchanged: **1** usage, **3** conflict (target exists with
 **4** network/API/checksum, **5** no usable release asset, **8** install/tool failure, **9** not a
 project. All three commands take `--dry-run` and `--json`; `--force` where they overwrite;
 `kwik install` takes `--yes` for the approval prompt.
+
+---
+
+## 28. Driving the Photoshop exporter (`kwik exporter`)
+
+### 28.1 The panel cannot be called
+
+Kwik Exporter is a **UXP** plugin. UXP gives a plugin a WebSocket *client*, `fetch` and `XHR` —
+and no way to listen: hosting an HTTP server needs a C++ hybrid plugin. So the panel can only
+ever be a client, and the CLI must initiate.
+
+Making it an HTTP client of the CLI would cost a `network.domains` grant for loopback, a port, a
+token, a discovery file, and it would inherit UXP's localhost/ATS behaviour, which is
+version-dependent. **A directory costs none of that.** The panel already holds
+`localFileSystem: "fullAccess"`, so the CLI writes a command file and the panel answers with a
+result file — the mailbox. This is the same move as `kwik interact` (where the Simulator hosts
+the endpoint), with the roles chosen by what each side is *physically able* to do.
+
+The wire contract is **`PROTOCOL.md` in `kwik5-exporter`** — the plugin repo owns it, because the
+panel is the side with the hard constraint. `test/http/exporter/` here is the readable API
+reference for the HTTP layer.
+
+### 28.2 Two layers, one verb catalog
+
+| Layer | Between | Carrier |
+|---|---|---|
+| **Mailbox** (the transport) | CLI ⇄ panel | `<root>/.kwik/exporter/{outbox,inbox}/<id>.json` and `plugin.json` |
+| **HTTP API** (optional) | user/agent/tool ⇄ CLI | `kwik exporter serve` on loopback |
+
+Both speak the same 20 verbs, the same command/result envelope and the same error codes, so a
+verb means one thing whichever way it arrives.
+
+**Mailbox.** `kwik exporter …` writes `outbox/cmd-<hex>.json`; the panel polls (~250 ms–1 s),
+runs the verb, writes `inbox/cmd-<hex>.result.json` and deletes the command. Writes are
+temp-file + rename, so a partial file is never observed. The panel also rewrites a `plugin.json`
+heartbeat on every poll: **"the extension is available" means that heartbeat is under 30 s
+old**, because the panel does not exist until it is opened (`loadEvent: "use"`).
+
+There is no daemon: any invocation can write a command and wait for its result itself. A
+blocking command removes its own command file on timeout, so a late panel cannot replay an
+export the user was already told had failed.
+
+**Photoshop is optional.** The panel is the only thing that must be running, and the CLI never
+requires Photoshop to be up — it reports it. `kwik exporter launch` starts it (`--path` →
+`KWIK_PHOTOSHOP_PATH` → the path remembered in the manifest → platform candidates), reusing the
+Simulator's resolution shape.
+
+### 28.3 Commands
+
+```
+kwik exporter status [--json]
+kwik exporter verbs  [--json]
+kwik exporter ping   [--wait <s>]
+kwik exporter run <verb> [--arg k=v ...] [--wait <s>] [--dry-run] [--json]
+kwik exporter export <page>... [--images] [--code] [--thumbnails] [--all] [--wait <s>]
+kwik exporter publish [--images] [--code] [--thumbnails] [--wait <s>]
+kwik exporter code [--skip-scenes] [--wait <s>]
+kwik exporter images [--selection-only] [--wait <s>]
+kwik exporter result <id> [--json]
+kwik exporter open <folder>          (Photoshop Files ▸ Open; a History entry is one)
+kwik exporter history                (the History tab)
+kwik exporter project open <root>    (Settings ▸ Select Folder)
+kwik exporter project show [root|book]
+kwik exporter project new <dest> [--orientation <o>] [--book <b>] [--with-sample]
+kwik exporter book select <path>     (Solar2D Project ▸ Select Book)
+kwik exporter book new <name>        (Settings ▸ New Book)
+kwik exporter launch [--path <Photoshop.app>]
+kwik exporter serve [--port <n>] [--json]
+kwik exporter config                       (the folders the panel will open)
+kwik exporter config write [--book <b>] [--psd <path>] [--root <path>]
+kwik exporter config clear
+                 [--data-dir <PluginData> | --storage <UXP/PluginsStorage>] [--json]
+```
+
+The last group is not new capability: it is the panel's own menus, reachable by
+the name the panel gives them. Each is a thin alias onto a verb, because someone
+who knows the panel should not have to learn verb names before the CLI is usable —
+and someone who knows the verbs should not care that these exist. `open` covers a
+History entry as well, because an entry *is* a psd folder path.
+
+`run` is the general door: any verb in the catalog with `--arg k=v`, so a new panel capability
+needs no CLI release. `--arg k=v` sends a string; `--arg k:=<json>` sends a parsed value, which
+is the only way to express the booleans and arrays the verbs take — the catalog types each
+argument, so using `=` for a non-string warns instead of passing silently. The named subcommands are the ones worth typing: `export`/`publish`/
+`code`/`images` are `export.selections`, `export.code` and `export.images` with their arguments
+filled in. `run` checks the catalog's own required arguments before writing anything, so a
+missing `--arg` is a usage error here rather than a plugin rejection later.
+
+`--wait 0` is **fire-and-forget**: the command is written with a real horizon and the
+command returns at once, so the panel does not have to be open yet; `kwik exporter result
+<id>` reads the answer later. Every other value blocks. A supplied-but-invalid `--wait` is a
+usage error rather than a silent fallback to the default.
+
+`export` needs page names **or** `--all`, and at least one of `--images`/`--code`/
+`--thumbnails`: the CLI does not guess what a Publish click meant, because the panel's own popup
+does not default either. `--all` is how a client reaches psd files it was never told about —
+the panel publishes every selection it holds.
+
+`status` reports the three independent prerequisites **separately** — Photoshop up, panel
+polling, mailbox depth — because collapsing them into one boolean is what makes "it did not
+work" unhelpful. `--json` is the machine-readable form of the same document.
+
+`serve` runs the HTTP API. Its events (`listen`, `request`, `enqueue`, `answered`, `stopped`)
+are printed by Lua, since the Go host owns the server but Lua owns the CLI's output; `--json`
+emits them as NDJSON.
+
+### 28.3.1 `config` — the file that breaks the chicken-and-egg
+
+Everything above needs the panel to be loaded **and** polling. On a fresh Photoshop that is
+circular: the panel opens on whatever folder its own picker last held, and a script cannot click
+a picker. The panel therefore reads `kwik.json` from its own UXP data folder at startup (and
+watches it every 2 s), and `config write` puts the file there before Photoshop is ever started:
+
+```
+kwik exporter config write           # this project → every panel folder found
+# start Photoshop, open Window ▸ Extensions ▸ Kwik Exporter
+```
+
+The file (schema owner: `kwik5-exporter/src/exporter/protocol.ts`, `parseConfig`) is
+`{version, updatedAt, root, psdFolder, book, bookFolder}`. **`root` is the only required field** —
+the panel derives the two folders from it — and a path must be absolute, because UXP would
+resolve a relative one against Photoshop's working directory. `config write` records what the
+project can answer (`--book`, then the manifest, then `env.book` in `main.lua`, then the only
+book on disk) and leaves a folder empty rather than guessing it.
+
+The folder cannot be computed, only found: UXP stores plugin data at
+`<PluginsStorage>/<HOST>/<app version>/<channel>/<plugin id>/PluginData`, keyed by Photoshop
+version and install channel (`External` = Creative Cloud, `Developer` = UDT, `Internal` = Adobe's
+own). A machine can carry several, so the CLI searches and writes **every** one that exists —
+whichever Photoshop the user starts, the panel sees the file. `--storage` replaces the search
+root (an unusual install; also how the specs stay off the real tree), `--data-dir` names the
+`PluginData` folder outright, and a tree with no version at all is exit 12 with the hint to open
+the panel once, because guessing a version would only hide that.
+
+Two properties worth stating, because they are the difference between a handshake and a
+foot-gun:
+
+* **an explicit write wins where it can derive a value, and narrowing is refused** — a field the
+  project cannot answer keeps whatever the panel recorded, and a key an outside writer added is
+  carried through (the panel preserves unknown keys, so the CLI must too);
+* **`--storage`/`--data-dir` replace the search rather than extending it**, so a mistyped path
+  cannot make the command write into the user's real Photoshop storage.
+
+### 28.4 Exit codes
+
+SPEC §13, extended:
+
+| Outcome | Exit |
+|---|---|
+| `status:"done"` | 0 |
+| the panel rejected or failed the verb | 3 |
+| the panel is not polling, or did not answer in `--wait` | 12 |
+| Photoshop not found | 11 |
+| no panel data folder to write `kwik.json` into | 12 |
+| `config write` outside a kwik project | 9 |
+| a protocol mismatch between panel and CLI | 12, with the update hint |
+
+`require_panel` refuses **before** writing a command, so a refusal never leaves work in the
+mailbox for a panel that turns up later. It checks the protocol first: a mismatch is reported as
+a mismatch rather than as a vague "not connected".
+
+### 28.5 Host primitives (Go → Lua)
+
+| Lua | Behaviour |
+|---|---|
+| `kwik.exporter.paths(root)` | the mailbox layout, so the two sides cannot drift |
+| `kwik.exporter.heartbeat(root)` | `plugin.json` plus derived `fresh` / `age_s`; `nil, err` when absent |
+| `kwik.exporter.queue(root)` | `{outbox, inbox, stale, ids}` counts for `status` |
+| `kwik.exporter.run(root, verb, args, timeout_s)` | write, wait, consume; a timeout is a **result**, not an error |
+| `kwik.exporter.take_result(root, id)` | read-and-reap a result for a fire-and-forget command |
+| `kwik.exporter.sweep(root)` | drop past-deadline commands and long-unread results |
+| `kwik.exporter.serve_start/serve_wait/serve_stop` | the HTTP API; `serve_wait` drains events, so the HTTP goroutine never calls into Lua |
+| `kwik.photoshop_candidates()` | platform defaults, newest first |
+| `kwik.app_running(name)` | `pgrep` / `tasklist` |
+
+### 28.6 Tests
+
+* `host/exporter_test.go` — the mailbox round trip, the timeout-and-cancel rule, heartbeat
+  freshness (including an unparsable stamp, which must not read as fresh), the sweep, and the
+  HTTP API including `409 no_plugin` failing fast.
+* `test/internal/exporter/` — the CLI surface offline: the wire layout and the command
+  envelope asserted against literals (not against `paths()`, which would follow a rename and
+  leave the real panel broken), status with no panel, a stale heartbeat, the queue counts, the
+  catalog's argument metadata, the usage errors, the export argument rules, the
+  protocol-mismatch hint, and — with a panel played by a shell loop in a separate process —
+  the blocking round trip, a rejected verb (exit 3), a timeout that cancels its own command,
+  and fire-and-forget plus `result`.
+
+A test plays the panel with plain file I/O, which is exactly what the contract specifies, so a
+passing test means the CLI speaks the documented protocol rather than speaking to one stub.
+
+---
+
+## 29. `kwik icon` — icon PSDs and every icon image
+
+The detailed design is **`docs/ICONS.md`**; this section is the contract. Ports (and completes) the
+template's `Photoshop/icon/` sample set plus the target matrix in
+`kwik5-document/content/get_started/app_icon_launch_splash.md`.
+
+**Status: implemented (2026-10-04), ROADMAP Phase 8.1–8.6.** Commands `lua/commands/icon.lua`,
+catalog/plan/manifest `lua/lib/icons.lua`, install table `lua/lib/icon_install.lua`, bundled renderer
+`share/create_icons.py`, host field `kwik.image.info(...).alpha`. Tests: `test/go/icons_test.go`,
+`test/internal/icon/`.
+
+### 29.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-M** | The generated PSD is the **source of truth**, addressed by **reserved layer names**: `background`, `icon` (required), `foreground` (Android ≥26), `splash`; `_`-prefixed and hidden layers are ignored (guides). A missing `icon` layer is a diagnosed failure (**3**), never an empty image. |
+| **D-N** | The **size catalog lives in Lua** (`lua/lib/icons.lua`), which writes a frozen manifest `<out>/icons.json`; the bundled Python only composites the layer roles at the sizes the manifest names. This is D-K applied a second time: still a wrapped tool, still no new host surface. |
+| **D-O** | Deploying into `Solar2D/` is a separate idempotent **`install`** verb, not a flag on `new`. |
+
+### 29.2 Surface
+
+```
+kwik icon [list] [--json]
+kwik icon new <source> [--out <dir>] [--target <t>[,…]] [--fit contain|cover|stretch|none]
+             [--padding <pct>] [--background <#rrggbb|none|<image>>]
+             [--mask none|rounded|squircle|circle] [--radius <pct>]
+             [--foreground <image>] [--splash <image>] [--splash-scale <pct>]
+             [--adaptive-background color|image] [--ios-opaque|--no-ios-opaque]
+             [--no-psd|--psd-only] [--force] [--dry-run] [--json] [--project <path>]
+kwik icon render <dir|psd> [--out <dir>] [--target <t>[,…]] [--force] [--dry-run] [--json]
+kwik icon check <dir> [--json]
+kwik icon install <dir> [--project <path>] [--force] [--dry-run] [--json]
+```
+
+A bare `kwik icon` lists the catalog (the house rule for a bare noun). `new` needs a positional
+source (`png`/`jpg`/`webp`/`psd`); `render`/`check`/`install` need a directory, `render` also takes a
+`.psd` whose folder supplies the manifest.
+
+### 29.3 Targets
+
+| target | files |
+|---|---|
+| `ios` | `Icon-{40,58,76,80,87,120,152,167,180,1024}.png` + `Contents.json`; **all opaque** |
+| `android` | `mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher.png` 48/72/96/144/192; `ic_launcher_foreground.png` 108/162/216/324/432 (content pre-scaled into the **66/108** safe zone); `mipmap-anydpi-v26/ic_launcher.xml`; `values/values.xml` **or** `ic_launcher_background.png` |
+| `launch` | `Launch.png` 512, `Launch@2x.png` 1024, `Launch@3x.png` 1536 |
+| `splash` | `mySplashScreen.png` 1536×1536 |
+| `desktop` | `desktop_icon-assets/icon_{16,32,48,64,128,256,512,1024}.png`, `icon.iconset/` (the ten `iconutil` names), `Icon-osx.icns`, `Icon-win32.ico` (16/32/48/64/128/256), `mac_icon.command`, `win_icon.bat` |
+| `store` | `AppStore-1024.png`, `PlayStore-512.png`, `play-feature-1024x500.png` (opt-in, not in the default set) |
+
+Default `--target` = `ios,android,launch,splash,desktop`; `--target all` is that; `store` is only
+generated when named.
+
+### 29.4 `new`
+
+1. Validate the source (readable; short side ≥ 512, warn < 1024); a PSD source is composited by
+   `psd_tools`. An **adopted** PSD (`new --source existing.psd`) whose layers are not the reserved
+   names maps its full-canvas/first visible layer to `icon` and warns per unmapped layer (Q37).
+2. Build the plan (§29.6) and print it; `--dry-run` stops here.
+3. Write `<out>/icons.json` — the frozen plan: source, options, masters, and one `outputs[]` entry
+   per file (`path`, `width`, `height`, `role`, `flatten`, `safeZone`, `alpha`).
+4. Run the bundled `share/create_icons.py new` (via `kwik.resource.read`, like §27.4) to write the
+   masters and every image; `--no-psd` skips the masters, `--psd-only` skips the images.
+5. Verify natively: every planned path exists, every size matches, every `ios` file is opaque. A
+   mismatch is **10** (a CLI bug), never a success message.
+
+Reserved layers written into `icon.psd` (1024×1024): `background` (when the background is not
+transparent), `icon`, `foreground`/`splash` (when given), and a hidden `_guides` group (66/108 rect,
+72 dp circle, bleed). Options: `--fit` (default `contain`), `--padding` (default **10 %**),
+`--mask` applied per output **never to the master** (iOS and the adaptive foreground are masked by
+the OS), `--radius` (default 22.5 %), `--ios-opaque` default **on** (flatten onto the background, or
+white, and strip alpha, with a warning naming the file).
+
+### 29.5 `render`, `check`, `install`
+
+* **`render`** re-reads `icons.json`, opens the named masters, composites the recorded roles, and
+  rewrites exactly the planned outputs — same paths, sizes, masks, alpha policy. It never re-places
+  the source. This is the refine loop: edit the PSD, `render`, `install`. No manifest → **3**;
+  missing master or missing `icon` layer → **3**; toolchain → **8**.
+* **`check`** is **native** (no Python) and validates the tree against its manifest: `missing`,
+  `size`, `alpha`, `manifest`, `master`, `binary` (warn off darwin) findings; any finding → **3**,
+  else **0**. `--json` → `{dir, ok, files[], findings[], counts}`.
+* **`install`** copies per target into `Solar2D/` (`Images.xcassets/AppIcon.appiconset`,
+  `AndroidResources/res/…`, `mySplashScreen.png`, `Launch*.png`, `Icon-osx.icns`,
+  `Icon-win32.ico`). Identical files are `skipped`; differing ones are listed and **3** without
+  `--force`. `values.xml` is patched **only** at the `ic_launcher_background` colour; everything
+  else is preserved. Not a project → **9**.
+
+### 29.6 Host additions
+
+One field, **implemented**: `kwik.image.info(path)` returns **`alpha` (bool)** so the App Store
+alpha rule is checked natively (shared pixel walk with `colours`; `colours=false` still reports it). Everything else reuses `kwik.resource.read`, `kwik.fs.*` and `shell.run`. No new Go file,
+no new dependency, no new embedded binary.
+
+### 29.7 Errors and flags
+
+SPEC §13 unchanged: **1** usage, **3** conflict/finding, **8** Python/`psd_tools`/`Pillow`/`iconutil`
+failure, **9** not a project, **10** post-generation verification mismatch. All four verbs take
+`--json`; `new`/`render`/`install` take `--dry-run` and `--force`; `--project` is the usual path
+override. `doctor`'s Python line names `kwik icon` too, and adds `iconutil` (darwin) as a warn.
+
+---
+
+## 30. The optional toolchain (`kwik doctor`, `kwik setup`)
+
+Four tools sit outside the backend and outside a book build. None of them is a prerequisite, and
+none is on the path to a finished book — but each is needed by *some* command, so both commands
+name them instead of letting a command fail later. This section is the contract; the site-facing
+wording is `kwik5-siteground/docs/guides/01-install.md` § "The toolchain `kwik setup` asks about",
+and the rules are `media-requirements.md` REX.3c (the rule) and REX.3a (the boundary it must not
+cross).
+
+**Status: implemented (2026-11-24).** Command `lua/commands/setup.lua`, catalog + probes + install
+plans in `lua/lib/toolchain.lua`, `kwik doctor` extended in place, `shell.which_path` added.
+Tests: `test/go/toolchain_test.go` (pinned catalog, plans, block text), `test/internal/setup/`.
+
+### 30.1 Decision changes
+
+| # | decision |
+|---|---|
+| **D-P** | **A present-but-wrong tool is not ✓.** `ffmpeg -encoders` decides whether `ogv` is available (RVC.3b), so an `ffmpeg` without a theora encoder is reported as *wrong*, with the reason — never as "ffmpeg ✓". Doctor probes, it does not assume. |
+| **D-Q** | **Setup never escalates privileges** (REX.3a applied to the toolchain). An "install it now" answer exists only where the install needs no privileges — Homebrew, `winget`, and Python into `~/.kwik/venv`. Where it would need root (`apt`, `dnf`, `pacman`) the exact block is **printed** and the run stops there: no menu entry executes it, no password is asked, nothing is piped to a shell, and the check is not retried. |
+| **D-R** | **`~/.kwik/venv` is the only Python kwik installs into.** Never `pip --user`, never the system interpreter; `doctor` prefers the venv over `PATH` and says which one it used. |
+| **D-S** | **A missing tool is always skippable.** No tool here is needed to build, render or run a book, so `skip` is a first-class answer even on a locked-down machine. That asymmetry with a missing *model weight* (which fails a locked-down setup, REX.3b) is deliberate. |
+
+### 30.2 The catalog
+
+`lua/lib/toolchain.lua` `M.TOOLS`, in this order — doctor prints it in this order and setup asks in
+this order.
+
+| tool | what it gates | probe | without it |
+|---|---|---|---|
+| **ffmpeg** | `kwik record`, `ogv` output | `command -v ffmpeg`, `ffmpeg -version`, **`ffmpeg -encoders`** for `theora` | `record` exits 3 with the frames kept; `ogv` refuses |
+| **ffprobe** | durations in the `kwik asset` HTML report | `command -v ffprobe`, `ffprobe -version` | the report omits durations, with a warning |
+| **python3** + `psd-tools pillow pyyaml numpy` | `kwik psd new`, `kwik icon` | `~/.kwik/venv/bin/python3` (**preferred**), else `python3`/`python` on `PATH`; `<interp> --version`; one `-c "import <module>"` per package | both exit **8** with the pip line to run |
+| **iconutil** (macOS only) | the `.icns` half of `kwik icon` | `command -v iconutil` | the iconset is kept and the `.icns` is skipped |
+
+A probe entry is `{ id, status, reason, path, version, source, theora, missing_packages, gates }`
+with **`status` ∈ `ok` | `missing` | `wrong`**. `wrong` is what REX.3c is about, and its `reason`
+says why: `no-theora`, `no-packages`, or `no-run` (on `PATH` but did not run). Python also reports
+`source = "venv" | "path"`, which is the "say which interpreter you used" half of D-R.
+
+### 30.3 `kwik doctor` (read-only)
+
+Doctor installs nothing. Each tool is one check row, printed beside the command it gates
+(`gates:` is a note), and a warn rather than a fail: no tool here is a prerequisite, so the exit
+code stays reserved for things that really fail (`git`, the Simulator, the project, the release).
+The `python3` row keeps its name, and `ffmpeg`, `ffprobe`, `iconutil` are added to it — one block,
+extended, not a second parallel one.
+
+`--json` carries them twice, both additive to the existing document:
+
+* `checks[]` — the usual `{name, status, message, notes}`, one per tool;
+* `tools[]` — `toolchain.report(...)`: the precise `{id, status, reason, path, version, source,
+  theora, missing_packages, gates}`, where `status` is `ok`/`missing`/`wrong` and not doctor's
+  warn. `ok = false` and `failures` are unchanged, so a theora-less ffmpeg does not turn a
+  healthy install into exit 2.
+
+### 30.4 `kwik setup`
+
+```
+kwik setup [--tools=install|print|skip] [--print-install] [--json]
+```
+
+`ask` is the default. It probes, reports what is fine, and asks about each tool that is not — one
+question per tool, the site's wording:
+
+```
+  ffmpeg is not installed — `kwik record` and `ogv` output need it.
+
+  ▸ 1  install it now    brew install ffmpeg-full          (no sudo)
+    2  print the command, I'll run it
+    3  skip — record and ogv stay unavailable; everything else works
+```
+
+* **`install it now` exists only for an executable plan.** `M.install(id, platform, …)` returns
+  `kind = "exec"` (`steps` may run) or `kind = "print"` (`steps` is empty and nothing runs):
+  `brew install ffmpeg-full` (darwin), `winget install Gyan.FFmpeg` (windows), and
+  `python3 -m venv ~/.kwik/venv && ~/.kwik/venv/bin/pip install psd-tools pillow pyyaml numpy`.
+  Linux, and darwin/windows without their manager, are print-only.
+* **The root block is printed, not run** (REX.3a), exactly:
+
+  ```
+  ffmpeg is not installed, and installing it here needs root.
+  Run this, then `kwik doctor` will see it:
+
+      sudo apt install ffmpeg
+  ```
+
+  The manager is the one on `PATH` (`apt-get` → `sudo apt install ffmpeg`, `dnf`, `pacman`).
+  `toolchain.block()` is the single source of that text and `test/go/toolchain_test.go` pins it
+  byte for byte — the block that is printed is the block we test.
+* **`skip`** installs nothing, says what degrades (the catalog's `skip` line), and the command
+  that needs the tool fails exactly as documented. Nothing else changes.
+* **`--print-install`** is `--tools=print`: every block, nothing run, exit 0. Combined with
+  `--tools=install` it is a usage error (**1**) rather than a silent choice.
+* **`KWIK_NO_DOWNLOADS=1` means `skip`**, whatever the flag said (`--tools=install` is downgraded
+  with a warning). A machine that cannot answer (`stdin` at EOF) skips too.
+* **One question per install, not per tool.** ffprobe ships with ffmpeg and the Python packages
+  come with the venv, so an identical command is asked once; the other tool is reported `covered`.
+* `--json` returns `{mode, platform, venv, present[], tools[], installed, printed, skipped, failed,
+  covered, exit}`: `present` holds the ids that needed no question, `tools[]` the ones that did.
+  Each record is `{id, status, reason, action, command, kind, path, version, block?}`, and `block` is
+  the printed text (so `--json` keeps stdout to the document alone).
+
+Exit codes (§13): **0** done (including "everything was skipped"), **1** usage — and
+`--tools=install` on a machine whose installs all need root, which prints the block instead of
+running it, the same "printed, nothing run" answer `setup --docker` gives (REX.3a) — **8** when an
+install step failed (the failing step and its output are printed; the tool stays missing).
+
+**Scope note.** This section is the toolchain half of `setup` only. The backend half (Guaardvark /
+ComfyUI, `--native`/`--docker`, the weight menu, `--cloud-only`, `--remove`) is specified in
+`media-requirements.md` REX.3–REX.6 and is **not built**: `kwik setup` with no backend flags asks
+about these four tools and nothing else, and `--tools`/`--print-install` are the only flags it
+takes until that lands.
+
+### 30.5 Host additions
+
+None. The probes reuse `kwik.exec` and the file system; the one library change is
+`lib.shell.which_path(name)` (the path, not just a boolean) so doctor can name the interpreter and
+the plans can quote the binary they run.
+
+### 30.6 Tests
+
+`test/go/toolchain_test.go` — pinned: the catalog and its order; the venv path; a theora-less
+ffmpeg as `wrong`/`no-theora`; python packages as `wrong`/`no-packages` with the missing names;
+iconutil only on darwin; the seven platform plans (exec vs print, and that a print-only plan has no
+steps); the root block's exact text; the print-only menu has no "install it now"; the venv command
+never touches the system interpreter; and, at the command level, `--print-install`, the linux
+`--tools=install` exit 1 with nothing executed, brew actually run when it may be, exit 8 on a
+failed step, `KWIK_NO_DOWNLOADS=1`, and the `--json` document. `test/internal/setup/` covers the
+command surface through the real dispatcher. The apt/winget branches are driven on any host through
+`KWIK_TEST_TOOLCHAIN_PLATFORM` (the same pattern as `KWIK_TEST_RELEASE_API`).
+
+## 31. The book's seal (`kwik provenance`, `kwik verify`)
+
+Status: **implemented, local only** (2026-11-25) — `lua/lib/seal.lua`,
+`lua/commands/provenance.lua`, `lua/commands/verify.lua`, `host/crypto.go`,
+`host/hashtree.go`, `test/internal/provenance/`. The cloud half (`attest`, `anchor`) is
+**refused with exit 1 and a next command**, not stubbed.
+
+Design: `kwik5-siteground/docs/provenance-plan.md` (phases R0–R5) and
+`docs/guides/08-provenance.md`. Vocabulary: the file is a **provenance document**, each
+signature is an **attestation**, and *seal* is what we call the result. Never "receipt" —
+that asserts a transaction between two parties, collides with 領収書, and the local
+signature has no counterparty.
+
+### 31.1 The three local verbs
+
+| verb | does |
+|---|---|
+| `build [<dir>] [--out <file>] [--include <glob>] [--exclude <glob>] [--no-sign] [--json]` | hash the tree, write `<dir>/book.provenance.json`, sign with the device key |
+| `verify <file> [--dir <root>] [--no-files] [--json]` (also `kwik verify <file>`) | re-hash what is on disk, check the signature, report per artifact |
+| `link` / `unlink` `[<dir>]` | add or remove `holder` — a **public key**, never a name — and re-sign |
+| `attest` `[<dir>] [--endpoint] [--key] [--json]` | POST the *subject* payload to `/v1/attest`, write `book.provenance.cloud.json`, record it in the local document's `attests`, re-sign (§31.8) |
+| `anchor` `[<dir>] [--endpoint] [--key]` | submit the one 32-byte leaf to `/v1/anchors/leaf`; the only bytes that ever leave |
+| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact — opt-in, because it prints a name into the book (§31.9) |
+
+### 31.2 The document
+
+```json
+{ "v": 1, "book_id": "bk_…", "issued_at": "…", "issuer": "kwik",
+  "pipeline": { "kwik": "0.10.0" },
+  "scope": { "exclude": ["..."] },
+  "artifacts": [ { "role": "Solar2D/main.lua", "sha256": "…", "bytes": 12, "source": "assembly" } ],
+  "seal": { "alg": "ed25519", "kid": "local-…", "pub": "…", "sig": "…" } }
+```
+
+- **`seal.pub` travels inside the document.** That is why a seal verifies on another machine with
+  no key store, no account and no network; `kid` is derived from the public key, so a new machine
+  is a new kid and old documents still verify.
+- **`scope`** records what the seal does *not* cover. A document that silently skipped files would
+  be weaker than none; the count is only meaningful beside the patterns.
+- **`book_id`** is deterministic: `sha256` over the `role:sha256` lines in role order, truncated.
+  Re-sealing the same bytes yields the same id, so an anchor stays meaningful.
+- **Never** a manuscript, prompt, scene text, cast name, email or wallet: only hashes, roles,
+  versions, a timestamp and (opt-in) a public key.
+
+### 31.3 What is signed
+
+The **canonical form** (`kwik.json_canonical`, RFC 8785 subset) of the document *without* `seal`
+and `anchor`. Not the file bytes: a seal that has been pretty-printed by an editor must still
+verify, and the same canonical bytes must be reproducible in another language.
+
+### 31.4 The device key
+
+`<support dir>/keys/device.json`, mode 0600, created on first `build`, never uploaded. No
+passphrase and no keychain: the threat model is "did this book change after it was built", not
+"who stole the laptop". There is no revocation story, because there is no authority — a self-signed
+document says so on every verify (`issuer kwik`).
+
+### 31.5 Two limits worth knowing
+
+- **Not reproducible-by-rebuild.** The document says where the bytes came from; it does not promise
+  a second build produces identical bytes (PSDs carry timestamps).
+- **A seal is not authorship.** `verify` prints that sentence on purpose: the hash is evidence about
+  production, not ownership.
+
+### 31.6 Exit codes
+
+`0` verified · `1` usage or an unbuilt verb · `4` `--anchor` (the daily manifest is the cloud's,
+phase R4) · `11` verification found a problem (a hash differs, a file is missing, the signature is
+invalid, or the document was edited after sealing). §13 carries `11`.
+
+### 31.8 The two documents, and why the order matters
+
+`attest` sends the *subject payload* (`lib/seal.lua` `subject_payload`: the document without `seal`,
+`anchor` **and** `attests`), because `attests` is derived state added after the cloud answers —
+including it would make the binding circular. The cloud signs a document carrying
+`subject.doc_sha256` = the digest of exactly that payload; the CLI checks it before writing, adds
+`attests = [{doc_sha256 = <digest of the cloud document>}]` to the local document and re-signs.
+`kwik verify` then checks both directions: the cloud's subject must be this document, and every
+render row the cloud signed must appear here with `source = "render"` and the same digest.
+
+Two algorithms, both required: the local issuer signs **Ed25519** (Go), the cloud signs **ES256**
+(WebCrypto, raw `r‖s` — not DER). `verify_seal` dispatches on `seal.alg` and refuses an unknown one.
+
+### 31.9 Anchors
+
+`anchor` submits `sha256("kwik-provenance/v1" ‖ canonical payload)` — one leaf, 32 bytes, and the only
+thing that leaves the machine. `verify --anchor --base-url <deployment>` fetches
+`/.well-known/kwik-anchors/<day>.json` for the document's issue day, the two days before it and the
+seven after (a leaf submitted today lands in the *next* nightly manifest, and a book sealed just
+before midnight can land in the previous one), **recomputes** the RFC 6962 root from the manifest's own
+`leaves`, and compares it to the manifest's `root` before looking for this leaf. Exit `0` when found,
+`4` when no fetched day contains it — never `0` for a timestamp that could not be checked, and a
+manifest whose root does not recompute is a verification failure (`11`: "do not trust that day").
+
+The manifest is built by the cloud's own cron and written through its bucket binding
+(`api/src/anchor.ts`); `ots` remains the only external step, and it is the timestamp rather than the
+manifest.
+
+### 31.7 The registry constraint that shaped the host surface
+
+A Lua walk that called three host primitives per file overflowed gopher-lua's registry at about
+2,700 files — an ordinary size for a book with page assets — and the same happened to a Lua loop
+building the `book_id` over that many artifacts. So `kwik.fs.hash_tree`, the `key` it returns and
+`kwik.crypto.tree_key` exist: the traversal and the identity computation are one host pass each,
+and the Lua side keeps only policy (which patterns, what `scope` records, how the document is
+assembled and signed). `--include 'dir/**'` is the one glob form a seal needs.
