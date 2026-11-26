@@ -3346,10 +3346,11 @@ command surface through the real dispatcher. The apt/winget branches are driven 
 
 ## 31. The book's seal (`kwik provenance`, `kwik verify`)
 
-Status: **implemented, local only** (2026-11-25) — `lua/lib/seal.lua`,
-`lua/commands/provenance.lua`, `lua/commands/verify.lua`, `host/crypto.go`,
-`host/hashtree.go`, `test/internal/provenance/`. The cloud half (`attest`, `anchor`) is
-**refused with exit 1 and a next command**, not stubbed.
+Status: **implemented, local and against the stage cloud** (2026-11-26) — `lua/lib/seal.lua`,
+`lua/lib/assembly.lua`, `lua/commands/provenance.lua`, `lua/commands/verify.lua`, `host/crypto.go`,
+`host/hashtree.go`, `test/internal/provenance/` (28 specs). Every verb runs: `build`, `verify`, `link`,
+`unlink`, `colophon`, `attest`, `anchor`, `publish` and `withdraw`. The cloud verbs talk to the stage
+deployment; production has no attestation key, so its `/v1/attest` answers 503.
 
 Design: `kwik5-siteground/docs/provenance-plan.md` (phases R0–R5) and
 `docs/guides/08-provenance.md`. Vocabulary: the file is a **provenance document**, each
@@ -3357,16 +3358,18 @@ signature is an **attestation**, and *seal* is what we call the result. Never "r
 that asserts a transaction between two parties, collides with 領収書, and the local
 signature has no counterparty.
 
-### 31.1 The three local verbs
+### 31.1 The verbs
 
 | verb | does |
 |---|---|
 | `build [<dir>] [--out <file>] [--include <glob>] [--exclude <glob>] [--no-sign] [--json]` | hash the tree, write `<dir>/book.provenance.json`, sign with the device key |
 | `verify <file> [--dir <root>] [--no-files] [--json]` (also `kwik verify <file>`) | re-hash what is on disk, check the signature, report per artifact |
-| `link` / `unlink` `[<dir>]` | add or remove `holder` — a **public key**, never a name — and re-sign |
+| `link` / `unlink` `[<dir>]` | add or remove `holder` — a **public key**, never a name — and re-sign. Local: `unlink` makes no network call, so a club-index listing survives it until `withdraw` |
+| `publish` `[<dir>] [--endpoint] [--key]` | list a sealed book in the club index: `POST /v1/club/index` with the book id, `holder.pk` and the leaf. Refuses without a holder key, naming `kwik provenance link`; `409 club_full` is refused with the waitlist hint |
+| `withdraw` `<bk_…> [--endpoint] [--key]` | `DELETE /v1/club/index/<book>`: the listing goes, the seat count drops, and the document plus its receipts keep verifying |
 | `attest` `[<dir>] [--endpoint] [--key] [--json]` | POST the *subject* payload to `/v1/attest`, write `book.provenance.cloud.json`, record it in the local document's `attests`, re-sign (§31.8) |
 | `anchor` `[<dir>] [--endpoint] [--key]` | submit the one 32-byte leaf to `/v1/anchors/leaf`; the only bytes that ever leave |
-| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact — opt-in, because it prints a name into the book (§31.9) |
+| `colophon` `[<dir>] --name <credit> [--title] [--imprint] [--edition]` | write `page/colophon.{json,txt}` and journal it as an `assembly` artifact with its tool digest and **no** derivation edge — opt-in, because it prints a name into the book (`membership-model.md` §2c) |
 
 ### 31.2 The document
 
@@ -3415,6 +3418,10 @@ phase R4) · `11` verification found a problem (a hash differs, a file is missin
 invalid, or the document was edited after sealing). §13 carries `11`.
 
 ### 31.8 The two documents, and why the order matters
+
+The cloud issuer signs with **ES256** under the key `cloud-2026-11` on stage (the live
+`/.well-known/provenance-keys.json` is the check); rotation adds a new `kid` to that list rather than
+replacing one, so a document signed last month still verifies.
 
 `attest` sends the *subject payload* (`lib/seal.lua` `subject_payload`: the document without `seal`,
 `anchor` **and** `attests`), because `attests` is derived state added after the cloud answers —

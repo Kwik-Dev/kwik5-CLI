@@ -298,7 +298,8 @@ local function relink(ctx, link)
   if link then
     log.ok("linked %s", path)
     log.note("holder    %s (a public key — no name, no email)", seal.kid(pk))
-    log.note("what this reveals: that books carrying this key are yours. `kwik provenance unlink` withdraws it")
+    log.note("what this reveals: that books carrying this key are yours. `unlink` removes it from your document; "
+      .. "`kwik provenance withdraw <bk_…>` removes a club-index listing")
   else
     log.ok("unlinked %s", path)
     log.note("the document was re-issued and re-signed; previously anchored days keep their hash and prove nothing")
@@ -373,7 +374,12 @@ local function colophon(ctx)
         role = file.role,
         sha256 = digest.sha256,
         tool = { name = "kwik provenance colophon", version = kwik.host_version() },
-        derived_from = { kwik.crypto.sha256(seal.subject_payload(doc)) },
+        -- No edge. It used to record `sha256(subject_payload(doc))`, the digest of the *unsigned*
+        -- document — which can never be an artifact hash, so every book with a colophon failed
+        -- verification with "chain BROKEN at page/colophon.json" without anything being edited. The page
+        -- is generated from the book's metadata, not from artifact bytes, so it has no derivation to
+        -- declare; its tool digest is what makes it checkable.
+        derived_from = {},
       })
     end
   end
@@ -451,7 +457,7 @@ local function publish(ctx)
     local body = res.body or {}
     log.failure(res.status == 409 and 1 or 4,
       "publish failed: " .. tostring(body.message or body.error or ("HTTP " .. tostring(res.status))),
-      "kwik provenance unlink   (withdraw a book), or ask to join the waitlist")
+      "kwik provenance withdraw <bk_…>   (frees a seat), or ask to join the waitlist")
   end
   log.ok("listed %s", doc.book_id)
   log.note("handle    %s…", tostring(doc.holder.pk):sub(1, 16))

@@ -420,8 +420,13 @@ function M.test_a_colophon_page_is_sealed_and_editing_it_breaks_the_chain()
   end
   lunatest.assert_true(roles["page/colophon.json"] ~= nil, "the colophon JSON must be sealed")
   lunatest.assert_true(roles["page/colophon.txt"] ~= nil, "the colophon text must be sealed")
-  -- The page the seal itself claims is an artifact with an edge back to the document it describes.
-  lunatest.assert_true(roles["page/colophon.json"].derived_from ~= nil)
+  -- No derivation edge: the page is generated from metadata, not from artifact bytes. This assertion is
+  -- the regression pin for a real defect — the record used to carry the digest of the unsigned document,
+  -- which can never be an artifact hash, so every colophon book verified as "chain BROKEN" untouched.
+  lunatest.assert_equal(0, #roles["page/colophon.json"].derived_from)
+
+  -- …and the untouched book must verify, which the old assertion never checked.
+  lunatest.assert_equal(0, (S.json({ "verify", S.path("book.provenance.json") })))
 
   -- Editing the printed page after the fact is the one thing that must not pass quietly.
   kwik.fs.write(S.path("page/colophon.txt"), "A. Author\nrewritten after the fact\n")
