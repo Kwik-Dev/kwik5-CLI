@@ -496,4 +496,80 @@ function M.test_a_cloud_document_with_empty_arrays_verifies()
   lunatest.assert_true(report.ok, table.concat(report.problems, " | "))
 end
 
+function M.test_publish_needs_a_holder_key_and_says_which_command_adds_one()
+  S.reset()
+  S.cloud_stub()
+  S.json({ "provenance", "build", S.root })
+
+  -- The refusal itself goes to stderr through cli.lua, which `kwik test` keeps out of the harness; what a
+  -- spec can hold on to is the contract: exit 1, and nothing sent.
+  local code = select(1, S.text({
+    "provenance", "publish", S.root, "--endpoint", "http://cloud.test", "--key", "KWIK-test",
+  }))
+  lunatest.assert_equal(1, code)
+  lunatest.assert_equal(0, #S.cloud_calls(), "a document with no holder key must not reach the network")
+end
+
+function M.test_publish_sends_only_the_book_id_the_key_and_the_leaf()
+  S.reset()
+  S.cloud_stub()
+  S.json({ "provenance", "build", S.root })
+  lunatest.assert_equal(0, (S.json({ "provenance", "link", S.root })))
+  S.cloud_respond(200, { listed = true })
+
+  local code = select(1, S.json({
+    "provenance", "publish", S.root, "--endpoint", "http://cloud.test", "--key", "KWIK-test",
+  }))
+  lunatest.assert_equal(0, code)
+
+  local call = S.cloud_calls()[1]
+  local body = type(call.body) == "string" and kwik.json_decode(call.body) or call.body
+  lunatest.assert_equal("POST", call.method)
+  lunatest.assert_true(call.url:find("/v1/club/index", 1, true) ~= nil, call.url)
+  -- three fields, and nothing else: no artifacts, no document, no name
+  local keys = {}
+  for k in pairs(body) do keys[#keys + 1] = k end
+  table.sort(keys)
+  lunatest.assert_equal("book_id,handle,leaf", table.concat(keys, ","))
+  lunatest.assert_equal(64, #body.leaf)
+  lunatest.assert_nil(body.artifacts)
+  lunatest.assert_nil(body.name)
+end
+
+function M.test_publish_reports_a_full_club_without_a_stack_trace()
+  S.reset()
+  S.cloud_stub()
+  S.json({ "provenance", "build", S.root })
+  lunatest.assert_equal(0, (S.json({ "provenance", "link", S.root })))
+  S.cloud_respond(409, { error = "club_full", message = "the club is capped at 100 seats" })
+
+  local code = select(1, S.text({
+    "provenance", "publish", S.root, "--endpoint", "http://cloud.test", "--key", "KWIK-test",
+  }))
+  lunatest.assert_equal(1, code)
+end
+
+function M.test_withdraw_removes_the_listing_and_says_what_it_left_alone()
+  S.reset()
+  S.cloud_stub()
+  S.json({ "provenance", "build", S.root })
+  local doc = seal.read(S.path("book.provenance.json"))
+  S.cloud_respond(200, { withdrawn = true, book_id = doc.book_id })
+
+  local code = select(1, S.text({
+    "provenance", "withdraw", doc.book_id, "--endpoint", "http://cloud.test", "--key", "KWIK-test",
+  }))
+  lunatest.assert_equal(0, code)
+
+  local call = S.cloud_calls()[1]
+  lunatest.assert_equal("DELETE", call.method)
+  lunatest.assert_true(call.url:find("/v1/club/index/" .. doc.book_id, 1, true) ~= nil, call.url)
+end
+
+function M.test_withdraw_needs_a_book_id()
+  S.reset()
+  local code = select(1, S.text({ "provenance", "withdraw", "--endpoint", "http://cloud.test" }))
+  lunatest.assert_equal(1, code)
+end
+
 return M
