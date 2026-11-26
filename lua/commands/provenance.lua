@@ -5,7 +5,7 @@
 -- *attestation*, and "seal" is what we call the result — never "receipt", which asserts a
 -- transaction between two parties and collides with 領収書 (a payment receipt).
 --
--- Three of these verbs exist and are local-only:
+-- Five of these verbs exist and are local-only:
 --
 --   build [dir]      hash the tree, write <dir>/book.provenance.json, sign with the device key
 --   verify <file>    re-hash what is on disk, check the signature, report per artifact
