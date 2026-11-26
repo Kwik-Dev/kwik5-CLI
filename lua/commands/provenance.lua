@@ -39,11 +39,14 @@ local USAGE = {
   "       kwik provenance unlink [<dir>]",
   "       kwik provenance attest [<dir>] [--endpoint <url>] [--json]",
   "       kwik provenance anchor [<dir>] [--endpoint <url>] [--json]",
+  "       kwik provenance publish [<dir>] [--endpoint <url>]      list this book in the club index",
+  "       kwik provenance withdraw <bk_…> [--endpoint <url>]     remove a listing",
   "",
   "  build     hash everything under <dir>, write book.provenance.json, sign it locally",
   "  verify    re-hash the files and check the signature; 0 ok, 11 found a problem",
   "  attest    ask the cloud for its half (render hashes only); writes book.provenance.cloud.json",
   "  anchor    submit the one 32-byte leaf; the manifest publishes it unchanged",
+  "  publish   list a sealed book in the club index (needs `link` first); withdraw removes it",
   "  colophon  write the credits page (奥付) that prints the seal; printed in the book, so opt-in",
   "  link      publish your public key as `holder` so a book can count towards a membership",
   "  unlink    remove `holder` and re-sign",
@@ -382,6 +385,79 @@ local function colophon(ctx)
   return 0
 end
 
+-- ── publish / withdraw: the club index ─────────────────────────────────────────
+
+-- The one public place a member's key may appear. Publishing sends three things — the opaque book id, the
+-- `holder.pk` the document already carries, and its leaf (already public in the manifest) — and nothing
+-- else. Withdrawing removes the listing; the document and its receipts are untouched, which is what "a
+-- member who unlinks disappears and their book still verifies" has to mean.
+local function club_key(ctx)
+  local cloudconf = require("lib.cloud")
+  local key = ctx.flags.key or (cloudconf.load() and cloudconf.load().key) or ""
+  if key == "" then
+    log.failure(4, "no licence key: the index cannot tell whose listing this is",
+      "kwik cloud login   (the key is the identity, D4)")
+  end
+  return key
+end
+
+local function withdraw(ctx)
+  local book = ctx.positional[1]
+  if type(book) ~= "string" or not book:match("^bk_%x+$") then
+    log.failure(1, "withdraw needs the book id", "kwik provenance withdraw bk_… [--endpoint <url>]")
+  end
+  local cloudconf = require("lib.cloud")
+  local res = cloudconf.request("/v1/club/index/" .. book, {
+    method = "DELETE", key = club_key(ctx), endpoint = ctx.flags.endpoint,
+  })
+  if not res.ok then
+    local body = res.body or {}
+    log.failure(res.status == 404 and 1 or 4,
+      "withdraw failed: " .. tostring(body.message or body.error
+        or (res.offline and ("cannot reach " .. cloudconf.endpoint())) or ("HTTP " .. tostring(res.status))),
+      "the listing may already be withdrawn: curl " .. cloudconf.endpoint() .. "/v1/club/index")
+  end
+  log.ok("withdrawn %s", book)
+  log.note("the document and its receipts are untouched: only the listing is gone")
+  return 0
+end
+
+local function publish(ctx)
+  local target = ctx.positional[1] or "."
+  local path = target
+  if kwik.fs.is_dir(target) then
+    path = target:gsub("/+$", "") .. "/" .. seal.DOC_NAME
+  end
+  if not kwik.fs.exists(path) then
+    log.failure(1, "no seal at " .. path, "run `kwik provenance build` there first")
+  end
+  local doc, err = seal.read(path)
+  if not doc then log.failure(1, tostring(err), "kwik verify " .. path) end
+
+  local cloudconf = require("lib.cloud")
+  local key = club_key(ctx)
+
+  if type(doc.holder) ~= "table" or type(doc.holder.pk) ~= "string" then
+    log.failure(1, "this document carries no holder key, so there is nothing to list",
+      "kwik provenance link   (it adds holder.pk — a public key, never your name)")
+  end
+
+  local res = cloudconf.request("/v1/club/index", {
+    method = "POST", key = key, endpoint = ctx.flags.endpoint,
+    body = { book_id = doc.book_id, handle = doc.holder.pk, leaf = seal.leaf(doc) },
+  })
+  if not res.ok then
+    local body = res.body or {}
+    log.failure(res.status == 409 and 1 or 4,
+      "publish failed: " .. tostring(body.message or body.error or ("HTTP " .. tostring(res.status))),
+      "kwik provenance unlink   (withdraw a book), or ask to join the waitlist")
+  end
+  log.ok("listed %s", doc.book_id)
+  log.note("handle    %s…", tostring(doc.holder.pk):sub(1, 16))
+  log.note("this is the only thing the club page can count; `kwik provenance withdraw` removes it")
+  return 0
+end
+
 -- ── anchor: one 32-byte leaf ───────────────────────────────────────────────────
 
 local function anchor_leaf(ctx)
@@ -545,6 +621,8 @@ function M.run(ctx)
   if verb == "attest" then return attest(ctx) end
   if verb == "colophon" then return colophon(ctx) end
   if verb == "anchor" then return anchor_leaf(ctx) end
+  if verb == "publish" then return publish(ctx) end
+  if verb == "withdraw" then return withdraw(ctx) end
 
   return usage()
 end
