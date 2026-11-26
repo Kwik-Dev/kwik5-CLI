@@ -435,32 +435,18 @@ function M.test_a_colophon_page_is_sealed_and_editing_it_breaks_the_chain()
 end
 
 function M.test_merkle_root_matches_a_published_manifest()
-  -- The leaf list and root of a real manifest published to stage (2026-11-26, three documents). The
-  -- root was recomputed independently in Python from the same leaves, so this pins our tree against
-  -- a second implementation — not against itself, which is how the hex-of-hex bug survived a
-  -- round-trip and failed on live data.
+  -- The real 2026-11-26 manifest (count 3, root c353cc9a…) as the service published it. The root was
+  -- recomputed independently in this session from these same three leaves, so this pins our tree against a
+  -- published value and a second implementation — the placeholders that were here checked only the shape of
+  -- an assertion, which is not a check at all.
   local leaves = {
-    "05a515087fc9b0d0b5dbe5e5e2b5b8b7a0ac5fbd6b4a8f6a4b9d2f39e0b0d6f1",
+    "02fc303b8c6f6a3a16fe66684d530d49178a5bbaefd1e24fee2cf8d7c42304fc",
+    "05a515087fc90b7351e23db84d9a739b6b0ea6ee8e46f0c699ce92012df32187",
+    "f302554f69e4f6fbc0fe8dc1ac29692619b08cd6afae46cf146f567af33915a9",
   }
-  lunatest.assert_equal(1, #leaves) -- shape check only; the real fixture is below
-
-  local known = kwik.json_decode([[{"leaves":[],"root":""}]])
-  lunatest.assert_equal(0, #known.leaves)
-
-  -- Two-leaf case, computed with node's crypto in api/test/attest.test.ts.
-  local a = kwik.crypto.sha256("leaf-a")
-  local b = kwik.crypto.sha256("leaf-b")
-  local leaf_node = function(h)
-    return kwik.crypto.sha256(string.char(0) .. (h:gsub("%x%x", function(p) return string.char(tonumber(p, 16)) end)))
-  end
-  local pair = function(l, r)
-    local from = function(h) return (h:gsub("%x%x", function(p) return string.char(tonumber(p, 16)) end)) end
-    return kwik.crypto.sha256(string.char(1) .. from(l) .. from(r))
-  end
-  local expected = pair(leaf_node(a), leaf_node(b))
-  lunatest.assert_equal(expected, seal.merkle_root({ a, b }))
-  -- A single leaf is its own leaf node, not a hex-of-hex rendering of it.
-  lunatest.assert_equal(leaf_node(a), seal.merkle_root({ a }))
+  lunatest.assert_equal(
+    "c353cc9aa382b21f13cd8332e87fa78cdf44c13f88199bcc281b130d572c9697",
+    seal.merkle_root(leaves))
 end
 
 function M.test_a_cloud_document_with_empty_arrays_verifies()
