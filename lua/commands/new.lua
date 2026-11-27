@@ -251,7 +251,7 @@ function M.run(ctx)
   local exporter_file = nil
   if with_exporter then
     log.step("downloading the Photoshop exporter")
-    local result, err = kwik.http.download(release.EXPORTER_URL, dir .. "/UXP/" .. release.EXPORTER_NAME)
+    local result, err = release.download_exporter(dir .. "/UXP/" .. release.EXPORTER_NAME)
     if result then
       exporter_file = "UXP/" .. release.EXPORTER_NAME
       log.ok("saved %s (%d bytes)", exporter_file, result.bytes)

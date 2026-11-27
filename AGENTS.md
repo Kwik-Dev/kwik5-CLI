@@ -139,6 +139,21 @@ Linux is unsupported (SPEC §12).
 
 ## Gotchas
 
+- **Multi-assignment is not PUC Lua's.** This is **gopher-lua**, and it assigns a
+  `a, b = x, y` list **left to right**, so the classic swap idiom is wrong here:
+
+  ```lua
+  channel, spec = "plugin", channel   -- WRONG: spec gets "plugin"
+  local opts = channel                -- right: be explicit
+  channel, spec = "plugin", opts
+  ```
+
+  PUC Lua evaluates every right-hand side *before* assigning, so the first form
+  swaps there and silently loses a value here. It cost an hour in
+  `lib/release.lua:resolve()` (`--tag` stopped pinning a release because the
+  options table was overwritten with the channel name). When a multi-assign reads
+  a variable it also writes, use a temporary.
+
 - **The LSP reports hundreds of false-positive "lua Lua Syntax Check" errors on
   `.go` files** (`go.mod`, `cmd/kwik/main.go`, `host/*.go`, `test/go/*_test.go`). The Lua
   language server is mis-parsing Go as Lua. Ignore every diagnostic whose path ends

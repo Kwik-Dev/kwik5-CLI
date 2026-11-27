@@ -7,15 +7,19 @@ import (
 	lua "github.com/yuin/gopher-lua"
 )
 
-// TestResourceRead: kwik.resource.read returns the embedded share/ resource and
+// TestResourceRead: kwik.resource.read returns an embedded share/ resource and
 // reports a diagnosed miss (nil, err) for an unknown name, an escaping name and
-// an empty name. The bundled create_layered_psd.py is what `kwik psd new`
-// extracts, so its presence and non-emptiness are the contract (SPEC.md §4.1).
+// an empty name.
+//
+// The file probed is the embedded PSD writer, which lives in the script set
+// (`share/scripts/`, D19) rather than at the bundle root: `kwik psd new` and
+// `kwik script run` both reach it through the manifest, so its presence and
+// non-emptiness under that name are the contract (SPEC.md §4.1, §27.4).
 func TestResourceRead(t *testing.T) {
 	L := newLuaState(t)
 
 	err := L.DoString(`
-		local content, cerr = kwik.resource.read("create_layered_psd.py")
+		local content, cerr = kwik.resource.read("scripts/create_layered_psd.py")
 		local missing, merr = kwik.resource.read("no-such-resource.txt")
 		local escape, eerr = kwik.resource.read("../embed.go")
 		local empty, zerr = kwik.resource.read("")
@@ -57,17 +61,28 @@ func TestResourceRead(t *testing.T) {
 	}
 }
 
-// TestResourceReadContent pins a recognizable line of the bundled script, so a
-// future change that swaps the file's contents is caught.
+// TestResourceReadContent pins what makes this the *right* writer, so a future
+// change that swaps the file's contents is caught.
+//
+// `create_layered_psd.py` shipped twice: a 188-line copy at the bundle root and
+// the template's 752-line program. They are different programs — only the long
+// one does fit_to, extend (edge|mirror) and the caption scrim — and extracting
+// the short one produced a PSD with no overscan in every book
+// (docs/script-coverage.md §6.1, D19). Pinning `fit_to` and `extend` fails the
+// swap; the old marker (`def create_psd_from_yaml`) existed only in the short
+// copy, so it was pinning the defect.
 func TestResourceReadContent(t *testing.T) {
 	L := newLuaState(t)
 	if err := L.DoString(`
-		local content = kwik.resource.read("create_layered_psd.py")
-		return tostring(content:find("def create_psd_from_yaml", 1, true) ~= nil)
+		local content = kwik.resource.read("scripts/create_layered_psd.py")
+		local has_fit = content:find("fit_to", 1, true) ~= nil
+		local has_extend = content:find('extend not in ("edge", "mirror")', 1, true) ~= nil
+		local has_chroma = content:find("def chroma_key", 1, true) ~= nil
+		return tostring(has_fit and has_extend and has_chroma)
 	`); err != nil {
 		t.Fatalf("lua error: %v", err)
 	}
 	if got := lua.LVAsString(L.Get(-1)); got != "true" {
-		t.Errorf("the bundled script does not define create_psd_from_yaml (got %q)", got)
+		t.Errorf("the embedded PSD writer lacks fit_to/extend/chroma_key — the 188-line copy is back (got %q)", got)
 	}
 }

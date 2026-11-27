@@ -31,6 +31,7 @@ local COMMANDS = {
   record = "commands.recording",
   font = "commands.font",
   psd = "commands.psd",
+  script = "commands.script",
   provenance = "commands.provenance",
   verify = "commands.verify",
   icon = "commands.icon",
@@ -71,6 +72,9 @@ function M.main(argv)
   end
 
   ctx.command = name
+  -- The raw argv, for the one command that forwards arguments verbatim
+  -- (`kwik script run <name> [args…]` needs the script's own flags in order).
+  ctx.argv = argv
 
   local quiet_before = log.is_quiet()
   local ok, result = pcall(function()

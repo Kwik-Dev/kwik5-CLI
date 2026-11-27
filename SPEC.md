@@ -139,7 +139,7 @@ adding a `.lua` file.
 | `kwik.http.download(url, dest, opts)` | progress, optional `sha256` verify, and **resume**: a `<dest>.partial` left by a failed run is continued with a Range request (a server that ignores it restarts); returns `{sha256, bytes, resumed}` |
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
-| `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` (currently `create_layered_psd.py`); a bundle-relative `name`, returning `content \| nil, err` (§27.4) |
+| `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` — the script set (`share/scripts/**`, §32) and the image tools; a bundle-relative `name`, returning `content \| nil, err` (§4.1, §32) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -187,6 +187,7 @@ kwik record [path] [flags]          Record the running Simulator to a video file
 kwik install [path] [flags]         Install/refresh plugin modules and Simulator skins (§27)
 kwik font [list|fetch] [flags]      List or fetch the pinned Google fonts              (§27)
 kwik psd [new|check] <config>       Create a layered PSD from a YAML scene spec        (§27)
+kwik script list|which|run|diff     Inspect or run the embedded pipeline scripts    (§32)
 kwik icon [list|new|render|check|install]  Icon PSDs and every icon image (§29)
 kwik setup [--tools=install|print|skip] [--print-install]  Ask about the optional
                                     external tools (ffmpeg, ffprobe, python3, iconutil) (§30)
@@ -270,10 +271,34 @@ Consequences worth knowing:
 3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
 4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
 
-Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`.
-`--tag`, `--force` and `--no-skins` are the native installer's (§27.2). `--dry-run` writes
-nothing and resolves nothing — `kwik install --dry-run` is the preview that looks the release
-up and shows its digest. The removed `--installer` is a usage error, not ignored.
+Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`,
+`--check`, `--only <channel>`, `--frozen`. `--tag`, `--force` and `--no-skins` are the native
+installer's (§27.2). `--dry-run` writes nothing and resolves nothing — `kwik install --dry-run`
+is the preview that looks the release up and shows its digest. The removed `--installer` is a
+usage error, not ignored.
+
+Since §32 the CLI manages **four channels** (§16.1), and `update` reports them:
+
+```
+$ kwik update --check
+  channel    installed              available              action
+  cli        0.1.0                  not published          unknown
+  template   49c3676eb6f970e50e52…  20260518-1743          keep
+  plugin     20260518-1743          20260518-1743          keep
+  exporter   20260518-1743          20260518-1743          keep
+```
+
+`--check` is steps 1–2 of §16.2 and writes nothing; `--only <channel>` narrows both the table
+and the run (`plugin` → the module step, `exporter` → the panel, `template`/`cli` → a note that
+the channel is a pin this command does not install); `--json` emits
+`{check, rows, exit, counts}`. The exit code is the answer: **0** every channel matches its pin,
+**1** something differs, **4** a channel could not be read at all. A channel that published
+nothing (404) is a *state*, not an error; a re-uploaded asset under the same tag counts as a
+difference (ISSUES #23).
+
+`--frozen` is the CI/agent mode: never ask for the latest, install exactly the pins the manifest
+records, and refuse (exit 3) when a pin has no digest or the release no longer publishes that
+asset. It cannot be combined with `--tag` or `--plugin`, which name a different source.
 
 ## 8. `kwik run [path]`
 
@@ -396,6 +421,22 @@ Prints the CLI version and the embedded Lua runtime's version (`_VERSION`, Lua 5
 current host), and — inside a project — the template commit and installed plugin tag from the
 manifest. `--json` supported.
 
+`--check` reports the **update feed** (§16.3): `versions.json`, fetched once and cached for 24
+hours at `~/.kwik/update-check.json`, compared against this project's pins.
+
+```
+$ kwik version --check
+==> update feed (cache)
+warn plugin   20260518-1743 → 20261127-1200
+ ok  template 20260518-1743
+    run: kwik update --check  (that is the command whose exit code answers this)
+```
+
+This command **always exits 0**. It is a notification, not a decision: `kwik update --check`
+is the one whose exit code is an answer, and a stale or missing feed must never fail a build.
+`KWIK_NO_UPDATE_CHECK`, `CI` and `KWIK_OFFLINE` suppress the check entirely, and a passive hint
+appears in `doctor`, `version --check` and `update` only — never in a command that does work.
+
 ## 11. Project manifest
 
 `<project>/.kwik/project.json` — mandatory, and the gate for D-I:
@@ -442,6 +483,15 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
 | 11 | `kwik verify` / `kwik provenance verify` found a problem: a hash differs, a file is missing, the signature is invalid, or the document was edited after sealing (§28.6) |
+
+Two more meanings that belong to the four-channel work (§16.1):
+
+| Exit | Meaning |
+| 3 | a pin cannot be honoured: `--frozen` with no pinned digest, or the release no longer publishes the pinned asset (§7) |
+| 4 | a release channel could not be read at all — an outage or the API rate limit, as distinct from "this channel published nothing", which is a state, not an error |
+
+`kwik update --check` uses `0` / `1` / `4` as its answer (§7); `kwik version --check` never
+changes the exit code at all (§10).
 
 Every error prints: what failed, why, and the exact next command.
 
@@ -507,6 +557,52 @@ Single static binary `kwik` (CGO off).
 
 A **Homebrew tap** is still a separate repository and is not set up; the
 `.goreleaser.yaml` has the place for a `brews:` block.
+
+### 16.1 The four release channels
+
+The CLI installs four independently released artifacts, and **one repository publishes each**
+(docs/ci-and-deploy.md §9.3 in `Kwik-Dev/kwik5-siteground`). `lib/release.lua`'s `CHANNELS` table
+is the only place a coordinate lives.
+
+| channel | published by | asset | pinned by |
+| --- | --- | --- | --- |
+| `cli` | this repository | `kwik_<version>_<os>_<arch>.tar.gz` | `cli.version` |
+| `template` | `kwik5-project-template` | source archive (a tag) | `template.commit` |
+| `plugin` | `kwik5-plugin` | `kwik5-plugin.tgz` | `plugin.tag` + `plugin.digest` |
+| `exporter` | `kwik5-exporter` | `com.kwiksher.kwik5.exporter_PS.ccx` | `exporter.tag` + `exporter.digest` |
+
+Two consequences worth stating in the spec rather than discovering later:
+
+- **The template is pinned by commit, not digest** — its artifact *is* the tag, and a source
+  archive has no asset digest. `resolve("template")` therefore returns the release itself.
+- **A channel may be unreachable without being broken.** `kwik5-CLI`, `kwik5-plugin` and
+  `kwik5-exporter` are private repositories, and `kwik.http.download` sends no credentials, so an
+  asset on a private release cannot be fetched anonymously. Until those repositories are public
+  (or the CLI grows an authenticated path) the plugin and the panel are fetched from the
+  **legacy** repository — the template — which `M.LEGACY_REPOS` records and every report says
+  out loud rather than falling back silently.
+
+### 16.2 What `kwik install` verifies, in order
+
+1. resolve the channel (or the pinned tag under `--frozen`);
+2. download to a temporary file and verify the asset's **sha256** against the release's own
+   digest, because an asset the CLI cannot check is not an asset it can install;
+3. read the **version file** the artifact declares (`version.txt`: `version=`,
+   `requires.cli=`, and for the panel `protocol=`), and refuse when it contradicts the tag it was
+   published under (exit 5) or the floor it declares cannot be met (exit 3). An artifact that
+   declares nothing — every release made before this landed — installs, with a note;
+4. apply atomically: the new tree is staged beside the old one and swapped in, so a failure
+   leaves the project exactly as it was (§27.2 step 3);
+5. record the pins in the manifest (§11, `manifestVersion: 2`).
+
+### 16.3 The update feed
+
+`versions.json` in this repository is a **notification feed, not an install source**: one file
+with the four latest tags, served from `raw.githubusercontent.com`, fetched with an ETag and
+cached for 24 hours at `~/.kwik/update-check.json`. `doctor`, `version --check` and `update` read
+it; nothing else does, so a command that does work never waits on the network (§10). Pins still
+come from each repository's own release, which is why a stale feed can never install the wrong
+thing — the worst it can do is fail to mention something newer.
 
 ## 17. Non-goals (v1)
 
@@ -2940,9 +3036,15 @@ kwik psd check <config.yaml> [--json]
 `check` is native: parse the YAML layer list, validate the schema, resolve the canvas from
 `build.settings` orientation (default **1920×1280** / **1280×1920**, not the script's 1920×1080),
 and report out-of-bounds layers. `new` runs the Python toolchain (`psd-tools`/`Pillow`/`PyYAML`) on
-the **CLI-bundled** copy of `create_layered_psd.py` (embedded under `share/`, extracted with
-`kwik.resource.read`); `--script <path>` overrides. A missing interpreter/dependency is a
+the embedded `create_layered_psd.py` through the same loader every other pipeline script uses
+(§32) — never on a project copy, and never on a single file extracted to a temp path, because the
+set imports itself. `--script <path>` overrides. A missing interpreter/dependency is a
 diagnosed failure (`doctor` reports it); a Python error is **8**; a bad config is **1**/**3**.
+
+The writer is the **752-line** program from the template (D19). It does `fit_to`, `extend`
+(`edge`/`mirror`/`transparent`) and the caption scrim; the 188-line copy this command used to
+extract produced a PSD with no overscan and no scrim, and layers are positioned by their
+**centre** (`x`/`y`), not their top-left corner.
 
 ### 27.5 Errors and flags
 
@@ -3482,3 +3584,90 @@ building the `book_id` over that many artifacts. So `kwik.fs.hash_tree`, the `ke
 `kwik.crypto.tree_key` exist: the traversal and the identity computation are one host pass each,
 and the Lua side keeps only policy (which patterns, what `scope` records, how the document is
 assembled and signed). `--include 'dir/**'` is the one glob form a seal needs.
+
+---
+
+## 32. `kwik script` — the embedded script set (D19)
+
+`kwik` ships the book pipeline. The 24 `.py` programs and the 23 `.lua` templates live in
+`share/scripts/` inside the binary, indexed by `share/scripts/manifest.json`, and **a project
+contains none of them**: the template ships no `Scripts/`, and `kwik` never looks for one. A project
+is data — `book.yaml` at the root, `Photoshop/`, `Solar2D/`, `UXP/`, `BookServer/` — and every
+executable comes from the CLI.
+
+```
+kwik script list  [--json]                     the set, with digests and requires:
+kwik script which <name> [--script <path>]     where a name resolves, and why
+kwik script run   [--project <dir>] [--script <path>] [--dry-run] [--json] <name> [args…]
+kwik script diff  <name> [--script <path>]     embedded vs a working copy
+```
+
+### 32.1 How a run works
+
+1. **Read the manifest** (`share/scripts/manifest.json`, generated by
+   `tools/gen_scripts_manifest.py —check` verifies it).
+2. **Verify every digest first.** All files are read out of the bundle and compared with the
+   manifest *before* anything is written or executed; a mismatch is **10**, naming the file, the
+   expected digest and the actual one. A set that does not match its index is a packaging bug, not a
+   book bug, and it must not run.
+3. **Materialise the set** into one temporary directory
+   (`$TMPDIR/kwik-scripts-<time>-<cpu>-<n>`, unique per process so two parallel runs cannot see each
+   other), because the set imports itself: `video_stories` imports `chroma_key`,
+   `create_layered_psd` and `fountain2pages`; `render_layered` imports `render_pages`.
+4. **Check the packages**: every distribution in the entry's `requires:` must import in the
+   interpreter that will run it. Missing ones are **8** with the `pip install` line for the venv —
+   never a traceback (`psd-tools`, `pillow`, `pyyaml`, `numpy` are the four).
+5. **Run** `<venv>/bin/python3 <temp>/<file> <args…>` with `PYTHONPATH=<temp>` and `cwd=<project>`,
+   so `book.yaml`, `book.fountain`, `Photoshop/` and `Solar2D/` resolve from the book. The temp
+   directory is removed afterwards, including on failure.
+
+The interpreter is `~/.kwik/venv`'s when it exists and `python3` on `PATH` otherwise (§30, REX.3c);
+`kwik doctor` reports the same choice. The system Python is never modified.
+
+### 32.2 The flag/name split
+
+**Everything after `<name>` is the script's, verbatim** — flags included — so a pipeline tool keeps
+its own `--check`, `--project` and `--json`:
+
+```
+kwik script run chroma_key key clip.mp4 --color '#00B140'
+kwik script run create_layered_psd --check page.layers.yaml
+```
+
+CLI flags therefore go before the name. `list`, `which` and `diff` run nothing and accept them on
+either side.
+
+`Scripts/` in the template held 26 `.py`; 24 ship. The other two are reduced copies of the same PSD
+writer — `create_layered_psd_simple.py` (90 lines) and `create_scene_psd.py` (188 lines, the "older,
+standalone scene tool" per the template's `docs/PIPELINE.md`) — and neither ships. Only
+`create_layered_psd.py` (752 lines) writes a PSD: it is the one that does `fit_to`, `extend` and the
+caption scrim, and a set with two writers is how every book silently lost its overscan
+(docs/script-coverage.md §6.1, D19: one copy, never two).
+
+### 32.3 Templates are not runnable
+
+An entry with `kind: "template"` (the 23 `.lua`: `background`, `create_btree_scene`,
+`btree_templates/*`, the eight `kwikEditor*` scaffolding files) is a file to materialise into a
+project, not a program: `kwik script run background` is **1** with that reason. `list` marks them
+`tpl`.
+
+### 32.4 What it replaces
+
+`kwik psd new` is a wrapper over `kwik script run create_layered_psd` (§27.4). The other wrappers
+arrive with the commands they belong to — `kwik build` (D18), `kwik render --local` (D14),
+`kwik cloud tts` (D15) — and all of them use this one path, so there is exactly one way a script is
+found, verified and run.
+
+`--script <path>` remains the developer escape hatch: the file is run where it lives, with its own
+directory on `PYTHONPATH`, and `kwik doctor` reports that an override is in use. `kwik script diff
+<name> --script <path>` compares that file with the embedded digest.
+
+### 32.5 Exit codes
+
+| code | meaning |
+| --- | --- |
+| 0 | the script ran and returned 0 |
+| 1 | usage: unknown verb, unknown name, or a template asked to run |
+| 3 | `--project` / `--script` names something unreadable |
+| 8 | no interpreter, a missing package, or the script itself failed (its own exit code is printed) |
+| 10 | the embedded set does not match its manifest — a CLI packaging bug |

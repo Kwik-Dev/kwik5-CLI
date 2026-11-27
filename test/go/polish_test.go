@@ -44,7 +44,7 @@ func TestDoctorJSON(t *testing.T) {
 	for _, c := range got.Checks {
 		byName[c.Name] = c.Status
 	}
-	for _, name := range []string{"git", "curl", "simulator", "main.lua", "modules", "skins", "release"} {
+	for _, name := range []string{"git", "curl", "simulator", "main.lua", "modules", "skins", "channels"} {
 		if _, ok := byName[name]; !ok {
 			t.Errorf("missing check %q (got %v)", name, byName)
 		}

@@ -1,0 +1,84 @@
+name: Update the version feed
+
+# `versions.json` is the update **feed**, not an install source: one GET with an
+# ETag instead of four API calls, which is what keeps `kwik run` offline and fast
+# (docs/ci-and-deploy.md §9.7 in Kwik-Dev/kwik5-siteground). The pins a project
+# installs still come from each repository's own release.
+#
+# Two update paths, because only the template's repository is readable with the
+# token a job gets:
+#
+#   * `repository_dispatch` (event_type: release) — a producing repository tells
+#     this one what it published. This is the only path that works for the
+#     **private** channels (`kwik5-CLI`, `kwik5-plugin`, `kwik5-exporter`), and it
+#     needs a token with write access here, set as `VERSIONS_TOKEN` in the
+#     producing repository.
+#   * `schedule` / `workflow_dispatch` — refresh whichever channels this job's
+#     token can read, and report the rest instead of nulling them.
+#
+# The payload shape:
+#
+#   { "event_type": "release",
+#     "client_payload": { "channel": "plugin", "tag": "20261127-1200" } }
+#
+# `protocol` is optional and only meaningful for the exporter.
+on:
+  repository_dispatch:
+    types: [release]
+  schedule:
+    # Daily. There is no need to be current to the minute: every command that
+    # acts on this reads it on demand.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: version-feed
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Apply the dispatched release
+        if: github.event_name == 'repository_dispatch'
+        env:
+          CHANNEL: ${{ github.event.client_payload.channel }}
+          TAG: ${{ github.event.client_payload.tag }}
+          PROTOCOL: ${{ github.event.client_payload.protocol }}
+        run: |
+          set -eu
+          if [ -z "$CHANNEL" ] || [ -z "$TAG" ]; then
+            echo "::error::the dispatch payload needs channel and tag"
+            exit 1
+          fi
+          if [ -n "${PROTOCOL}" ]; then
+            python3 tools/update_versions.py --channel "$CHANNEL" --tag "$TAG" --protocol "$PROTOCOL"
+          else
+            python3 tools/update_versions.py --channel "$CHANNEL" --tag "$TAG"
+          fi
+
+      - name: Refresh the readable channels
+        if: github.event_name != 'repository_dispatch'
+        env:
+          VERSIONS_TOKEN: ${{ secrets.VERSIONS_TOKEN }}
+        run: python3 tools/update_versions.py --query
+
+      - name: Commit if it changed
+        run: |
+          set -eu
+          git add versions.json
+          if git diff --cached --quiet; then
+            echo "no change"
+            exit 0
+          fi
+          git -c user.name="kwik-version-feed" \
+              -c user.email="noreply@kwiksher.com" \
+              commit -m "versions: refresh the update feed"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
