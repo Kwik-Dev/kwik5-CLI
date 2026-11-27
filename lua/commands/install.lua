@@ -23,7 +23,7 @@ local log = require("lib.log")
 local M = {}
 
 local USAGE = table.concat({
-  "usage: kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--no-modules]",
+  "usage: kwik install [path] [--tag <tag>] [--plugin <file.tgz>] [--frozen] [--no-modules]",
   "[--no-skins] [--yes] [--force] [--dry-run] [--json]",
 }, "\n       ")
 
@@ -46,6 +46,7 @@ local function options(ctx)
     modules = not args.bool(ctx, "no-modules"),
     skins = not args.bool(ctx, "no-skins"),
     force = args.bool(ctx, "force"),
+    frozen = args.bool(ctx, "frozen"),
     dry_run = args.bool(ctx, "dry-run"),
   }
   install.check(opts)
@@ -88,6 +89,7 @@ function M.run(ctx)
   local report, plan = install.install(ctx.positional[1] or ".", {
     tag = opts.tag,
     plugin = opts.plugin,
+    frozen = opts.frozen,
     modules = opts.modules,
     skins = opts.skins,
     force = opts.force,

@@ -101,6 +101,14 @@ function M.check(opts)
     log.failure(1, "--tag and --plugin name two different sources",
       "usage: --tag <tag> or --plugin <file.tgz>")
   end
+  -- `--frozen` is "install exactly the pins" (§9.6.3), so it cannot be combined
+  -- with a flag that names a different source.
+  if opts.frozen then
+    if opts.tag or opts.plugin then
+      log.failure(1, "--frozen installs the manifest's pins, so it cannot take --tag or --plugin",
+        "run without --frozen to choose a release, or drop the flag to install the pins")
+    end
+  end
 end
 
 -- reject_removed(ctx): `--installer` was removed with the template's script.
@@ -228,13 +236,37 @@ function M.plan(root, opts, manifest)
     return plan
   end
 
-  local resolved, message, hint, code = release.resolve({ tag = opts.tag })
-  if not resolved then
-    log.failure(code or 4, message, hint)
+  local resolved, message, hint, code
+
+  if opts.frozen then
+    -- `--frozen` is the CI/agent mode (§9.6.3): never ask what the latest is,
+    -- install exactly the pin the manifest records, and fail when the pin is
+    -- missing or the release no longer publishes that exact asset.
+    local pin = manifest and manifest.plugin or nil
+    if not (pin and pin.tag and pin.digest) then
+      log.failure(3, "this project has no pinned plugin to install",
+        "run `kwik install` once without --frozen, or pin a tag with --tag")
+    end
+
+    resolved, message, hint, code = release.resolve({ tag = pin.tag })
+    if not resolved then
+      log.failure(code or 5, message, hint)
+    end
+    if resolved.asset.digest ~= pin.digest then
+      log.failure(3, string.format("release %s publishes %s, but the manifest pins %s",
+        tostring(pin.tag), tostring(resolved.asset.digest), tostring(pin.digest)),
+        "nothing was installed; run `kwik update` to move the pin deliberately")
+    end
+  else
+    resolved, message, hint, code = release.resolve({ tag = opts.tag })
+    if not resolved then
+      log.failure(code or 4, message, hint)
+    end
   end
   -- `plugin` is the one source that never reaches the API; the other is
   -- `newest` (the B2 guard walked /releases) or `tag` (a pinned release).
   plan.source = resolved.source
+  plan.repo = resolved.repo
   plan.tag = resolved.tag
   plan.digest = resolved.asset.digest
   plan.asset = { name = resolved.asset.name, url = resolved.asset.url, bytes = resolved.asset.size }
@@ -412,6 +444,7 @@ local function apply(root, plan, opts, manifest)
 
   -- step 6: the manifest records what was installed (ISSUES #23)
   manifest.plugin = manifest.plugin or {}
+  manifest.plugin.repo = plan.repo or manifest.plugin.repo
   manifest.plugin.tag = plan.tag -- nil for --plugin: no release behind it
   manifest.plugin.digest = plan.digest
   manifest.plugin.installedAt = project.stamp()

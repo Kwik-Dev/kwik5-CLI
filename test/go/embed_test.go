@@ -133,6 +133,9 @@ func TestProjectManifestRoundTrip(t *testing.T) {
 	err := L.DoString(`
 		local project = require("lib.project")
 		local root = ` + luaString(dir) + `
+		-- Saved with a stale version on purpose: save() is the one place that
+		-- stamps the shape, so a caller cannot write a file a later CLI has to
+		-- guess about (docs/ci-and-deploy.md §9.6.3).
 		local manifest = {
 			manifestVersion = 1,
 			project = "T",
@@ -153,8 +156,10 @@ func TestProjectManifestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("lua error: %v", err)
 	}
-	if got := lua.LVAsString(L.Get(-1)); got != "T|v1|a,b|1" {
-		t.Errorf("round trip = %q, want %q", got, "T|v1|a,b|1")
+	// Everything the caller set round-trips, and the version comes back as the
+	// one this CLI writes — v1 in, v2 out.
+	if got := lua.LVAsString(L.Get(-1)); got != "T|v1|a,b|2" {
+		t.Errorf("round trip = %q, want %q", got, "T|v1|a,b|2")
 	}
 
 	// The manifest must live at <root>/.kwik/project.json (SPEC.md §11).

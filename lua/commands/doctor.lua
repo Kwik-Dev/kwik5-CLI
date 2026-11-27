@@ -189,6 +189,17 @@ function M.run(ctx)
 
   log.step("project")
   local manifest = project.load(root)
+  if manifest then
+    -- The shape is worth reporting: a v1 project works because it is migrated on
+    -- read, and the next install/update writes v2. Silence here would make that
+    -- indistinguishable from "already migrated" (§9.6.3).
+    local from = project.was_migrated(manifest)
+    if from then
+      start("manifest")
+      ok("v%d, upgraded in memory from v%d", project.MANIFEST_VERSION, from)
+      note("the next `kwik install` or `kwik update` writes it back")
+    end
+  end
   if not manifest then
     start("project")
     warn("%s is not a kwik project (no %s)", root, project.FILE)

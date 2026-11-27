@@ -38,6 +38,7 @@ function M.run(ctx)
     modules = true,
     skins = not args.bool(ctx, "no-skins"),
     force = args.bool(ctx, "force"),
+    frozen = args.bool(ctx, "frozen"),
   }
   install.check(opts)
 
@@ -86,6 +87,7 @@ function M.run(ctx)
   -- the digest and the install time in the table written below.
   local installed = install.install(root, {
     tag = opts.tag,
+    frozen = opts.frozen,
     modules = opts.modules,
     skins = opts.skins,
     force = opts.force,
@@ -121,7 +123,9 @@ function M.run(ctx)
   end
 
   manifest.updatedAt = project.stamp()
-  manifest.cli = kwik.host_version()
+  -- v2: the CLI is a channel too, so it is a pin rather than a bare string.
+  manifest.cli = manifest.cli or {}
+  manifest.cli.version = kwik.host_version()
   project.save(root, manifest)
 
   local after = tostring(manifest.plugin and manifest.plugin.tag)

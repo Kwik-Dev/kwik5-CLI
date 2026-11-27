@@ -290,8 +290,11 @@ function M.run(ctx)
     createdAt = project.stamp(),
     updatedAt = project.stamp(),
     template = { repo = release.REPO, url = template, ref = ref, commit = commit },
+    -- v2: one pin per channel (§9.6.3). `repo` is the repository the artifact
+    -- actually came from, which is not the template any more — `install` reports
+    -- it, and the legacy repository is only the answer when it was the fallback.
     plugin = {
-      source = release.REPO,
+      repo = recorded.repo or release.LEGACY_REPOS.plugin,
       tag = plugin_tag,
       digest = recorded.digest,
       installedAt = recorded.installedAt,
