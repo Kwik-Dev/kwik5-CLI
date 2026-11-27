@@ -198,7 +198,7 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
 
-This repo is `kwiksher/kwik5-CLI` (private, default branch `main`); it sits on a
+This repo is `Kwik-Dev/kwik5-CLI` (private, default branch `main`); it sits on a
 GitButler workspace (`gitbutler/workspace`, feature branches stack on it). The
 CLI's `interact`/`screenshot` depend on a **sibling repo `~/GitHub/kwik5-plugin`**,
 and `test/sample-books` symlinks into it — both live outside this tree, so a change

@@ -543,13 +543,13 @@ captured 36 frames (was 1), and `kwik test test/e2e --record` recorded 18/18 pag
 
 ## #21 — `main` was local only  [Low] [FIXED]
 
-**Fixed.** Created `kwiksher/kwik5-CLI` and pushed `main`; the branch now tracks `origin/main`.
+**Fixed.** Created `Kwik-Dev/kwik5-CLI` and pushed `main`; the branch now tracks `origin/main`.
 
 Two notes for next time:
 
 - It was created **private**, unlike the other `kwik5` repositories, because `SPEC.md` and
   `ISSUES.md` carry candid internal notes. Making it public is a deliberate decision for the
-  owner: `gh repo edit kwiksher/kwik5-CLI --visibility public --accept-visibility-change-consequences`.
+  owner: `gh repo edit Kwik-Dev/kwik5-CLI --visibility public --accept-visibility-change-consequences`.
 - The active `gh` credential is a fine-grained PAT without `CreateRepository`, so the create had
   to run as `env -u GITHUB_TOKEN -u GH_TOKEN gh repo create ...`, selecting the keyring login
   (`gho_…`, scopes `gist`, `read:org`, `repo`). The push itself went over SSH and needed neither

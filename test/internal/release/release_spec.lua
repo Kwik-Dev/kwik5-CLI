@@ -16,10 +16,10 @@ local release = require("lib.release")
 local M = {}
 
 function M.test_the_exporter_has_its_own_channel()
-  lunatest.assert_equal("kwiksher/kwik5-exporter", release.EXPORTER_REPO)
+  lunatest.assert_equal("Kwik-Dev/kwik5-exporter", release.EXPORTER_REPO)
   lunatest.assert_true(release.EXPORTER_REPO ~= release.REPO,
     "the exporter is not published by the template any more")
-  lunatest.assert_true(release.EXPORTER_URL:find("kwiksher/kwik5-exporter/releases/latest/download/", 1, true) ~= nil,
+  lunatest.assert_true(release.EXPORTER_URL:find("Kwik-Dev/kwik5-exporter/releases/latest/download/", 1, true) ~= nil,
     "EXPORTER_URL should point at the exporter's own latest release")
 end
 

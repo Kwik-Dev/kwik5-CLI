@@ -78,11 +78,11 @@ means adding a `.lua` file. SPEC.md §2 (locked decisions) and §4 (architecture
 
 | | |
 |---|---|
-| Repo | `kwiksher/kwik5-CLI`, **private**, default branch `main` |
+| Repo | `Kwik-Dev/kwik5-CLI`, **private**, default branch `main` |
 | `main` | Phases 0–7 landed (PRs #16/#17 then the Phase 2–7 stack; the merge anchor is `acd5d70`). `git log origin/main` is the source of truth |
 | Open PRs | none |
 | Local branches | none — the workspace's applied branches were all removed once merged upstream |
-| Remote | `git@github.com:kwiksher/kwik5-CLI.git` (SSH) |
+| Remote | `git@github.com:Kwik-Dev/kwik5-CLI.git` (SSH) |
 | Sibling repo | `~/GitHub/kwik5-plugin` @ `develop` = `3863a31` — recording routes + the `-1` timer fix, `a1b1485` (#24/#30–#32), `bd95508` (#28) and the `video_png` component fix (#27); the **re-uploaded** `kwik5-plugin.tgz` (`953388ba…`) carries them. **Branch `feat/editor-controller`** (`6be1b66`) = `kwik/editor/controller/api.lua` + the panel seam (not in the released tarball). `test/sample-books/…/kwiksher` is a **symlink** to the checkout (§5 gotcha 20) |
 | Tests | `go test ./...` ok; `./kwik test` → **665 pass, 0 failed, 4 skipped** with the reference checkout (`~/GitHub/kwik5-sample-books`); without it the reference-gated specs skip. `./kwik test test/e2e` drives the real Simulator |
 | Docs | `docs/ROADMAP.md` = the implementation order (**Phases 0–7 done and landed**; refreshed 2026-10-03); `docs/ISSUES.md` = the defect list (CLI-side entries closed; the open ones are upstream template/plugin: #1, #17–#20); `docs/HANDOFF-asset.md` / `docs/HANDOFF-recording.md` / `docs/EDITOR.md` / `docs/EDITOR-TESTING.md` / `docs/UTILITIES.md` = per-feature detail |

@@ -1,4 +1,4 @@
-module github.com/kwiksher/kwik5-CLI
+module github.com/Kwik-Dev/kwik5-CLI
 
 go 1.26.4
 

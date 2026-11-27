@@ -42,7 +42,7 @@ FEED = ROOT / "versions.json"
 #: The account the four channels live under. One place, because moving the
 #: repositories to another organisation must not be a four-line edit that can be
 #: half-done (docs/ci-and-deploy.md §4 in Kwik-Dev/kwik5-siteground).
-OWNER = "kwiksher"
+OWNER = "Kwik-Dev"
 
 #: channel -> repository that publishes it.
 REPOS = {

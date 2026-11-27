@@ -101,7 +101,7 @@ function M.setPlugin(mode)
         end
       else
         print("No installer found. Please download and run the appropriate installer:")
-        print("https://github.com/kwiksher/kwik5-project-template/tree/develop")
+        print("https://github.com/Kwik-Dev/kwik5-project-template/tree/develop")
       end
     end
     return false
