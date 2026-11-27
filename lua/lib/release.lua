@@ -686,8 +686,17 @@ function M.version_at_least(actual, floor)
   end
 
   local a, b = parts(actual), parts(floor)
-  if #a == 0 or #b == 0 then
-    return tostring(actual) >= tostring(floor)
+
+  -- A floor with no numbers in it cannot be honoured, and an *actual* version with
+  -- none cannot prove anything: comparing the strings would have said
+  -- "test" >= "99.0.0" (0x74 > 0x39) and let an unreadable floor pass. A dev build
+  -- with no version has to be allowed through — refusing it would break every local
+  -- build — so the two cases are deliberately different.
+  if #b == 0 then
+    return false
+  end
+  if #a == 0 then
+    return true
   end
   for i = 1, math.max(#a, #b) do
     local x, y = a[i] or 0, b[i] or 0

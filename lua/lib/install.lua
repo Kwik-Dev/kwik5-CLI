@@ -281,6 +281,40 @@ local function stage_and_swap(root, plan, staging)
       "the release asset is not a plugin tarball; report it, or install --plugin <file.tgz>")
   end
 
+  -- §16.2 step 3: what does the artifact say about itself? The tarball carries
+  -- `version.txt` at its root since the plugin's own release workflow stamps it.
+  --
+  -- Both failures happen **before** the swap, so the project is untouched:
+  --
+  --   5  the asset does not declare the tag it was published under — it is not
+  --      the thing the release says it is
+  --   3  it declares a `requires.cli` floor this CLI cannot meet, which is a
+  --      compatibility refusal rather than a broken download
+  --
+  -- An artifact that declares nothing is installed with a note: every release
+  -- published before this landed has no version file, and refusing them would
+  -- break the projects that already exist.
+  local declared_file = plugin_tree .. "/version.txt"
+  if kwik.fs.is_file(declared_file) then
+    local declared = release.parse_version_file(kwik.fs.read(declared_file))
+    if declared then
+      if plan.tag and tostring(declared.version) ~= tostring(plan.tag) then
+        log.failure(5, string.format(
+          "the tarball says it is %s, but it was published as %s",
+          tostring(declared.version), tostring(plan.tag)),
+          "nothing was installed; the release asset and its tag disagree")
+      end
+      local met, detail = release.requirement_met(declared.requires_cli, kwik.host_version())
+      if not met then
+        log.failure(3, string.format("this plugin %s", tostring(detail)),
+          string.format("kwik %s is too old; upgrade the CLI: kwik update", kwik.host_version()))
+      end
+      plan.declared = declared
+    end
+  else
+    plan.noVersionFile = true
+  end
+
   local source = nil
   if plan.modules or plan.skins then
     source = staging .. "/src"

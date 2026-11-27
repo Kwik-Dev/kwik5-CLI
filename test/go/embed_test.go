@@ -17,10 +17,18 @@ import (
 // modules preloaded, so tests see exactly what the CLI sees.
 func newLuaState(t *testing.T, args ...string) *lua.LState {
 	t.Helper()
+	return newLuaStateWithVersion(t, "test", args...)
+}
+
+// newLuaStateWithVersion is the same state with a chosen CLI version, for the
+// checks that compare it — `requires.cli` cannot be exercised by a version the
+// comparison cannot read.
+func newLuaStateWithVersion(t *testing.T, version string, args ...string) *lua.LState {
+	t.Helper()
 	L := lua.NewState()
 	t.Cleanup(L.Close)
 
-	host.Register(L, host.Options{Version: "test", Args: args, Resources: kwik.ShareFS})
+	host.Register(L, host.Options{Version: version, Args: args, Resources: kwik.ShareFS})
 	if err := kwik.PreloadLua(L, ""); err != nil {
 		t.Fatalf("PreloadLua: %v", err)
 	}

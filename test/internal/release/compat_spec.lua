@@ -59,6 +59,16 @@ function M.test_semver_comparison()
   lunatest.assert_false(release.version_at_least("0.1", "0.1.1"))
 end
 
+-- An unreadable version is not a wildcard. Comparing the strings would have said
+-- "test" >= "99.0.0" (0x74 > 0x39) and let an unreadable floor pass; a dev build
+-- with no version must still be allowed through, because refusing it would break
+-- every local build.
+function M.test_an_unreadable_version_is_not_a_wildcard()
+  lunatest.assert_false(release.version_at_least("0.1.0", "dev"))
+  lunatest.assert_false(release.version_at_least("0.1.0", "~>0.2"))
+  lunatest.assert_true(release.version_at_least("test", "99.0.0"))
+end
+
 -- Snapshot tags are not semver, but they sort correctly digit-wise, which is why
 -- `plugin >= <tag>` can be compared at all today.
 function M.test_snapshot_tags_compare_digit_wise()

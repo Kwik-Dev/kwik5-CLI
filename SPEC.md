@@ -270,10 +270,34 @@ Consequences worth knowing:
 3. `--exporter` also re-downloads the `.ccx` into `UXP/`.
 4. Rewrite the manifest; print a before/after summary (`plugin 20260513-1931 → …`).
 
-Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`.
-`--tag`, `--force` and `--no-skins` are the native installer's (§27.2). `--dry-run` writes
-nothing and resolves nothing — `kwik install --dry-run` is the preview that looks the release
-up and shows its digest. The removed `--installer` is a usage error, not ignored.
+Flags: `--tag <tag>`, `--force`, `--exporter`, `--no-skins`, `--yes`, `--json`, `--dry-run`,
+`--check`, `--only <channel>`, `--frozen`. `--tag`, `--force` and `--no-skins` are the native
+installer's (§27.2). `--dry-run` writes nothing and resolves nothing — `kwik install --dry-run`
+is the preview that looks the release up and shows its digest. The removed `--installer` is a
+usage error, not ignored.
+
+Since §32 the CLI manages **four channels** (§16.1), and `update` reports them:
+
+```
+$ kwik update --check
+  channel    installed              available              action
+  cli        0.1.0                  not published          unknown
+  template   49c3676eb6f970e50e52…  20260518-1743          keep
+  plugin     20260518-1743          20260518-1743          keep
+  exporter   20260518-1743          20260518-1743          keep
+```
+
+`--check` is steps 1–2 of §16.2 and writes nothing; `--only <channel>` narrows both the table
+and the run (`plugin` → the module step, `exporter` → the panel, `template`/`cli` → a note that
+the channel is a pin this command does not install); `--json` emits
+`{check, rows, exit, counts}`. The exit code is the answer: **0** every channel matches its pin,
+**1** something differs, **4** a channel could not be read at all. A channel that published
+nothing (404) is a *state*, not an error; a re-uploaded asset under the same tag counts as a
+difference (ISSUES #23).
+
+`--frozen` is the CI/agent mode: never ask for the latest, install exactly the pins the manifest
+records, and refuse (exit 3) when a pin has no digest or the release no longer publishes that
+asset. It cannot be combined with `--tag` or `--plugin`, which name a different source.
 
 ## 8. `kwik run [path]`
 
@@ -396,6 +420,22 @@ Prints the CLI version and the embedded Lua runtime's version (`_VERSION`, Lua 5
 current host), and — inside a project — the template commit and installed plugin tag from the
 manifest. `--json` supported.
 
+`--check` reports the **update feed** (§16.3): `versions.json`, fetched once and cached for 24
+hours at `~/.kwik/update-check.json`, compared against this project's pins.
+
+```
+$ kwik version --check
+==> update feed (cache)
+warn plugin   20260518-1743 → 20261127-1200
+ ok  template 20260518-1743
+    run: kwik update --check  (that is the command whose exit code answers this)
+```
+
+This command **always exits 0**. It is a notification, not a decision: `kwik update --check`
+is the one whose exit code is an answer, and a stale or missing feed must never fail a build.
+`KWIK_NO_UPDATE_CHECK`, `CI` and `KWIK_OFFLINE` suppress the check entirely, and a passive hint
+appears in `doctor`, `version --check` and `update` only — never in a command that does work.
+
 ## 11. Project manifest
 
 `<project>/.kwik/project.json` — mandatory, and the gate for D-I:
@@ -442,6 +482,15 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | 9 | not a kwik project (no manifest) |
 | 10 | Lua script error (host-level; includes stack trace) |
 | 11 | `kwik verify` / `kwik provenance verify` found a problem: a hash differs, a file is missing, the signature is invalid, or the document was edited after sealing (§28.6) |
+
+Two more meanings that belong to the four-channel work (§16.1):
+
+| Exit | Meaning |
+| 3 | a pin cannot be honoured: `--frozen` with no pinned digest, or the release no longer publishes the pinned asset (§7) |
+| 4 | a release channel could not be read at all — an outage or the API rate limit, as distinct from "this channel published nothing", which is a state, not an error |
+
+`kwik update --check` uses `0` / `1` / `4` as its answer (§7); `kwik version --check` never
+changes the exit code at all (§10).
 
 Every error prints: what failed, why, and the exact next command.
 
@@ -507,6 +556,52 @@ Single static binary `kwik` (CGO off).
 
 A **Homebrew tap** is still a separate repository and is not set up; the
 `.goreleaser.yaml` has the place for a `brews:` block.
+
+### 16.1 The four release channels
+
+The CLI installs four independently released artifacts, and **one repository publishes each**
+(docs/ci-and-deploy.md §9.3 in `Kwik-Dev/kwik5-siteground`). `lib/release.lua`'s `CHANNELS` table
+is the only place a coordinate lives.
+
+| channel | published by | asset | pinned by |
+| --- | --- | --- | --- |
+| `cli` | this repository | `kwik_<version>_<os>_<arch>.tar.gz` | `cli.version` |
+| `template` | `kwik5-project-template` | source archive (a tag) | `template.commit` |
+| `plugin` | `kwik5-plugin` | `kwik5-plugin.tgz` | `plugin.tag` + `plugin.digest` |
+| `exporter` | `kwik5-exporter` | `com.kwiksher.kwik5.exporter_PS.ccx` | `exporter.tag` + `exporter.digest` |
+
+Two consequences worth stating in the spec rather than discovering later:
+
+- **The template is pinned by commit, not digest** — its artifact *is* the tag, and a source
+  archive has no asset digest. `resolve("template")` therefore returns the release itself.
+- **A channel may be unreachable without being broken.** `kwik5-CLI`, `kwik5-plugin` and
+  `kwik5-exporter` are private repositories, and `kwik.http.download` sends no credentials, so an
+  asset on a private release cannot be fetched anonymously. Until those repositories are public
+  (or the CLI grows an authenticated path) the plugin and the panel are fetched from the
+  **legacy** repository — the template — which `M.LEGACY_REPOS` records and every report says
+  out loud rather than falling back silently.
+
+### 16.2 What `kwik install` verifies, in order
+
+1. resolve the channel (or the pinned tag under `--frozen`);
+2. download to a temporary file and verify the asset's **sha256** against the release's own
+   digest, because an asset the CLI cannot check is not an asset it can install;
+3. read the **version file** the artifact declares (`version.txt`: `version=`,
+   `requires.cli=`, and for the panel `protocol=`), and refuse when it contradicts the tag it was
+   published under (exit 5) or the floor it declares cannot be met (exit 3). An artifact that
+   declares nothing — every release made before this landed — installs, with a note;
+4. apply atomically: the new tree is staged beside the old one and swapped in, so a failure
+   leaves the project exactly as it was (§27.2 step 3);
+5. record the pins in the manifest (§11, `manifestVersion: 2`).
+
+### 16.3 The update feed
+
+`versions.json` in this repository is a **notification feed, not an install source**: one file
+with the four latest tags, served from `raw.githubusercontent.com`, fetched with an ETag and
+cached for 24 hours at `~/.kwik/update-check.json`. `doctor`, `version --check` and `update` read
+it; nothing else does, so a command that does work never waits on the network (§10). Pins still
+come from each repository's own release, which is why a stale feed can never install the wrong
+thing — the worst it can do is fail to mention something newer.
 
 ## 17. Non-goals (v1)
 

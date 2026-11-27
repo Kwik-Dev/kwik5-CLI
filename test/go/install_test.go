@@ -231,6 +231,58 @@ func pluginTGZ(t *testing.T) []byte {
 	})
 }
 
+// pluginTGZWithVersion builds a tarball that declares what it is, the way the
+// plugin's own release workflow stamps one (§16.2 step 3).
+func pluginTGZWithVersion(t *testing.T, version, requiresCLI string) []byte {
+	t.Helper()
+	entries := [][2]string{
+		{"kwik.lua", "return { version = \"new\" }\n"},
+		{"metadata.lua", "return {}\n"},
+		{"version.txt", "version=" + version + "\nrequires.cli=" + requiresCLI + "\n"},
+	}
+	return tgz(t, entries)
+}
+
+// TestInstallRefusesAnAssetThatLiesAboutItsVersion: the tarball's own
+// `version.txt` must agree with the tag it was published under, because that file
+// is what every later reader trusts — the manifest pin, `doctor`'s pin-versus-tree
+// check, and the update feed. A mismatch is a replaced or mis-uploaded asset, so
+// it is refused **before** the swap (exit 5) and the project keeps its modules.
+func TestInstallRefusesAnAssetThatLiesAboutItsVersion(t *testing.T) {
+	plugin := pluginTGZWithVersion(t, "19990101-0000", ">=0.0.1")
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := installProject(t, nil)
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"install", root, "--yes", "--no-modules", "--no-skins")
+	if run.code != 5 {
+		t.Fatalf("exit code = %d, want 5 (stderr %q)", run.code, run.err)
+	}
+	if !strings.Contains(run.err, "19990101-0000") {
+		t.Errorf("the refusal does not name the declared version: %q", run.err)
+	}
+}
+
+// TestInstallRefusesAPluginThatNeedsANewerCLI: `requires.cli` is a floor, and a
+// CLI below it must say so with exit 3 and both versions rather than installing a
+// plugin it cannot drive.
+func TestInstallRefusesAPluginThatNeedsANewerCLI(t *testing.T) {
+	plugin := pluginTGZWithVersion(t, "20260518-1743", ">=99.0.0")
+	stub := newInstallStub(t, []stubRelease{{tag: "20260518-1743", asset: true}}, plugin, sourceTGZ(t))
+	serveReleaseFromStub(t, stub)
+
+	root := installProject(t, nil)
+	run := runInstallAt(t, "0.1.0", filepath.Join(t.TempDir(), "Skins"), nil,
+		"install", root, "--yes", "--no-modules", "--no-skins")
+	if run.code != 3 {
+		t.Fatalf("exit code = %d, want 3 (stderr %q)", run.code, run.err)
+	}
+	if !strings.Contains(run.err, "99.0.0") {
+		t.Errorf("the refusal does not name the floor: %q", run.err)
+	}
+}
+
 // sourceTGZ is the release source tarball: one wrapper directory, the
 // third-party modules beside kwiksher, a kwiksher of its own (which must never
 // overwrite the plugin tarball's), and the four Simulator skins.
@@ -314,7 +366,14 @@ func (r installRun) report(t *testing.T) installReport {
 // and `kwik new` too, because both install through `lib.install`.
 func runInstall(t *testing.T, skins string, answer *string, args ...string) installRun {
 	t.Helper()
-	L := newLuaState(t, args...)
+	return runInstallAt(t, "test", skins, answer, args...)
+}
+
+// runInstallAt is runInstall with a chosen CLI version, so `requires.cli` can be
+// compared against something it can read.
+func runInstallAt(t *testing.T, version, skins string, answer *string, args ...string) installRun {
+	t.Helper()
+	L := newLuaStateWithVersion(t, version, args...)
 
 	reply := "nil"
 	if answer != nil {
