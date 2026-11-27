@@ -22,13 +22,17 @@
 -- a command is worse than no notification.
 
 local log = require("lib.log")
+local release = require("lib.release")
 local shell = require("lib.shell")
 
 local M = {}
 
 --: Where the feed lives. `kwik5-CLI` publishes it (2.5 in the siteground issue),
 --: and `KWIK_FEED_URL` overrides it, which is how the specs run without a network.
-M.DEFAULT_URL = "https://raw.githubusercontent.com/kwiksher/kwik5-CLI/main/versions.json"
+-- Served from the CLI's own repository, so it follows the channel table rather than
+-- naming an owner a second time.
+M.DEFAULT_URL = string.format("https://raw.githubusercontent.com/%s/main/versions.json",
+  release.channel("cli").repo)
 
 --: How long a cached answer is trusted (§9.7.2).
 M.TTL_SECONDS = 24 * 60 * 60

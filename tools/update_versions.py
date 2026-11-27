@@ -39,12 +39,17 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FEED = ROOT / "versions.json"
 
+#: The account the four channels live under. One place, because moving the
+#: repositories to another organisation must not be a four-line edit that can be
+#: half-done (docs/ci-and-deploy.md §4 in Kwik-Dev/kwik5-siteground).
+OWNER = "kwiksher"
+
 #: channel -> repository that publishes it.
 REPOS = {
-    "cli": "kwiksher/kwik5-CLI",
-    "template": "kwiksher/kwik5-project-template",
-    "plugin": "kwiksher/kwik5-plugin",
-    "exporter": "kwiksher/kwik5-exporter",
+    "cli": f"{OWNER}/kwik5-CLI",
+    "template": f"{OWNER}/kwik5-project-template",
+    "plugin": f"{OWNER}/kwik5-plugin",
+    "exporter": f"{OWNER}/kwik5-exporter",
 }
 
 #: The channels a project pins; `min_cli` is a rule, not a channel.

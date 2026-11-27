@@ -13,7 +13,13 @@ local shell = require("lib.shell")
 
 local M = {}
 
-M.REPO = "kwiksher/kwik5-project-template"
+-- The GitHub account every release channel lives under. This is the single place
+-- an owner is written (docs/ci-and-deploy.md §4 in kwik5-siteground): moving the
+-- repositories to another organisation is a change to this line, plus the module
+-- path in go.mod, which is an identity rather than a coordinate.
+M.OWNER = "kwiksher"
+
+M.REPO = M.OWNER .. "/kwik5-project-template"
 M.API = "https://api.github.com"
 M.EXPORTER_NAME = "com.kwiksher.kwik5.exporter_PS.ccx"
 
@@ -23,7 +29,7 @@ M.EXPORTER_NAME = "com.kwiksher.kwik5.exporter_PS.ccx"
 -- The template's releases carried the `.ccx` until that split, and a project
 -- updating across the cutover must not fail, so its URL stays as a fallback for
 -- one release (§9.5 step 3 — "the old path stays as a fallback").
-M.EXPORTER_REPO = "kwiksher/kwik5-exporter"
+M.EXPORTER_REPO = M.OWNER .. "/kwik5-exporter"
 M.EXPORTER_URL = "https://github.com/" .. M.EXPORTER_REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
 M.EXPORTER_FALLBACK_URL = "https://github.com/" .. M.REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
 
@@ -48,26 +54,26 @@ M.ASSET_NAME = "kwik5-plugin.tgz"
 M.CHANNELS = {
   cli = {
     name = "cli",
-    repo = "kwiksher/kwik5-CLI",
+    repo = M.OWNER .. "/kwik5-CLI",
     tag = "^v%d",
     -- resolved per platform: kwik_<version>_<os>_<arch>.tar.gz (SPEC.md §16)
     asset_pattern = "^kwik_[^_]+_[^_]+_[^_]+\.tar\.gz$",
   },
   template = {
     name = "template",
-    repo = "kwiksher/kwik5-project-template",
+    repo = M.OWNER .. "/kwik5-project-template",
     tag = "^%d%d%d%d%d%d%d%d%-",
     asset = "source",           -- GitHub's own archive; never an uploaded file
   },
   plugin = {
     name = "plugin",
-    repo = "kwiksher/kwik5-plugin",
+    repo = M.OWNER .. "/kwik5-plugin",
     tag = "^%d%d%d%d%d%d%d%d%-",
     asset = "kwik5-plugin.tgz",
   },
   exporter = {
     name = "exporter",
-    repo = "kwiksher/kwik5-exporter",
+    repo = M.OWNER .. "/kwik5-exporter",
     tag = "^v%d",
     asset = "com.kwiksher.kwik5.exporter_PS.ccx",
   },
@@ -82,8 +88,8 @@ M.CHANNEL_ORDER = { "cli", "template", "plugin", "exporter" }
 -- repository stays as a *fallback* — reported, not silent (see
 -- `download_exporter`), and removed one release after the new channels publish.
 M.LEGACY_REPOS = {
-  plugin = "kwiksher/kwik5-project-template",
-  exporter = "kwiksher/kwik5-project-template",
+  plugin = M.REPO,
+  exporter = M.REPO,
 }
 
 -- Releases walked per API call. The newest releases come first, so the guard

@@ -5,7 +5,7 @@
 # binary. Unlike a GoReleaser Homebrew tap (a separate repository), this works
 # with a plain `curl` and no package manager.
 #
-#   curl -fsSL https://raw.githubusercontent.com/kwiksher/kwik5-CLI/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/<owner>/kwik5-CLI/main/install.sh | sh
 #
 # Env:
 #   KWIK_VERSION       pin a release (with or without the leading `v`)
@@ -13,7 +13,8 @@
 #   KWIK_REPO          override the GitHub repository
 set -eu
 
-REPO="${KWIK_REPO:-kwiksher/kwik5-CLI}"
+OWNER="${KWIK_OWNER:-kwiksher}"
+REPO="${KWIK_REPO:-$OWNER/kwik5-CLI}"
 DEST="${KWIK_INSTALL_DIR:-/usr/local/bin}"
 VERSION="${KWIK_VERSION:-}"
 
