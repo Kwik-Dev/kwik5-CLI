@@ -1467,17 +1467,17 @@ func TestDoctorWarnsWhenTheRecordedDigestChanged(t *testing.T) {
 	root := installProject(t, map[string]string{"kwik.lua": "return {}\n"})
 
 	writeManifest(t, root, strings.Repeat("a", 64))
-	check := doctorCheckOf(t, root, "release")
+	check := doctorCheckOf(t, root, "channels")
 	if check.Status != "warn" {
-		t.Errorf("release status = %q, want warn (message %q, notes %v)", check.Status, check.Message, check.Notes)
+		t.Errorf("channels status = %q, want warn (message %q, notes %v)", check.Status, check.Message, check.Notes)
 	}
-	if text := check.Message + string(check.Notes); !strings.Contains(text, "digest") {
-		t.Errorf("the release check does not mention the digest: %q", text)
+	if text := check.Message + string(check.Notes); !strings.Contains(text, "replaced") {
+		t.Errorf("the channel check does not say the asset was replaced: %q", text)
 	}
 
 	// the digest the release publishes is not a mismatch
 	writeManifest(t, root, sha256Hex(plugin))
-	if check := doctorCheckOf(t, root, "release"); check.Status != "ok" {
+	if check := doctorCheckOf(t, root, "channels"); check.Status != "ok" {
 		t.Errorf("release status = %q, want ok (message %q, notes %v)", check.Status, check.Message, check.Notes)
 	}
 }

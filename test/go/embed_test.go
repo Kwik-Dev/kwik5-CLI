@@ -294,7 +294,7 @@ func TestDoctorOfflineSkipsTheReleaseCheck(t *testing.T) {
 
 	release := -1
 	for i := range report.Checks {
-		if report.Checks[i].Name == "release" {
+		if report.Checks[i].Name == "channels" {
 			release = i
 		}
 	}

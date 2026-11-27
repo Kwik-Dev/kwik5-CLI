@@ -258,41 +258,114 @@ function M.run(ctx)
     end
   end
 
-  start("release")
+  -- The four pins, one row each (§9.6.6). `--offline` skips the network entirely
+  -- and says so, because a person reading `doctor` needs to know whether "no
+  -- update" means "checked" or "did not look".
+  start("channels")
+  log.step("release channels")
   if args.bool(ctx, "offline") then
     current.offline = true
-    current.message = "release channel not checked (--offline)"
-    log.step("release channel (skipped: --offline)")
+    current.message = "release channels not checked (--offline)"
+    log.step("release channels (skipped: --offline)")
+  elseif not manifest then
+    current.status = "skip"
+    current.message = "no manifest, so there are no pins to compare"
   else
-    log.step("release channel")
-    local latest, err = release.latest()
-    if not latest then
-      warn("%s", tostring(err))
-    elseif latest.has_plugin then
-      ok("latest release %s publishes kwik5-plugin.tgz", tostring(latest.tag))
-    else
-      bad("latest release %s has no kwik5-plugin.tgz asset", tostring(latest.tag))
-      note("module installation will fail until the release is fixed")
+    local rows, worst, counts = release.plan(manifest)
+
+    -- The rows are printed here rather than through ok()/warn(): doctor keeps one
+    -- `current` check per section, so four helpers would leave only the last row's
+    -- status behind. The verdict is computed from all four and set once below.
+    local details = {}
+    for _, row in ipairs(rows) do
+      local installed = row.installed and tostring(row.installed) or "not pinned"
+      if row.action == "keep" then
+        log.ok("%-8s %s", row.channel, installed)
+      elseif row.action == "update" and tostring(row.available) == installed then
+        log.warn("%-8s %s: the asset under this tag was replaced", row.channel, installed)
+        details[#details + 1] = string.format(
+          "%s: the asset under this tag was replaced (pinned digest %s)",
+          row.channel, tostring(row.pinned):sub(1, 12))
+      elseif row.action == "update" then
+        log.warn("%-8s %s → %s", row.channel, installed, tostring(row.available))
+        details[#details + 1] = string.format("%s: installed %s, available %s",
+          row.channel, installed, tostring(row.available))
+      elseif row.action == "record" then
+        log.warn("%-8s not pinned", row.channel)
+        details[#details + 1] = string.format("%s: not pinned yet", row.channel)
+      elseif row.reason == "unreachable" then
+        log.warn("%-8s %s (could not be read)", row.channel, installed)
+      else
+        log.warn("%-8s %s (nothing published yet)", row.channel, installed)
+      end
     end
 
-    if latest and manifest and manifest.plugin then
-      local installed = tostring(manifest.plugin.tag)
-      if latest.tag and installed ~= tostring(latest.tag) then
-        warn("modules are at %s, latest is %s", installed, tostring(latest.tag))
-        note("run: kwik update %s", root)
-      end
+    if worst == 0 then
+      ok("%d channel(s) match their pins", #rows)
+    elseif worst == 1 then
+      warn("%d channel(s) differ from their pins", counts.changed)
+      note("run: kwik update %s", root)
+    else
+      bad("a release channel could not be read, so this is not an answer")
+      note("retry; the unauthenticated rate limit is per IP address")
+    end
+    for _, detail in ipairs(details) do
+      note("%s", detail)
+    end
+  end
 
-      -- The recorded digest catches a re-uploaded asset under the same tag
-      -- (ISSUES #23). A mismatch is a warn, not a failure: the fix is the same
-      -- `kwik update`, and the modules check above is what fails when nothing is
-      -- installed at all. A manifest written by the script installer records no
-      -- digest, so there is nothing to compare there.
-      local digest = manifest.plugin.digest
-      if digest and latest.digest and digest ~= latest.digest then
-        warn("the installed plugin digest %s does not match release %s's %s",
-          tostring(digest):sub(1, 12), tostring(latest.tag), tostring(latest.digest):sub(1, 12))
-        note("the same tag was re-uploaded; run: kwik update %s", root)
+  -- The declared contract (§9.6.5). The plugin's own `version.txt` is on disk —
+  -- the tarball carries it at its root and the installer extracts it into the
+  -- module tree — so the strongest check available runs locally, with or without
+  -- `--offline`. The template and the panel declare theirs in release assets,
+  -- which `update` records in the manifest as 3.3 lands; until a project has them
+  -- the rows simply say nothing is declared.
+  if manifest then
+    start("compat")
+    log.step("compat")
+    local declared = { cli = tostring(kwik.host_version()) }
+
+    local plugin_version_file = root .. "/Solar2D/lua_modules/kwiksher/version.txt"
+    local raw = kwik.fs.is_file(plugin_version_file) and kwik.fs.read(plugin_version_file) or nil
+    local parsed = raw and release.parse_version_file(raw) or nil
+    if parsed then
+      declared.plugin = parsed
+      -- The pin is what the manifest recorded; the tree is what is actually
+      -- installed. §9.6.4 step 6 is exactly this comparison, and a placeholder
+      -- that reached a project (a tarball built without the release stamp) shows
+      -- up here rather than at render time.
+      local pinned = manifest.plugin and manifest.plugin.tag
+      if pinned and parsed.version and tostring(parsed.version) ~= tostring(pinned) then
+        warn("the installed plugin says %s, the pin says %s",
+          tostring(parsed.version), tostring(pinned))
+        note("reinstall it: kwik update %s", root)
       end
+    elseif manifest.plugin and manifest.plugin.version then
+      declared.plugin = { version = manifest.plugin.version }
+    end
+
+    declared.template = manifest.template and {
+      version = manifest.template.version,
+      requires_cli = manifest.template.requires_cli,
+      requires_plugin = manifest.template.requires_plugin,
+    } or nil
+
+    local exporter = manifest.exporter or {}
+    declared.exporter = {
+      version = exporter.version,
+      protocol = exporter.protocol,
+    }
+
+    local rows, compatible = release.compat(declared)
+    for _, row in ipairs(rows) do
+      if row.ok then
+        ok("%s: %s", row.rule, row.detail)
+      else
+        bad("%s: %s", row.rule, row.detail)
+      end
+    end
+    if compatible then
+      note("nothing declared contradicts this CLI")
     end
   end
 
