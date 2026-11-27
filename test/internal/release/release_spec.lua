@@ -35,6 +35,24 @@ function M.test_the_exporter_falls_back_to_the_template()
   lunatest.assert_true(urls[2]:sub(-#release.EXPORTER_NAME) == release.EXPORTER_NAME)
 end
 
+-- The cutover's three failure modes are not interchangeable: 404 means "the new
+-- channel has not published yet" (expected, silent fallback), 401/403 means "this
+-- client cannot read the channel" (a defect worth saying out loud, because the
+-- fallback would otherwise install a stale panel and report success).
+function M.test_download_failures_are_classified()
+  local d = "download failed: HTTP %s for https://example.invalid/x.ccx"
+  lunatest.assert_equal("missing", (release.classify_download(d:format("404 Not Found"))))
+  lunatest.assert_equal("unauthorized", (release.classify_download(d:format("401 Unauthorized"))))
+  lunatest.assert_equal("unauthorized", (release.classify_download(d:format("403 Forbidden"))))
+  lunatest.assert_equal("http", (release.classify_download(d:format("500 Internal Server Error"))))
+  lunatest.assert_equal("network", (release.classify_download("download failed: timeout")))
+  lunatest.assert_equal("network", (release.classify_download(nil)))
+
+  local kind, status = release.classify_download(d:format("403 Forbidden"))
+  lunatest.assert_equal("unauthorized", kind)
+  lunatest.assert_equal(403, status)
+end
+
 function M.test_the_plugin_asset_name_is_the_one_the_releases_publish()
   -- kwik5-plugin's release workflow attaches exactly this name
   -- (.github/workflows/release.yaml, `ASSET`), and `kwik install` looks for it.

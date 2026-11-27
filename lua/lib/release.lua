@@ -51,20 +51,81 @@ function M.exporter_urls()
   return urls
 end
 
--- download_exporter(dest) -> result | nil, err
+-- classify_download(err) -> "unauthorized" | "missing" | "http" | "network", status
+--
+-- The download primitive reports "download failed: HTTP 404 Not Found for <url>"
+-- (host/http.go), so the status is the part that carries meaning. The three
+-- outcomes are not interchangeable during the channel cutover:
+--
+--   * `missing` (404) — the new channel has not published the artifact yet. The
+--     fallback is the designed path across the overlap, so it is silent.
+--   * `unauthorized` (401/403) — the channel exists and this client cannot read
+--     it. That is a defect, not a transition: the CLI downloads anonymously, so a
+--     private release repository can never serve it. It is worth saying out loud,
+--     because the fallback would otherwise install a stale artifact and report
+--     success.
+function M.classify_download(err)
+  local text = tostring(err or "")
+  local status = tonumber(text:match("HTTP%s+(%d%d%d)") or "")
+  if status == 401 or status == 403 then
+    return "unauthorized", status
+  end
+  if status == 404 then
+    return "missing", status
+  end
+  if status then
+    return "http", status
+  end
+  return "network", nil
+end
+
+-- download_exporter(dest) -> result, nil, info | nil, err
 --
 -- Both call sites (`kwik new`, `kwik update`) go through here so the cutover is
--- handled once: the panel's own release first, the template's last.
+-- handled once: the panel's own release first, the template's last (§9.5 step 3).
+--
+-- `info` is `{ url, channel, status }` for the source that answered, so a caller
+-- can record where the panel came from. Only the fallback path reports anything:
+-- the primary is silent because that is the goal state.
 function M.download_exporter(dest)
-  local last_err
-  for _, url in ipairs(M.exporter_urls()) do
+  local log = require("lib.log")
+  local attempts = {}
+
+  for index, url in ipairs(M.exporter_urls()) do
     local result, err = kwik.http.download(url, dest)
     if result then
-      return result
+      local legacy = index > 1
+      if legacy then
+        local kind, status = M.classify_download(attempts[1] and attempts[1].err)
+        if kind == "unauthorized" then
+          -- The interesting case: the artifact moved to a repository this client
+          -- cannot read. Say so — silently installing the template's copy would
+          -- look like a successful update.
+          log.warn("the panel's own release answered HTTP %d: this client cannot read it, "
+            .. "so the template's copy is being installed instead", status or 403)
+        end
+      end
+      return result, nil, { url = url, channel = legacy and "template" or "exporter" }
     end
-    last_err = err or ("no " .. M.EXPORTER_NAME .. " at " .. url)
+
+    attempts[#attempts + 1] = { url = url, err = err }
   end
-  return nil, last_err
+
+  -- Nothing answered. Name every URL and its status, and say which failure is a
+  -- defect rather than a transition.
+  local lines = { "no " .. M.EXPORTER_NAME .. " could be downloaded:" }
+  local unauthorized = false
+  for _, attempt in ipairs(attempts) do
+    local kind, status = M.classify_download(attempt.err)
+    unauthorized = unauthorized or kind == "unauthorized"
+    lines[#lines + 1] = string.format("  %s — %s", attempt.url,
+      status and ("HTTP " .. status) or tostring(attempt.err))
+  end
+  if unauthorized then
+    lines[#lines + 1] = "a 401/403 means the release repository is private and this client cannot "
+      .. "authenticate; the asset must be publicly downloadable"
+  end
+  return nil, table.concat(lines, "\n")
 end
 
 -- api(path) -> the API base (the test override, or api.github.com) + path
