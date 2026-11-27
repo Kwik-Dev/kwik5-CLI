@@ -1,0 +1,358 @@
+{
+  "schema": 1,
+  "generator": "tools/gen_scripts_manifest.py",
+  "counts": {
+    "scripts": 24,
+    "templates": 23
+  },
+  "scripts": {
+    "asset_gate": {
+      "file": "asset_gate.py",
+      "kind": "script",
+      "sha256": "c356613e5b291a1072356f38a08bc3f075e9a8c6f92db0ac0e491226e2d0710c",
+      "requires": [
+        "pillow",
+        "psd-tools",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "background": {
+      "file": "background.lua",
+      "kind": "template",
+      "sha256": "0c10ff79773fabb8edc917e233bb18ef9bce5c399271ccc6df447aaa29a21f44"
+    },
+    "book_config": {
+      "file": "book_config.py",
+      "kind": "script",
+      "sha256": "ea17de57195881358720f9b7348cf07387e467f16ad2852495862465a01b989b",
+      "requires": [
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "action_controller": {
+      "file": "btree_templates/action_controller.lua",
+      "kind": "template",
+      "sha256": "8b2c06f296efab95355d3b414a09f7de9c91af71fd176003e725af2ede85f0d9"
+    },
+    "action_function": {
+      "file": "btree_templates/action_function.lua",
+      "kind": "template",
+      "sha256": "98e2b8ef6bf4573144ddfa2ce7d6a49cd9864d4114832454f9aac69336e417fe"
+    },
+    "action_module": {
+      "file": "btree_templates/action_module.lua",
+      "kind": "template",
+      "sha256": "74e94b7012497c512aa7c8478298fc2726d963c14ffad3e0d6ec959a6bebc42a"
+    },
+    "action_table": {
+      "file": "btree_templates/action_table.lua",
+      "kind": "template",
+      "sha256": "97ddae63b003d159431cc6aa69aecd39d9145f42bfa085eb0a2f362a0953466c"
+    },
+    "base_scene_action": {
+      "file": "btree_templates/base_scene_action.lua",
+      "kind": "template",
+      "sha256": "1ddf8bf6c3433207e42719512a4c26479589bfaae67a6ef8f97b52134f921570"
+    },
+    "condition_controller": {
+      "file": "btree_templates/condition_controller.lua",
+      "kind": "template",
+      "sha256": "5b71d17b00983f5639a18da4b391df9c348c49e700a9df9f5bb3ce1a64b6eba1"
+    },
+    "condition_function": {
+      "file": "btree_templates/condition_function.lua",
+      "kind": "template",
+      "sha256": "3e4bcd09b96ef8e96ed66949ab70fad9606ada1ee6d42622998a5bfaee1e11f4"
+    },
+    "condition_module": {
+      "file": "btree_templates/condition_module.lua",
+      "kind": "template",
+      "sha256": "8015fe55d1d57237693a7e54ec2f17167228b1ec16665e24c5f32ff2348a6f22"
+    },
+    "condition_table": {
+      "file": "btree_templates/condition_table.lua",
+      "kind": "template",
+      "sha256": "fee70e1ba7073b5f0d80ee0127bfdc4a45d1b5bdb4ba21597c53329fe755ca8f"
+    },
+    "lustache": {
+      "file": "btree_templates/lustache.lua",
+      "kind": "template",
+      "sha256": "cb2cf51a795ac3297d555fc6fc686d9253aa6d78dbf160b2c1450ae12582c90e"
+    },
+    "scene_actions": {
+      "file": "btree_templates/scene_actions.lua",
+      "kind": "template",
+      "sha256": "a7a5123551f0c56b25e510ecf47f1d916922beb74a6b0b41f94cb23bc5658f8e"
+    },
+    "simple_routing": {
+      "file": "btree_templates/simple_routing.lua",
+      "kind": "template",
+      "sha256": "cefe070a15c5ab9592dae7e6e2ca54cd36a8bef45e3375d64c2df86cc7505785"
+    },
+    "view_scene": {
+      "file": "btree_templates/view_scene.lua",
+      "kind": "template",
+      "sha256": "0a51d923cce3932cbd3c5c741b6400b376dea982a09f0aeea2d82de2d88ff9d3"
+    },
+    "cast_sheets": {
+      "file": "cast_sheets.py",
+      "kind": "script",
+      "sha256": "1f3acf736a356e4a76375b149aa44c807cea8d6ff59109d4f116ad7cb8749d07",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "chroma_key": {
+      "file": "chroma_key.py",
+      "kind": "script",
+      "sha256": "3636b68faafb2bf8e1837e1237e4d37c2c905d48cfeffca03c5993df3cc3f7e5",
+      "requires": [
+        "pillow",
+        "numpy"
+      ],
+      "min_python": "3.10"
+    },
+    "create_btree_scene": {
+      "file": "create_btree_scene.lua",
+      "kind": "template",
+      "sha256": "05691af97c2dc3f1d80bda5ae25f81c9347ea68fc47467bc120dbd1704a3bb9b"
+    },
+    "create_layered_psd": {
+      "file": "create_layered_psd.py",
+      "kind": "script",
+      "sha256": "84ec113275bade23d4f32fcda46947d0dcf46f448c7e2b357c03128874799ce5",
+      "requires": [
+        "pillow",
+        "psd-tools",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "design_assets_html": {
+      "file": "design_assets_html.py",
+      "kind": "script",
+      "sha256": "40dc36afc8579cfe2adf86f37c8501097604a048fc38b4cda9035e5d3332ef6e",
+      "requires": [
+        "pillow"
+      ],
+      "min_python": "3.10"
+    },
+    "design_media": {
+      "file": "design_media.py",
+      "kind": "script",
+      "sha256": "1e90401a206f607c09e15a3e4bc5631155e31391df04bea897e690727d04e356",
+      "requires": [
+        "pillow"
+      ],
+      "min_python": "3.10"
+    },
+    "design_sheets": {
+      "file": "design_sheets.py",
+      "kind": "script",
+      "sha256": "bdb85e252eea177fe73daa580edd13117d09bdf0217727e9b057509987fcb48c",
+      "requires": [
+        "pillow",
+        "numpy",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "fix_sprite_holes": {
+      "file": "fix_sprite_holes.py",
+      "kind": "script",
+      "sha256": "b42214562ae25ae4440612caba968d271da0f9d25c95bfa207af396a4d565ac4",
+      "requires": [
+        "pillow",
+        "numpy"
+      ],
+      "min_python": "3.10"
+    },
+    "fountain2pages": {
+      "file": "fountain2pages.py",
+      "kind": "script",
+      "sha256": "c9f2d6dd1f250d8cfc766c0deaacdde9e42a1591872e44387f02bfe643a6edea",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "frame_proof": {
+      "file": "frame_proof.py",
+      "kind": "script",
+      "sha256": "26f5cdb2360c692450c6580a95a6d1803dc42c4480dffeaee841554347b8a638",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "identity_check": {
+      "file": "identity_check.py",
+      "kind": "script",
+      "sha256": "123efe2d5f20e9232a4e6c4fdc0df7b4319b04f157a81c5d3e629ff4ea17df62",
+      "requires": [
+        "pillow",
+        "numpy"
+      ],
+      "min_python": "3.10"
+    },
+    "kwikEditorLandscape2x_mac": {
+      "file": "kwikEditorLandscape2x_mac.lua",
+      "kind": "template",
+      "sha256": "3358fea19b3688b852bc3de642dcc823fda7430a7cdb5069c1bbb05478c8c31e"
+    },
+    "kwikEditorLandscape2x_win": {
+      "file": "kwikEditorLandscape2x_win.lua",
+      "kind": "template",
+      "sha256": "41d74ca376fd293e66a5cc97ffb19b99e2a74c1af1a99af37123454b7accef1b"
+    },
+    "kwikEditorLandscape_mac": {
+      "file": "kwikEditorLandscape_mac.lua",
+      "kind": "template",
+      "sha256": "6776f0b38a856e0f29723a15e33ad7f039e3d19ee86bf48e1e4f85f5bc0d5660"
+    },
+    "kwikEditorLandscape_win": {
+      "file": "kwikEditorLandscape_win.lua",
+      "kind": "template",
+      "sha256": "3e670c3b52ee9eb38455f6e8a855105b7a067659e5d8c2af41229ae83d73fa05"
+    },
+    "kwikEditorPortrait2x_mac": {
+      "file": "kwikEditorPortrait2x_mac.lua",
+      "kind": "template",
+      "sha256": "04a31259a3529fdeee7eea9d50a6fb4fd288280cc0b0f2ae7c3b21ff656a4e7d"
+    },
+    "kwikEditorPortrait2x_win": {
+      "file": "kwikEditorPortrait2x_win.lua",
+      "kind": "template",
+      "sha256": "a29d48b2c9f6163d8bfe49128a1a4e4afbd12341c25c1a5538368d9436a69116"
+    },
+    "kwikEditorPortrait_mac": {
+      "file": "kwikEditorPortrait_mac.lua",
+      "kind": "template",
+      "sha256": "c74417f66c7ec3ed8d8a93490d23fbb9ce93350bbafae766eaff103bd2dd5bd1"
+    },
+    "kwikEditorPortrait_win": {
+      "file": "kwikEditorPortrait_win.lua",
+      "kind": "template",
+      "sha256": "9c9425fb0dc18415f2841555b338937fa6477dae3b7101be29beb7da6195664a"
+    },
+    "layers2lua": {
+      "file": "layers2lua.py",
+      "kind": "script",
+      "sha256": "67e894b21ea4f4193fe0178457875d08d3fe2257873ed473bafeb00f21e5347c",
+      "requires": [
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "overscan_check": {
+      "file": "overscan_check.py",
+      "kind": "script",
+      "sha256": "5cd3c6be706b5e598f1df546145327079879582995a646516bb997e61a5cd22b",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "paths": {
+      "file": "paths.py",
+      "kind": "script",
+      "sha256": "3bbf2202e27760b80c73353c451217a985591e508d38f55d54c813d6c51874c2",
+      "requires": [],
+      "min_python": "3.10"
+    },
+    "psd_thumbnails": {
+      "file": "psd_thumbnails.py",
+      "kind": "script",
+      "sha256": "109ec2ee3e4c1d2e3e57703b683d6d1c2c4095f5cb164552578ba278072a546c",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "render_audio": {
+      "file": "render_audio.py",
+      "kind": "script",
+      "sha256": "4991473a318f585f44e71c36b24e2ca8e20f0c0836a49100ba51bdac6f0e7624",
+      "requires": [
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "render_layered": {
+      "file": "render_layered.py",
+      "kind": "script",
+      "sha256": "c10324232ce7c7f174dc1cf886199e9b1e655dbf6edbb87789c7855782601c48",
+      "requires": [
+        "pillow"
+      ],
+      "min_python": "3.10"
+    },
+    "render_local": {
+      "file": "render_local.py",
+      "kind": "script",
+      "sha256": "0a80e6ff68789fa46413f493aa6a6091bbd4a2897ce94e158b9b1b951e5ac071",
+      "requires": [
+        "numpy",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "render_pages": {
+      "file": "render_pages.py",
+      "kind": "script",
+      "sha256": "95e29eb46d46c09dc2142f5b43bb7864bf801c957405f47080e440de76f5ebd0",
+      "requires": [
+        "pillow"
+      ],
+      "min_python": "3.10"
+    },
+    "sprites_book": {
+      "file": "sprites_book.py",
+      "kind": "script",
+      "sha256": "389aa9a1b82a0de803e71ccd8d66a3a28755abd70112fdddcb8761288cdef670",
+      "requires": [
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "to_ogv": {
+      "file": "to_ogv.py",
+      "kind": "script",
+      "sha256": "8338ad16225dceeb88b29e4279d950316db54ac2e947edd1ea53ec86794ea828",
+      "requires": [
+        "pillow",
+        "numpy"
+      ],
+      "min_python": "3.10"
+    },
+    "upscale_plates": {
+      "file": "upscale_plates.py",
+      "kind": "script",
+      "sha256": "8d7e4b6dd840820972167848f23b92f991c2ab87fcae6248a2f96093cc2ee1dd",
+      "requires": [
+        "pillow",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    },
+    "video_stories": {
+      "file": "video_stories.py",
+      "kind": "script",
+      "sha256": "6a8af40afde998ff87ce7f93cbb557a6458a64ea5cf75967e9719af460389a65",
+      "requires": [
+        "pillow",
+        "numpy",
+        "pyyaml"
+      ],
+      "min_python": "3.10"
+    }
+  }
+}

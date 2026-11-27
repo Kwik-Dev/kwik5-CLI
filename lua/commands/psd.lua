@@ -3,15 +3,17 @@
 --   * `check` — native: read the YAML scene spec, validate it, resolve the
 --               canvas from the project's build.settings, and report each
 --               layer's bounds. No Python.
---   * `new`   — run the CLI-bundled share/create_layered_psd.py (or an external
---               `--script`) through `python3` to write scene.psd plus one PNG
---               per layer.
+--   * `new`   — run the embedded `share/scripts/create_layered_psd.py` (or an
+--               external `--script`) through `lib.scripts`, the one execution
+--               path every pipeline tool uses (D19), to write scene.psd plus one
+--               PNG per layer.
 --
--- This is the CLI port of the template's Scripts/create_layered_psd.py. The
--- script is wrapped, not reimplemented (docs/UTILITIES.md §3.2): authoring a
+-- The script is wrapped, not reimplemented (docs/UTILITIES.md §3.2): authoring a
 -- layered PSD needs a PSD writer and a text rasterizer, which this deliberately
--- thin host does not carry. The bundled copy is read out of the binary with
--- `kwik.resource.read` (SPEC.md §4.1), so the CLI owns the tool.
+-- thin host does not carry. The embedded copy is the **752-line** writer — the
+-- one that does `fit_to`, `extend: mirror`, `gradient` and `chroma_key`; the 188-line
+-- copy this command used to extract shipped a PSD with no overscan and no scrim
+-- (docs/script-coverage.md §6.1, D19).
 --
 -- The script's own canvas is fixed 1920x1080 and it swaps x/y into
 -- PixelLayer.frompil (docs/UTILITIES.md §3.1). `check` does not repeat those:
@@ -24,7 +26,7 @@
 local args = require("lib.args")
 local log = require("lib.log")
 local psd = require("lib.psd")
-local shell = require("lib.shell")
+local scripts = require("lib.scripts")
 
 local M = {}
 
@@ -38,10 +40,8 @@ local USAGE = table.concat({
   "       kwik psd check <config.yaml> [--size WxH] [--json] [--project <path>]",
 }, "\n       ")
 
--- The bundled script's name, relative to the share/ bundle (SPEC.md §4.1).
-local BUNDLED = "create_layered_psd.py"
-
-local PYTHON_HINT = "install Python 3 and the PSD packages: pip3 install psd-tools pillow pyyaml numpy"
+-- The set member this verb runs (share/scripts/manifest.json, D19).
+local BUNDLED = "create_layered_psd"
 
 -- ---------------------------------------------------------------------------
 -- shared
@@ -125,10 +125,12 @@ end
 -- new
 -- ---------------------------------------------------------------------------
 
--- The script's layer directory: `os.path.splitext(out)[0]` in the Python. The
--- dot must not be a path separator, so a directory like `a.b/` does not match.
+-- The script's layer directory. The 752-line writer saves every layer PNG into
+-- `png/` beside the PSD (`build_psd`: `png_dir = dirname(out_psd)/png`), which is
+-- not what the 188-line copy did (`os.path.splitext(out)[0]`). Reading the
+-- behaviour out of the program that actually runs keeps `--layers-dir` honest.
 local function script_layers_dir(out)
-  return (out:gsub("%.[^./]*$", ""))
+  return (out:match("^(.*)/[^/]*$") or ".") .. "/png"
 end
 
 local function new(ctx, config)
@@ -141,9 +143,10 @@ local function new(ctx, config)
 
   local out = args.value(ctx, "out", "scene.psd")
   local default_dir = script_layers_dir(out)
-  -- `--layers-dir` is where the per-layer PNGs go; the bundled script always
-  -- nests them under `<out-stem>/`, so a differing --layers-dir is honoured by
-  -- relocating that folder after the run.
+  -- `--layers-dir` is where the per-layer PNGs go; the writer always uses
+  -- `png/` beside the PSD, so a differing --layers-dir is honoured by relocating
+  -- that folder after the run (and removing the default so the tree has one
+  -- place for layers, not two).
   local layers_dir = args.value(ctx, "layers-dir")
 
   local script = args.value(ctx, "script")
@@ -175,8 +178,8 @@ local function new(ctx, config)
 
   if dry_run then
     log.step("planning psd new (dry run): nothing is written")
-    log.note("script: %s (%s)", script or "the bundled " .. BUNDLED, source)
-    log.note("run: python3 <script> %s %s", config, out)
+    log.note("script: %s (%s)", script or "the embedded " .. BUNDLED .. ".py", source)
+    log.note("run: kwik script run %s %s %s", BUNDLED, config, out)
     log.note("layers: %s", document.layersDir)
     if json then
       print(kwik.json_encode(document))
@@ -184,44 +187,16 @@ local function new(ctx, config)
     return 0
   end
 
-  if shell.run("python3 --version") ~= 0 then
-    log.failure(8, "python3 was not found on PATH", PYTHON_HINT)
-  end
-
-  -- Write the bundled script to a temp file (unless --script names one), run
-  -- it, then remove the temp copy — the CLI owns the tool, not the project.
-  local temp
-  if not script then
-    local content, err = kwik.resource.read(BUNDLED)
-    if not content then
-      log.failure(10, "the bundled " .. BUNDLED .. " is missing: " .. tostring(err),
-        "this is a CLI packaging bug")
-    end
-    temp = (kwik.env("TMPDIR") or "/tmp") .. "/kwik-" .. tostring(os.time())
-      .. "-" .. tostring(math.random(1, 1000000)) .. "-" .. BUNDLED
-    local wrote, werr = kwik.fs.write(temp, content)
-    if not wrote then
-      log.failure(8, "cannot write the bundled script to " .. temp .. ": " .. tostring(werr),
-        PYTHON_HINT)
-    end
-    script = temp
-  end
-
   log.step("writing %s from %d layer(s)", out, #layers)
-  local code, _, stderr = shell.run(string.format("python3 %s %s %s",
-    shell.quote(script), shell.quote(config), shell.quote(out)))
 
-  if temp then
-    kwik.fs.rm_rf(temp)
-  end
-
-  if code ~= 0 then
-    if stderr and stderr:match("%S") then
-      log.note("%s", (stderr:gsub("%s+$", "")))
-    end
-    log.failure(8, string.format("the PSD tool failed (exit %d)", code),
-      "check the YAML and that psd-tools/pillow/pyyaml are installed")
-  end
+  -- One execution path: lib.scripts verifies the set, materialises it, checks
+  -- the venv has the packages, and runs with cwd=<project>. The project is the
+  -- canvas we already resolved, so book.yaml and the art resolve the same way
+  -- `kwik run` resolves them.
+  scripts.run(BUNDLED, { config, out }, {
+    project = args.value(ctx, "project", "."),
+    script = script,
+  })
 
   if layers_dir and layers_dir ~= default_dir and kwik.fs.is_dir(default_dir) then
     kwik.fs.copy_tree(default_dir, layers_dir)

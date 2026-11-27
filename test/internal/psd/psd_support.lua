@@ -94,10 +94,16 @@ local BAD_SCHEMA = [[
   height: 10
 ]]
 
+-- `x`/`y` are the layer's **centre** in PSD pixels (the placement convention in
+-- book_config.py), and the 752-line writer validates the safe area: a 64x64 layer
+-- centred on (0, 0) is half outside the canvas and the script refuses it with
+-- exit 1. The fixture therefore sits at the canvas centre — `check` (the native
+-- reader) still reads these as top-left, which is the divergence issue #15 §3
+-- tracks, so nothing here may depend on the two agreeing.
 local TINY = [[
 - name: tiny
-  x: 0
-  y: 0
+  x: 960
+  y: 640
   width: 64
   height: 64
   color: "#3366cc"
