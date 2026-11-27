@@ -13,7 +13,7 @@
 #   KWIK_REPO          override the GitHub repository
 set -eu
 
-OWNER="${KWIK_OWNER:-kwiksher}"
+OWNER="${KWIK_OWNER:-Kwik-Dev}"
 REPO="${KWIK_REPO:-$OWNER/kwik5-CLI}"
 DEST="${KWIK_INSTALL_DIR:-/usr/local/bin}"
 VERSION="${KWIK_VERSION:-}"

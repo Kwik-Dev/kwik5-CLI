@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	kwik "github.com/kwiksher/kwik5-CLI"
-	"github.com/kwiksher/kwik5-CLI/host"
+	kwik "github.com/Kwik-Dev/kwik5-CLI"
+	"github.com/Kwik-Dev/kwik5-CLI/host"
 
 	lua "github.com/yuin/gopher-lua"
 )

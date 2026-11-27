@@ -17,7 +17,7 @@ local M = {}
 -- an owner is written (docs/ci-and-deploy.md §4 in kwik5-siteground): moving the
 -- repositories to another organisation is a change to this line, plus the module
 -- path in go.mod, which is an identity rather than a coordinate.
-M.OWNER = "kwiksher"
+M.OWNER = "Kwik-Dev"
 
 M.REPO = M.OWNER .. "/kwik5-project-template"
 M.API = "https://api.github.com"

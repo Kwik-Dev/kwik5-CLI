@@ -3,7 +3,7 @@
 **Status**: Design, 2026-10-01. **Implemented** — ROADMAP Phase 7.1–7.6 all landed on `main`
 (2026-10-03), including the 7.6 test pass. Companion to **SPEC.md §27** (the contract)
 and ROADMAP **Phase 7** (the plan). The three commands port three scripts that ship in
-`kwiksher/kwik5-project-template`:
+`Kwik-Dev/kwik5-project-template`:
 
 | source script | command |
 |---|---|
@@ -162,7 +162,7 @@ The release JSON (**verified 2026-10-01**) carries a per-asset **`digest`** and 
 
 ```
 tag        20260518-1743
-tarball    api.github.com/repos/kwiksher/kwik5-project-template/tarball/20260518-1743
+tarball    api.github.com/repos/Kwik-Dev/kwik5-project-template/tarball/20260518-1743
 asset      kwik5-plugin.tgz  13,682,918 B  sha256:953388ba…
 ```
 

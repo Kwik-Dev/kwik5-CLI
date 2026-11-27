@@ -65,7 +65,7 @@ func newInstallStub(t *testing.T, releases []stubRelease, plugin, source []byte)
 
 // serveFromStub points the release lookup at the stub. `KWIK_TEST_RELEASE_API`
 // replaces api.github.com, so the CLI still asks for the real paths
-// (/repos/kwiksher/kwik5-project-template/releases) — only the origin changes.
+// (/repos/Kwik-Dev/kwik5-project-template/releases) — only the origin changes.
 // Test-only: nothing in the CLI's help or README mentions it.
 func serveReleaseFromStub(t *testing.T, stub *installStub) {
 	t.Helper()
@@ -1029,7 +1029,7 @@ func updateProject(t *testing.T, tag string) string {
 	t.Helper()
 	root := installProject(t, map[string]string{"kwik.lua": "return { version = \"old\" }\n"})
 	mustWriteLua(t, filepath.Join(root, ".kwik/project.json"), fmt.Sprintf(
-		`{"manifestVersion":1,"project":"update","plugin":{"source":"kwiksher/kwik5-project-template","tag":%q}}`,
+		`{"manifestVersion":1,"project":"update","plugin":{"source":"Kwik-Dev/kwik5-project-template","tag":%q}}`,
 		tag))
 	return root
 }
@@ -1510,7 +1510,7 @@ func doctorCheckOf(t *testing.T, root, name string) doctorCheck {
 func writeManifest(t *testing.T, root, digest string) {
 	t.Helper()
 	mustWriteLua(t, filepath.Join(root, ".kwik/project.json"), fmt.Sprintf(
-		`{"manifestVersion":1,"project":"doctor","plugin":{"source":"kwiksher/kwik5-project-template",`+
+		`{"manifestVersion":1,"project":"doctor","plugin":{"source":"Kwik-Dev/kwik5-project-template",`+
 			`"tag":"20260518-1743","digest":%q}}`, digest))
 }
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	kwik "github.com/kwiksher/kwik5-CLI"
+	kwik "github.com/Kwik-Dev/kwik5-CLI"
 )
 
 // The manifest in share/scripts is the set's index: the loader enumerates it and

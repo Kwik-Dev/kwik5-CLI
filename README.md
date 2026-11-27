@@ -3,7 +3,7 @@
 `kwik` creates and runs Kwik 5 Solar2D projects. It turns a name into a working,
 runnable project with the Kwik modules installed, then keeps it updated:
 
-- clone `kwiksher/kwik5-project-template` (`develop`, `--depth 1`) into a folder you name
+- clone `Kwik-Dev/kwik5-project-template` (`develop`, `--depth 1`) into a folder you name
 - strip what a user's project doesn't need (`.github/`, `img/`, `UXP/kwik-exporter/`)
 - install the Kwik modules with the CLI's own native installer (`kwik install`)
 - download the Photoshop exporter `.ccx` into `UXP/` for you to double-click
@@ -43,7 +43,7 @@ K=$PWD/kwik    # shorthand used throughout this document
 A released binary, without a Go toolchain:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kwiksher/kwik5-CLI/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Kwik-Dev/kwik5-CLI/main/install.sh | sh
 # or pin a version / choose the directory:
 KWIK_VERSION=0.1.0 KWIK_INSTALL_DIR=$HOME/.local/bin sh install.sh
 ```
@@ -219,7 +219,7 @@ $K new MyBook --no-exporter ; echo "exit=$?"
 Expected:
 
 ```
-==> creating ./MyBook from https://github.com/kwiksher/kwik5-project-template.git@develop
+==> creating ./MyBook from https://github.com/Kwik-Dev/kwik5-project-template.git@develop
 Cloning into './MyBook'...
  ok cloned ./MyBook (<sha>)                    <- 49c3676e or newer
  ok removed .github, img, UXP/kwik-exporter, .git
@@ -1147,7 +1147,7 @@ Worth trying on purpose — a broken template script is *diagnosed* rather than 
 network error:
 
 ```bash
-$K new Broken --template https://github.com/kwiksher/kwik5-project-template.git \
+$K new Broken --template https://github.com/Kwik-Dev/kwik5-project-template.git \
               --branch 20260513-1931
 ```
 

@@ -14,7 +14,7 @@ working, runnable Solar2D project with the Kwik modules installed, and keeps it 
 
 It replaces this manual sequence:
 
-1. Clone `kwiksher/kwik5-project-template`, delete its history.
+1. Clone `Kwik-Dev/kwik5-project-template`, delete its history.
 2. Install the modules with the CLI's native installer (`kwik install`, §27.2) to populate
    `Solar2D/lua_modules/`.
 3. Install the 4 simulator **skin** files into the user-global Simulator skins directory.
@@ -34,13 +34,13 @@ It replaces this manual sequence:
 | D-G | Binary name is `kwik`. |
 | D-H | The Photoshop exporter `.ccx` is downloaded into the project's `UXP/` folder for the user to install by clicking it. The CLI does not install it. |
 | D-I | Greenfield only: `update` / `run` / `doctor` operate **only** on projects created by `kwik new` (identified by the manifest, §11). |
-| D-J | The template source of truth is the **`develop`** branch of `kwiksher/kwik5-project-template` (default `--branch`). |
+| D-J | The template source of truth is the **`develop`** branch of `Kwik-Dev/kwik5-project-template` (default `--branch`). |
 
 ## 3. Verified background (2026-09-28)
 
 | Fact | Evidence |
 |---|---|
-| Template: public `github.com/kwiksher/kwik5-project-template`; working branch is **`develop`** (D-J); `develop` == `main` at `1eb9878` | `git branch -a`, `git log origin/develop` |
+| Template: public `github.com/Kwik-Dev/kwik5-project-template`; working branch is **`develop`** (D-J); `develop` == `main` at `1eb9878` | `git branch -a`, `git log origin/develop` |
 | Modules are **not** in the clone — `.gitignore` has `/Solar2D/lua_modules` | template `.gitignore` |
 | A fresh clone therefore cannot run until `update_kwik` succeeds | `Solar2D/env.lua` requires `lua_modules/kwiksher/kwik/` |
 | `env.lua:71-73` auto-runs `source update_kwik.sh` (or `start cmd /k call update_kwik.bat`) when modules are missing, behind a `native.showAlert` prompt | `env.lua` |
@@ -223,7 +223,7 @@ Flags:
 |---|---|---|
 | `--dir <path>` | `./<name>` | Target directory |
 | `--branch <ref>` | `develop` | Template branch/tag (D-J) |
-| `--template <url>` | kwiksher/kwik5-project-template | Override template (dev/testing) |
+| `--template <url>` | Kwik-Dev/kwik5-project-template | Override template (dev/testing) |
 | `--git <mode>` | `reinit` | `reinit` \| `keep` \| `none` |
 | `--no-modules` | off | Skip step 5 |
 | `--no-exporter` | off | Skip step 6 |
@@ -448,7 +448,7 @@ appears in `doctor`, `version --check` and `update` only — never in a command 
   "project": "MyBook",
   "createdAt": "2026-09-28T19:45:00Z",
   "updatedAt": "2026-09-28T19:45:00Z",
-  "template": { "repo": "kwiksher/kwik5-project-template", "ref": "main", "commit": "1eb9878" },
+  "template": { "repo": "Kwik-Dev/kwik5-project-template", "ref": "main", "commit": "1eb9878" },
   "plugin":   { "tag": "20260513-1931" },
   "exporter": { "file": "UXP/com.kwiksher.kwik5.exporter_PS.ccx" },
   "solar2d":  { "path": "/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator",
@@ -505,7 +505,7 @@ Resolved and moved into §2 or implemented — see §18:
   now tracked as a future consideration in [docs/ISSUES.md](docs/ISSUES.md).
 - **Q2** — locked: the Lua is embedded, with `--lua-dir` for development.
 - **Q3** — locked: macOS first, Windows later.
-- **Q4** — locked: module `github.com/kwiksher/kwik5-CLI`.
+- **Q4** — locked: module `github.com/Kwik-Dev/kwik5-CLI`.
 
 Open questions for `kwik run --editor` (§8.1):
 
@@ -543,7 +543,7 @@ project's own record of it.
 
 Single static binary `kwik` (CGO off).
 
-- **`go install github.com/kwiksher/kwik5-CLI/cmd/kwik@latest`** — the Go toolchain
+- **`go install github.com/Kwik-Dev/kwik5-CLI/cmd/kwik@latest`** — the Go toolchain
   path.
 - **Releases** — `.goreleaser.yaml` builds `kwik_<version>_<os>_<arch>.tar.gz` for
   macOS (amd64/arm64) and Linux, with `checksums.txt`; `.github/workflows/release.yml`
@@ -620,7 +620,7 @@ D-M/D-N, §29.)*
 
 Built and verified on macOS arm64, Go 1.26.4, gopher-lua v1.1.2. Binary `kwik`, 9.4 MB.
 Locked answers: **Q2** embed the Lua in the binary (`--lua-dir` overrides it for
-development), **Q3** macOS-first, **Q4** module `github.com/kwiksher/kwik5-CLI`.
+development), **Q3** macOS-first, **Q4** module `github.com/Kwik-Dev/kwik5-CLI`.
 
 *(The table below was first written 2026-09-28 and is kept as the §18 baseline; the rows now carry
 the state after Phases 0–7 landed on `main` — see `docs/HANDOFF.md` for the authoritative,
@@ -2958,7 +2958,7 @@ children) and `interaction/components/button/layers/readMe/` (`en.lua`, `en_butt
 ## 27. Utility commands (`kwik font`, `kwik install`, `kwik psd`)
 
 The detailed design is **`docs/UTILITIES.md`**; this section is the contract. The three commands
-port three scripts that ship in `kwiksher/kwik5-project-template`:
+port three scripts that ship in `Kwik-Dev/kwik5-project-template`:
 
 | source | command |
 |---|---|

@@ -6,7 +6,7 @@ settings = {
       --  ["plugin.kwik"] = {
       --       publisherId = "com.kwiksher",
             --   supportedPlatforms = {
-            --    ["iphone"] = {url = "https://github.com/kwiksher/kwik5-project-template/releases/download/20250413-1302/kwik5-plugin.tgz"},
+            --    ["iphone"] = {url = "https://github.com/Kwik-Dev/kwik5-project-template/releases/download/20250413-1302/kwik5-plugin.tgz"},
             -- }
       --  },
        -- Google in app billing v2

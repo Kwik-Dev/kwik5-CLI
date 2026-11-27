@@ -39,12 +39,12 @@ local V1 = [[
 {"cli":"0.1.0","createdAt":"2026-09-29T10:41:47Z",
  "exporter":{"file":"UXP/com.kwiksher.kwik5.exporter_PS.ccx"},
  "manifestVersion":1,
- "plugin":{"source":"kwiksher/kwik5-project-template","tag":"20260518-1743"},
+ "plugin":{"source":"Kwik-Dev/kwik5-project-template","tag":"20260518-1743"},
  "project":"sample-books",
  "solar2d":{"log":".kwik/logs/simulator.log","path":"/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator"},
  "template":{"commit":"49c3676eb6f970e50e52c219540708e4ba2b407f","ref":"develop",
-             "repo":"kwiksher/kwik5-project-template",
-             "url":"https://github.com/kwiksher/kwik5-project-template.git"},
+             "repo":"Kwik-Dev/kwik5-project-template",
+             "url":"https://github.com/Kwik-Dev/kwik5-project-template.git"},
  "updatedAt":"2026-09-29T10:41:47Z"}
 ]]
 
@@ -66,7 +66,7 @@ function M.test_v1_migrates_to_the_channel_pins()
 
   -- plugin: `source` was the template repository, because the template published
   -- the tarball before the split (§9.3)
-  lunatest.assert_equal("kwiksher/kwik5-project-template", m.plugin.repo)
+  lunatest.assert_equal("Kwik-Dev/kwik5-project-template", m.plugin.repo)
   lunatest.assert_equal("20260518-1743", m.plugin.tag)
   lunatest.assert_equal(nil, m.plugin.source)
 
@@ -84,7 +84,7 @@ function M.test_the_exporter_is_synthesised_and_says_so()
   -- The `.ccx` really was an asset of that same template release, so the
   -- repository and the tag are known — but nothing verified it, hence `legacy`
   -- and no digest.
-  lunatest.assert_equal("kwiksher/kwik5-project-template", m.exporter.repo)
+  lunatest.assert_equal("Kwik-Dev/kwik5-project-template", m.exporter.repo)
   lunatest.assert_equal("20260518-1743", m.exporter.tag)
   lunatest.assert_equal(true, m.exporter.legacy)
   lunatest.assert_equal(nil, m.exporter.digest)
@@ -169,7 +169,7 @@ function M.test_save_stamps_the_current_version_and_drops_bookkeeping()
   -- v2 shape on disk, not just in memory
   lunatest.assert_equal("table", type(saved.cli))
   lunatest.assert_equal(nil, saved.plugin.source)
-  lunatest.assert_equal("kwiksher/kwik5-project-template", saved.plugin.repo)
+  lunatest.assert_equal("Kwik-Dev/kwik5-project-template", saved.plugin.repo)
   -- bookkeeping never reaches the file
   lunatest.assert_true(raw:find("__migrated", 1, true) == nil, "internal key leaked: " .. raw)
   lunatest.assert_true(saved.updatedAt ~= nil, "save must stamp updatedAt")
