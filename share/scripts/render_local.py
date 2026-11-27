@@ -77,7 +77,7 @@ CHROMA_SUFFIX = (
 
 SERVER = os.environ.get("GUAARDVARK_URL", "http://localhost:5055")
 GUAARDVARK_UPLOADS = os.environ.get(
-    "GUAARDVARK_VIDEO_DIR", "/Users/ymmtny/GitHub/guaardvark/data/uploads/Videos"
+    "GUAARDVARK_VIDEO_DIR", os.path.expanduser("~/GitHub/guaardvark/data/uploads/Videos")
 )
 
 

@@ -79,6 +79,6 @@ jobs:
             exit 0
           fi
           git -c user.name="kwik-version-feed" \
-              -c user.email="noreply@kwiksher.com" \
+              -c user.email="support@kwiksher.com" \
               commit -m "versions: refresh the update feed"
           git push origin "HEAD:${GITHUB_REF_NAME}"

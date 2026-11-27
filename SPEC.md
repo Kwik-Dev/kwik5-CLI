@@ -3,7 +3,7 @@
 Status: **DRAFT — one blocking question in §14**
 Repo: `kwik5-CLI` (formerly `kwik5-go`; renamed)
 Binary: **`kwik`** (no "5")
-Owner: ymmtny
+Owner: kwiksher
 
 ---
 
@@ -2214,7 +2214,7 @@ intent, and are worth reading for the CLI:
   assets/model.lua is updated out of the modification of index.lua"* — which is exactly `sync`
   (§23.5), and was never built.
 
-The suite also hardcodes a dead path (`_TMP = "/Users/ymmtny/Documents/GitHub/kwik-visual-code/…"`),
+The suite also hardcodes a dead path (`_TMP = "<PATH_TO_HOME>/Documents/GitHub/kwik-visual-code/…"`),
 so it would not run even if enabled. Treat it as design notes, not tests.
 
 ### 23.2 Command surface

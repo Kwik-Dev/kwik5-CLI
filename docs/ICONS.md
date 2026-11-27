@@ -6,7 +6,7 @@ tests: `test/go/icons_test.go` + `test/internal/icon/`. Verified end to end on
 `Solar2D/`).
 
 Companion to the template's `Photoshop/icon/` sample set
-(`/Users/ymmtny/GitHub/kwik5-project-template/Photoshop/icon`) and the distribution doc
+(`<PATH_TO_HOME>/GitHub/kwik5-project-template/Photoshop/icon`) and the distribution doc
 (`kwik5-document/content/get_started/app_icon_launch_splash.md`).
 
 Paths in this document: `$TPL` = `~/GitHub/kwik5-project-template`, `$CLI` = this repo.

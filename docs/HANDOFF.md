@@ -656,7 +656,7 @@ What is left:
 ## 9. Quick reference
 
 ```bash
-cd /Users/ymmtny/GitHub/kwik5-CLI
+cd <PATH_TO_HOME>/GitHub/kwik5-CLI
 go build -o kwik ./cmd/kwik           # ALWAYS rebuild before ./kwik test
 go test ./...                         # 2 packages (unit + contract tests)
 ./kwik test                           # public recipes + internal tests: 665 (reference checkout)

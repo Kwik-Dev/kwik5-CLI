@@ -31,3 +31,7 @@
 # Python bytecode from importing a bundled share/ script during development.
 __pycache__/
 *.pyc
+
+# Agent orchestrator state (goal ledgers, skill copies). Generated, not project content:
+# it describes a session, not the CLI, and it should never have been committed.
+.pi/

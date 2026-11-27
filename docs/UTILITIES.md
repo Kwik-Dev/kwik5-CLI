@@ -11,7 +11,7 @@ and ROADMAP **Phase 7** (the plan). The three commands port three scripts that s
 | `update_kwik.sh` / `.bat` | `kwik install` |
 | `Scripts/create_layered_psd.py` | `kwik psd` |
 
-Paths in this document: `$TPL` = `/Users/ymmtny/GitHub/kwik5-project-template`,
+Paths in this document: `$TPL` = `<PATH_TO_HOME>/GitHub/kwik5-project-template`,
 `$CLI` = this repo.
 
 ---

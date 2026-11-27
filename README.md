@@ -1234,3 +1234,12 @@ The template's `update_kwik.sh` / `.bat` searched release metadata for `plugin-k
 but the asset has been named `kwik5-plugin.tgz` since release `20260325-2036`, so the
 installer could not work. That is fixed in `kwik5-project-template` commit `49c3676`, which
 `kwik new` now requires. Details in SPEC.md §3.
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). The `kwik` CLI, the runtime plugin, the project template, the
+exporter and the sample books are all free and open source; the paid product is Kwik Cloud, the
+GPU compute you cannot run yourself.
+
+Third-party code that ships inside the binary is attributed with its own header or licence file:
+`share/scripts/*` (bundled Python helpers), `test/lunatest.lua` (BSD, Adrian Vokes) and
+`share/scripts/btree_templates/lustache.lua` (MIT, Olivier Laviale).
