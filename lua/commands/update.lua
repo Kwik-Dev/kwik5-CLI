@@ -106,7 +106,7 @@ function M.run(ctx)
 
   if args.bool(ctx, "exporter") then
     log.step("refreshing the Photoshop exporter")
-    local result, err = kwik.http.download(release.EXPORTER_URL, root .. "/UXP/" .. release.EXPORTER_NAME)
+    local result, err = release.download_exporter(root .. "/UXP/" .. release.EXPORTER_NAME)
     if result then
       manifest.exporter = manifest.exporter or {}
       manifest.exporter.file = "UXP/" .. release.EXPORTER_NAME

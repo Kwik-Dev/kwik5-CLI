@@ -16,7 +16,16 @@ local M = {}
 M.REPO = "kwiksher/kwik5-project-template"
 M.API = "https://api.github.com"
 M.EXPORTER_NAME = "com.kwiksher.kwik5.exporter_PS.ccx"
-M.EXPORTER_URL = "https://github.com/" .. M.REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
+
+-- The exporter is its own release channel (docs/ci-and-deploy.md §9.3 in
+-- kwik5-siteground): `kwik5-exporter` builds the panel and publishes it, so the
+-- tag names the panel's version instead of borrowing the template's snapshot.
+-- The template's releases carried the `.ccx` until that split, and a project
+-- updating across the cutover must not fail, so its URL stays as a fallback for
+-- one release (§9.5 step 3 — "the old path stays as a fallback").
+M.EXPORTER_REPO = "kwiksher/kwik5-exporter"
+M.EXPORTER_URL = "https://github.com/" .. M.EXPORTER_REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
+M.EXPORTER_FALLBACK_URL = "https://github.com/" .. M.REPO .. "/releases/latest/download/" .. M.EXPORTER_NAME
 
 -- The plugin tarball every install (native or scripted) needs.
 M.ASSET_NAME = "kwik5-plugin.tgz"
@@ -32,6 +41,31 @@ M.BASE_ENV = "KWIK_TEST_RELEASE_API"
 
 M.TEMPLATE_URL = "https://github.com/" .. M.REPO .. ".git"
 M.TEMPLATE_REF = "develop"
+
+-- exporter_urls() -> { primary, fallback } — in the order they are tried.
+function M.exporter_urls()
+  local urls = { M.EXPORTER_URL }
+  if M.EXPORTER_FALLBACK_URL ~= M.EXPORTER_URL then
+    urls[#urls + 1] = M.EXPORTER_FALLBACK_URL
+  end
+  return urls
+end
+
+-- download_exporter(dest) -> result | nil, err
+--
+-- Both call sites (`kwik new`, `kwik update`) go through here so the cutover is
+-- handled once: the panel's own release first, the template's last.
+function M.download_exporter(dest)
+  local last_err
+  for _, url in ipairs(M.exporter_urls()) do
+    local result, err = kwik.http.download(url, dest)
+    if result then
+      return result
+    end
+    last_err = err or ("no " .. M.EXPORTER_NAME .. " at " .. url)
+  end
+  return nil, last_err
+end
 
 -- api(path) -> the API base (the test override, or api.github.com) + path
 local function api(path)
