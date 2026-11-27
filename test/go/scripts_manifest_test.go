@@ -61,6 +61,9 @@ func TestScriptManifestCoversTheTree(t *testing.T) {
 		if d.IsDir() || d.Name() == "manifest.json" || strings.HasPrefix(d.Name(), "._") {
 			return nil
 		}
+		if strings.Contains(path, "__pycache__") || strings.HasSuffix(d.Name(), ".pyc") {
+			return nil
+		}
 		onDisk[strings.TrimPrefix(path, "share/scripts/")] = true
 		return nil
 	})

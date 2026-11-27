@@ -282,7 +282,7 @@ local function stage_and_swap(root, plan, staging)
   end
 
   local source = nil
-  if plan.modules or plan.skins then
+  if plan.modules then
     source = staging .. "/src"
     local file = staging .. "/source.tgz"
     log.step("downloading the release source tarball")
@@ -346,17 +346,28 @@ local function stage_and_swap(root, plan, staging)
 
   -- The skins, into the machine-global Skins directory (`--no-skins` is the
   -- opt-out the template's script never had — ISSUES #15/#17).
+  -- The skins come from the **embedded set**, not from the release source
+  -- tarball (D19): the template ships no `Scripts/`, so there is nothing there to
+  -- copy, and the binary already carries these eight files in
+  -- `share/scripts/`. Reading them from the manifest also means one digest per
+  -- skin, verified before it is written.
   if plan.skins then
-    local scripts = source .. "/Scripts"
+    local scripts = require("lib.scripts")
     log.step("installing %d Simulator skin(s) into %s", #M.SKINS, plan.skinsDir)
     kwik.fs.mkdir(plan.skinsDir)
     local installed = {}
     for _, skin in ipairs(M.SKINS) do
-      if not kwik.fs.is_file(scripts .. "/" .. skin.source) then
-        log.failure(8, "the release source tarball has no Scripts/" .. skin.source,
-          "install without the skins: kwik install --no-skins")
+      local name = skin.source:gsub("%.lua$", "")
+      local entry, gerr = scripts.get(name)
+      local bytes
+      if entry then
+        bytes = scripts.content(entry)
       end
-      local ok, err = kwik.fs.copy_tree(scripts .. "/" .. skin.source, plan.skinsDir .. "/" .. skin.dest)
+      if not bytes then
+        log.failure(10, "the embedded set has no skin " .. skin.source .. ": "
+          .. tostring(gerr or "not in the bundle"), "this is a CLI packaging bug")
+      end
+      local ok, err = kwik.fs.write(plan.skinsDir .. "/" .. skin.dest, bytes)
       if not ok then
         log.failure(8, "cannot install " .. skin.dest .. ": " .. tostring(err),
           "check the directory's permissions, then retry")

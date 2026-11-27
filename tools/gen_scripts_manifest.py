@@ -116,7 +116,13 @@ def entries() -> list[dict]:
 
     found = sorted(
         p for p in SET_DIR.rglob("*")
-        if p.is_file() and p.name not in SKIP and not p.name.startswith("._")
+        if p.is_file()
+        and p.name not in SKIP
+        and not p.name.startswith("._")
+        # bytecode left behind by importing the set during development: never
+        # part of the set, and never embedded
+        and "__pycache__" not in p.parts
+        and p.suffix != ".pyc"
     )
     known_local = local_modules(found)
 
