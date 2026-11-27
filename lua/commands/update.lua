@@ -23,6 +23,12 @@ local log = require("lib.log")
 local project = require("lib.project")
 local release = require("lib.release")
 
+-- The short digest form the `--check` table prints; the full one goes to the
+-- manifest.
+local function short(digest)
+  return tostring(digest):sub(1, 12)
+end
+
 local M = {}
 
 function M.run(ctx)
@@ -33,6 +39,8 @@ function M.run(ctx)
   -- `kwik update` always refreshes the modules; the native installer owns the
   -- `--no-skins`/`--force`/`--tag` flags (SPEC.md §27.2).
   install.reject_removed(ctx)
+  local check = args.bool(ctx, "check")
+  local only = args.value(ctx, "only")
   local opts = {
     tag = args.value(ctx, "tag"),
     modules = true,
@@ -40,8 +48,54 @@ function M.run(ctx)
     force = args.bool(ctx, "force"),
   }
   install.check(opts)
+  if only and not release.channel(only) then
+    log.failure(1, string.format("unknown --only channel %q", only),
+      "channels: " .. table.concat(release.CHANNEL_ORDER, ", "))
+  end
 
   local manifest = project.require_project(root)
+
+  -- `--check` is steps 1-3 of §9.6.4 and writes nothing: resolve every channel,
+  -- compare with the pins, print the table, and let the exit code say whether
+  -- anything would change (0 keep, 1 update, 4 a channel could not be read).
+  if check then
+    local rows, worst, counts = release.plan(manifest, { only = only })
+
+    if json then
+      log.set_quiet(true)
+      print(kwik.json_encode({ check = true, rows = rows, exit = worst, counts = counts }))
+      return worst
+    end
+
+    log.step("checking %d channel(s)", #rows)
+    print(string.format("  %-10s %-22s %-22s %s", "channel", "installed", "available", "action"))
+    for _, row in ipairs(rows) do
+      local installed = row.installed and tostring(row.installed) or "—"
+      if #installed > 20 then
+        installed = installed:sub(1, 20) .. "…"
+      end
+      local available = row.available and tostring(row.available) or (row.reason or "—")
+      if #available > 20 then
+        available = available:sub(1, 20) .. "…"
+      end
+      local action = row.action
+      if row.action == "update" and row.digest then
+        action = action .. " (digest " .. short(row.digest) .. ")"
+      end
+      print(string.format("  %-10s %-22s %-22s %s", row.channel, installed, available, action))
+    end
+    if worst == 0 and (counts.unknown or 0) > 0 then
+      log.ok("the channels that published something match the pins (%d unpublished)", counts.unknown)
+    elseif worst == 0 then
+      log.ok("everything matches the pins")
+    elseif worst == 1 then
+      log.warn("%d channel(s) would change", counts.changed)
+    elseif worst == 4 then
+      log.fail("a channel could not be read, so this is not an answer")
+      log.note("retry, or check the network: the rate limit is per IP address")
+    end
+    return worst
+  end
 
   -- --json is the machine-readable contract: nothing but the JSON document on
   -- stdout (ISSUES #8).
@@ -73,7 +127,7 @@ function M.run(ctx)
     if not opts.skins then
       log.note("would leave the Simulator skins alone")
     end
-    if args.bool(ctx, "exporter") then
+    if args.bool(ctx, "exporter") or only == "exporter" then
       log.note("would re-download %s", release.EXPORTER_NAME)
     end
     if json then
@@ -82,9 +136,20 @@ function M.run(ctx)
     return 0
   end
 
+  -- `--only` narrows the run to one channel. The template and the CLI are pins,
+  -- not installs, so asking for them here is a fact worth stating rather than a
+  -- silent no-op.
+  if only == "template" or only == "cli" then
+    log.ok("%s is pinned in %s and is not installed by update", only, project.FILE)
+    if json then
+      print(kwik.json_encode(report))
+    end
+    return 0
+  end
+
   -- The module step. `manifest` is handed in, so the installer records the tag,
   -- the digest and the install time in the table written below.
-  local installed = install.install(root, {
+  local installed = only ~= "exporter" and install.install(root, {
     tag = opts.tag,
     modules = opts.modules,
     skins = opts.skins,
@@ -95,7 +160,10 @@ function M.run(ctx)
     end,
   })
 
-  if installed.cancelled then
+  if installed == false then
+    installed = nil
+  end
+  if installed and installed.cancelled then
     -- The prompt was declined: nothing was installed, so nothing is rewritten
     -- either (the install already said so on stderr).
     if json then

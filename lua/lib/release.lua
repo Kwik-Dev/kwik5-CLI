@@ -334,7 +334,10 @@ function M.latest(channel, opts)
     end
   end
   if not release then
-    return nil, tostring(message)
+    -- The code matters to `plan()`: 5 means "this channel has not published
+    -- anything" (benign, the project simply has no pin yet), 4 means the API could
+    -- not answer (an outage or the rate limit), which is the one worth failing on.
+    return nil, tostring(message), code
   end
   if release.notModified then
     return {
@@ -494,6 +497,118 @@ function M.resolve(channel, spec)
       tostring(failures[2].repo), tostring(failures[2].message))
   end
   return nil, table.concat(lines, " "), first.hint, first.code or 5
+end
+
+-- ---------------------------------------------------------------------------
+-- plan() — the four channels, side by side (§9.6.4 steps 1-2)
+-- ---------------------------------------------------------------------------
+
+--: What an action means in the table `kwik update --check` prints.
+--:
+--:   keep     installed and available agree
+--:   update   the channel publishes something else
+--:   record   the project has no pin for it yet (a migrated v1 exporter, say)
+--:   unknown  the channel could not be read; the row says why
+M.ACTIONS = { "keep", "update", "record", "unknown" }
+
+-- installed_of(channel, manifest) -> { pin, note } — what this project records.
+local function installed_of(channel, manifest)
+  local pin = manifest[channel]
+  if type(pin) ~= "table" then
+    -- v1 projects had no exporter pin and a string `cli`; the migration fixes the
+    -- latter, and the former stays missing until an update fills it in.
+    return nil, "not pinned"
+  end
+  if channel == "cli" then
+    return pin.version, nil
+  end
+  if channel == "template" then
+    -- the template is pinned by commit; a tag is only recorded once a v2 write
+    -- has happened, so the commit is the readable identity
+    return pin.commit or pin.tag, pin.tag and nil or "commit only"
+  end
+  return pin.tag, pin.digest
+end
+
+-- plan(manifest, opts) -> rows, worst
+--
+-- One row per channel: what the project has, what the channel publishes, and the
+-- action between them. `opts.resolve(channel)` is injectable so the table can be
+-- tested without a network; by default it is `latest()`.
+--
+-- `worst` is the exit-code half of §9.6.7: 0 when nothing would change, 1 when
+-- something would, 4 when a channel could not be read at all. `--check` reports it
+-- and never writes.
+function M.plan(manifest, opts)
+  opts = opts or {}
+  manifest = manifest or {}
+  local resolver = opts.resolve or function(channel, spec)
+    return M.latest(channel, spec)
+  end
+  local only = opts.only
+
+  local rows = {}
+  local worst, changed, unknown = 0, 0, 0
+
+  for _, channel in ipairs(M.CHANNEL_ORDER) do
+    if not only or only == channel then
+      local installed, note = installed_of(channel, manifest)
+      local available, err, code = resolver(channel)
+      local row = {
+        channel = channel,
+        installed = installed,
+        note = note,
+        available = available and (channel == "cli" and tostring(available.tag):gsub("^v", "")
+          or (channel == "template" and available.tag or available.tag)) or nil,
+        digest = available and available.digest or nil,
+        pinned = type(manifest[channel]) == "table" and manifest[channel].digest or nil,
+      }
+
+      if not available then
+        row.action = "unknown"
+        unknown = unknown + 1
+        if code == 4 then
+          -- the API could not answer: that is an outage, not a state
+          row.reason = "unreachable"
+          row.detail = tostring(err or "")
+          worst = 4
+        else
+          -- nothing published on that channel yet (404), which is a fact about the
+          -- channel rather than a failure of this command
+          row.reason = "not published"
+          row.detail = tostring(err or "")
+        end
+      elseif installed == nil then
+        row.action = "record"
+        changed = changed + 1
+      elseif channel == "cli" then
+        row.action = tostring(row.available) == tostring(installed) and "keep" or "update"
+      elseif channel == "template" then
+        -- the skeleton is not installed by `update`: it is the tag the project was
+        -- created from, so a different tag means "recreate", which is 3.x policy
+        -- and not something this table performs
+        row.action = "keep"
+      else
+        -- a re-uploaded asset under the same tag is the ISSUES #23 case, so equal
+        -- tags with different digests still counts as a change
+        if tostring(row.available) == tostring(installed)
+          and (row.pinned == nil or row.digest == nil or row.pinned == row.digest) then
+          row.action = "keep"
+        else
+          row.action = "update"
+        end
+      end
+
+      if row.action == "update" then
+        changed = changed + 1
+        worst = math.max(worst, 1)
+      end
+
+      rows[#rows + 1] = row
+    end
+  end
+
+  return rows, worst, { changed = changed, unknown = unknown }
 end
 
 return M
