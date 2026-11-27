@@ -611,4 +611,192 @@ function M.plan(manifest, opts)
   return rows, worst, { changed = changed, unknown = unknown }
 end
 
+-- ---------------------------------------------------------------------------
+-- the declared contract (§9.6.5): what an artifact says about itself
+-- ---------------------------------------------------------------------------
+--
+-- Three artifacts can declare a floor, and until now nothing read any of them:
+--
+--   plugin    version.txt **inside the tarball**  -> version, requires.cli
+--   template  version.txt as a release asset      -> version, requires.cli
+--   exporter  version.txt as a release asset      -> version, protocol, requires.cli
+--
+-- The mailbox protocol is the sharp case: `lib/exporter.lua` already compares the
+-- *running* panel's heartbeat with `M.PROTOCOL`, but an old panel and a new CLI
+-- could sit in a project together for days before anyone opened Photoshop. The
+-- declared number is what `doctor` can check without the panel running.
+--
+-- Format (one `key=value` per line, `#` comments, unknown keys ignored):
+--
+--   version=20261127-1200
+--   requires.cli=>=0.1.0
+--   protocol=1
+
+--: The requirement forms this CLI understands. Anything else is reported, not
+--: guessed at: a floor it cannot parse is a floor it cannot honour.
+M.REQUIREMENT_OPS = { ">=", "==", ">" }
+
+local function op_supported(op)
+  for _, known in ipairs(M.REQUIREMENT_OPS) do
+    if known == op then
+      return true
+    end
+  end
+  return false
+end
+
+-- parse_version_file(text) -> table | nil, err
+--
+-- Keys are normalised so `requires.cli` is reachable as `requires_cli`.
+function M.parse_version_file(text)
+  local out = {}
+  for line in tostring(text or ""):gmatch("[^\r\n]+") do
+    local body = line:gsub("^%s+", "")
+    if body ~= "" and body:sub(1, 1) ~= "#" then
+      local key, value = body:match("^([%w%._%-]+)%s*=%s*(.-)%s*$")
+      if key then
+        out[(key:gsub("%.", "_"))] = value
+      end
+    end
+  end
+  if out.version == nil then
+    return nil, "no version= line"
+  end
+  return out
+end
+
+-- version_at_least(actual, floor) -> bool
+--
+-- Semver-ish, because two of the four channels use snapshot tags rather than
+-- semver: compare numeric parts in order, and fall back to the string comparison
+-- when a part is not a number. `v` prefixes are stripped, so `v0.1.0` == `0.1.0`.
+function M.version_at_least(actual, floor)
+  local function parts(v)
+    local out = {}
+    for n in tostring(v or ""):gsub("^v", ""):gmatch("%d+") do
+      out[#out + 1] = tonumber(n)
+    end
+    return out
+  end
+
+  local a, b = parts(actual), parts(floor)
+  if #a == 0 or #b == 0 then
+    return tostring(actual) >= tostring(floor)
+  end
+  for i = 1, math.max(#a, #b) do
+    local x, y = a[i] or 0, b[i] or 0
+    if x ~= y then
+      return x > y
+    end
+  end
+  return true
+end
+
+-- requirement_met(requirement, actual) -> ok, detail
+--
+-- `requirement` is the value of `requires.cli`, e.g. `>=0.1.0`. Only a floor is
+-- understood (`>=`, `>`, `==`, or a bare version meaning "at least this one"):
+-- a ceiling like `<0.2` would be a different promise, and silently treating it as
+-- a floor is worse than saying it cannot be honoured.
+function M.requirement_met(requirement, actual)
+  if requirement == nil or requirement == "" then
+    return true, "nothing required"
+  end
+
+  local text = tostring(requirement):gsub("^%s+", ""):gsub("%s+$", "")
+  local op, floor = text:match("^(%>=)(.*)$")
+  if not op then
+    op, floor = text:match("^(==)(.*)$")
+  end
+  if not op then
+    op, floor = text:match("^(>)(.*)$")
+  end
+  if op then
+    floor = floor:gsub("^%s+", ""):gsub("%s+$", "")
+  elseif text:match("^v?%d") then
+    -- a bare version is the historical way of saying "at least"
+    op, floor = ">=", text
+  else
+    return false, string.format("cannot read the requirement %q", text)
+  end
+
+  if not op_supported(op) then
+    return false, string.format("cannot honour the requirement %q (only a floor)", text)
+  end
+  if actual == nil then
+    return false, string.format("requires %s%s, and none is recorded", op, floor)
+  end
+  if op == ">" then
+    local greater = M.version_at_least(actual, floor) and tostring(actual) ~= tostring(floor)
+    return greater, string.format("requires >%s", floor)
+  end
+  return M.version_at_least(actual, floor), string.format("requires %s%s", op, floor)
+end
+
+-- compat(env) -> rows, ok
+--
+-- `env` is what the project has: { cli, plugin, template, exporter }, each either
+-- a parsed version table (from parse_version_file) or a plain version string. The
+-- protocol is checked against `lib.exporter`'s, which is the CLI's side of the
+-- mailbox and already used by the runtime heartbeat.
+function M.compat(env)
+  env = env or {}
+  local rows = {}
+  local ok = true
+
+  local function as_table(v)
+    if type(v) == "table" then
+      return v
+    end
+    return { version = v }
+  end
+
+  local cli = tostring(env.cli or "")
+  local checks = {
+    { rule = "plugin needs kwik", declared = as_table(env.plugin).requires_cli, actual = cli },
+    { rule = "template needs kwik", declared = as_table(env.template).requires_cli, actual = cli },
+    {
+      rule = "template needs plugin",
+      declared = as_table(env.template).requires_plugin,
+      actual = type(env.plugin) == "table" and env.plugin.version or nil,
+    },
+  }
+
+  for _, check in ipairs(checks) do
+    local met, detail = M.requirement_met(check.declared, check.actual)
+    rows[#rows + 1] = {
+      rule = check.rule,
+      declared = check.declared,
+      actual = check.actual,
+      ok = met,
+      detail = detail,
+    }
+    if check.declared ~= nil and not met then
+      ok = false
+    end
+  end
+
+  -- The mailbox protocol is an equality, not a floor: two versions of one wire
+  -- format either agree or they do not.
+  local declared_protocol = tonumber(as_table(env.exporter).protocol)
+  local cli_protocol = require("lib.exporter").PROTOCOL
+  if declared_protocol ~= nil then
+    local same = declared_protocol == cli_protocol
+    rows[#rows + 1] = {
+      rule = "panel protocol",
+      declared = declared_protocol,
+      actual = cli_protocol,
+      ok = same,
+      detail = same and string.format("protocol %d agrees", cli_protocol)
+        or string.format("the panel speaks protocol %d, this CLI speaks %d",
+          declared_protocol, cli_protocol),
+    }
+    if not same then
+      ok = false
+    end
+  end
+
+  return rows, ok
+end
+
 return M
