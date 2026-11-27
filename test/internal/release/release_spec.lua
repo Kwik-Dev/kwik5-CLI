@@ -53,6 +53,51 @@ function M.test_download_failures_are_classified()
   lunatest.assert_equal(403, status)
 end
 
+-- §9.6.1's table: four channels, each owned by the repository that builds it.
+function M.test_the_four_channels_are_declared()
+  lunatest.assert_equal(4, #release.CHANNEL_ORDER)
+  for _, name in ipairs({ "cli", "template", "plugin", "exporter" }) do
+    local spec, err = release.channel(name)
+    lunatest.assert_true(spec ~= nil, name .. ": " .. tostring(err))
+    lunatest.assert_true(spec.repo ~= nil, name .. " has no repo")
+    lunatest.assert_true(spec.asset ~= nil or spec.asset_pattern ~= nil,
+      name .. " declares no asset")
+  end
+  -- the three that publish an uploaded file name it exactly; `template` is the
+  -- exception (its artifact is the tag + a commit), and `cli` depends on the
+  -- platform.
+  lunatest.assert_equal("kwik5-plugin.tgz", release.channel("plugin").asset)
+  lunatest.assert_equal("com.kwiksher.kwik5.exporter_PS.ccx", release.channel("exporter").asset)
+  lunatest.assert_equal("source", release.channel("template").asset)
+end
+
+function M.test_an_unknown_channel_is_a_clear_error()
+  local spec, err = release.channel("nope")
+  lunatest.assert_equal(nil, spec)
+  lunatest.assert_true(err:find("unknown release channel", 1, true) ~= nil, tostring(err))
+  -- the message lists what is available, so a typo is self-correcting
+  lunatest.assert_true(err:find("plugin", 1, true) ~= nil, tostring(err))
+end
+
+-- The one-release overlap (§9.5 step 3): the plugin and the exporter were
+-- published by the template's releases before the split, so the old repository is
+-- tried after the new one — and only for those two.
+function M.test_repositories_are_tried_primary_then_legacy()
+  local plugin = release.repos("plugin")
+  lunatest.assert_equal(2, #plugin)
+  lunatest.assert_equal(release.channel("plugin").repo, plugin[1])
+  lunatest.assert_equal(release.channel("template").repo, plugin[2])
+
+  local exporter = release.repos("exporter")
+  lunatest.assert_equal(2, #exporter)
+  lunatest.assert_equal(release.channel("exporter").repo, exporter[1])
+  lunatest.assert_equal(release.channel("template").repo, exporter[2])
+
+  -- no legacy path for a channel the template never published
+  lunatest.assert_equal(1, #release.repos("cli"))
+  lunatest.assert_equal(1, #release.repos("template"))
+end
+
 function M.test_the_plugin_asset_name_is_the_one_the_releases_publish()
   -- kwik5-plugin's release workflow attaches exactly this name
   -- (.github/workflows/release.yaml, `ASSET`), and `kwik install` looks for it.
