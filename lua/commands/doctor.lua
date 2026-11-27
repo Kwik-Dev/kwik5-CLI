@@ -308,6 +308,25 @@ function M.run(ctx)
     else
       bad("a release channel could not be read, so this is not an answer")
       note("retry; the unauthenticated rate limit is per IP address")
+
+      -- The feed exists for exactly this: one cached GET that still knows what
+      -- each channel was, when four API calls cannot be made (§9.7.2). It is a
+      -- note, not a check — a hint must never change an exit code.
+      local updated, why = require("lib.feed").refresh({})
+      if updated then
+        local known = {}
+        for _, channel in ipairs(require("lib.feed").CHANNELS) do
+          local tag = require("lib.feed").latest(updated, channel)
+          if tag then
+            known[#known + 1] = channel .. " " .. tag
+          end
+        end
+        if #known > 0 then
+          note("the update feed says: %s", table.concat(known, ", "))
+        end
+      elseif why then
+        note("and the update feed is not available either: %s", tostring(why))
+      end
     end
     for _, detail in ipairs(details) do
       note("%s", detail)
