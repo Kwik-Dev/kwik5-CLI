@@ -27,6 +27,14 @@ builds:
       # cmd/kwik's version constant is the only versioned symbol.
       - -s -w
 
+# A pre-release tag must produce a pre-release release. `auto` is not the default:
+# without this line, `v0.1.0-stage.1` published a **stable** GitHub release, and
+# `kwik update` (which skips pre-releases when it resolves "the latest") would have
+# offered a stage build to everyone — measured on the first stage tag, 2026-11-28,
+# and corrected by hand before the issue was posted.
+release:
+  prerelease: auto
+
 archives:
   - id: kwik
     formats: [tar.gz]
