@@ -271,17 +271,24 @@ function M.prices(body)
   return out
 end
 
--- Credits per unit, offline (decisions.md D13). The server is authoritative and
--- `cloud credits` prints its own list; this table exists so a command can quote a
+-- Credits per unit, offline (decisions.md D13, D15, D17). The server is authoritative
+-- and `cloud credits` prints its own list; this table exists so a command can quote a
 -- price *before* it can reach the server — a dry run, and the wizard's render screen.
 -- Two implementations of "what does a page cost" is how the wizard came to price a
 -- render at 0 while the CLI priced it at 2, so both read this one.
+--
+-- Every entry must equal the decision log, and a spec asserts that (`cloud_price_spec`),
+-- because a wrong number here is silent: nothing crashes, the quote is just wrong.
+-- `video_clip` was 20 until 2026-11-28 — four times D13's 5, and unread by any command
+-- at the time, which is exactly how it would have shipped unnoticed into the first
+-- feature that priced a clip offline.
 M.CREDITS_PER_UNIT = {
-  cast_render = 2,
-  tts_speak = 1,     -- per minute of speech
-  music_bed = 1,
-  video_clip = 20,   -- per second of output
-  cast_train = 40,
+  cast_render = 2,   -- per image (D13)
+  tts_speak = 1,     -- per started minute of speech (D13)
+  music_bed = 1,     -- per started minute (D15)
+  video_clip = 5,    -- per second of output (D13)
+  cast_train = 40,   -- per subject, once (D13)
+  upscale = 1,       -- per image, cloud engine (D17); local upscale is free
 }
 
 -- price(tool, units) -> credits, or nil when the tool is not priced offline.
