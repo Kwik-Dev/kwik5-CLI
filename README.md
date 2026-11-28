@@ -658,6 +658,7 @@ table or of a command action (JSON or Lua) without reading the plugin's source �
 inventing a second copy:
 
 | What | Where it comes from |
+| --- | --- |
 | Action syntax | `M.commands` in `resources/template/commands/model.lua` — `{ class = { verb = { param = default } } }` |
 | Class syntax | `components/pageX/<group>/defaults/<class>.lua` — the same table `layer add --class` renders |
 
@@ -1243,3 +1244,39 @@ GPU compute you cannot run yourself.
 Third-party code that ships inside the binary is attributed with its own header or licence file:
 `share/scripts/*` (bundled Python helpers), `test/lunatest.lua` (BSD, Adrian Vokes) and
 `share/scripts/btree_templates/lustache.lua` (MIT, Olivier Laviale).
+
+## Documentation
+
+The manual is [`Kwik-Dev/kwik5-document`](https://github.com/Kwik-Dev/kwik5-document) — install,
+first book, cloud, local backend, media specs, troubleshooting. `SPEC.md` in this repository is the
+contract the code answers to: CLI surface, exit codes, the manifest, the script and release model.
+
+## Build and test
+
+```bash
+make check          # build + go vet + go test ./... + ./kwik test (the Lua specs)
+make build          # → ./kwik
+```
+
+Go 1.26 or newer. The Lua half runs on the embedded `gopher-lua`, so no Lua install is needed; the
+bundled Python under `share/scripts/` runs against the CLI's own venv (`~/.kwik/venv`), never the
+system interpreter (D19).
+
+## Install
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Kwik-Dev/kwik5-CLI/main/install.sh | sh
+# or, with a Go toolchain
+go install github.com/Kwik-Dev/kwik5-CLI/cmd/kwik@latest
+```
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+Questions about *using* Kwik belong in the manual: https://github.com/Kwik-Dev/kwik5-document. A vulnerability goes
+to [`SECURITY.md`](SECURITY.md), never to a public issue.
+
+## Licence
+
+MIT — see [`LICENSE`](LICENSE). Everything the customer runs is free and open source (D2). The paid
+product is **Kwik Cloud**: GPU time and the credit ledger, the one part a laptop cannot fake (D3).
