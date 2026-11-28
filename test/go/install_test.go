@@ -45,7 +45,11 @@ type installStub struct {
 	releases []stubRelease
 	plugin   []byte // the kwik5-plugin.tgz bytes served
 	source   []byte // the release tarball bytes served
-	digest   string // what the plugin asset claims to hash to ("sha256:…")
+	// templateSource is what the *template* channel's source tarball holds, when a
+	// spec needs the two channels to differ (they do in reality: the modules live in
+	// the template, and a plugin release has no Solar2D/lua_modules at all).
+	templateSource []byte
+	digest         string // what the plugin asset claims to hash to ("sha256:…")
 }
 
 // newInstallStub serves `releases` and the two tarballs, advertising the real
@@ -72,11 +76,22 @@ func serveReleaseFromStub(t *testing.T, stub *installStub) {
 	t.Setenv("KWIK_TEST_RELEASE_API", stub.URL)
 }
 
+// repoOf returns "owner/name" from a release API path, so one stub can answer for
+// both the plugin channel and the template channel and still serve different
+// source tarballs for them.
+func repoOf(path string) string {
+	parts := strings.Split(strings.TrimPrefix(path, "/repos/"), "/")
+	if len(parts) >= 2 {
+		return parts[0] + "/" + parts[1]
+	}
+	return ""
+}
+
 // releaseJSON is one release object, with URLs pointing back at the stub.
-func (s *installStub) releaseJSON(rel stubRelease) map[string]any {
+func (s *installStub) releaseJSON(repo string, rel stubRelease) map[string]any {
 	out := map[string]any{
 		"tag_name":    rel.tag,
-		"tarball_url": s.URL + "/source.tgz",
+		"tarball_url": s.URL + "/source-" + strings.ReplaceAll(repo, "/", "-") + ".tgz",
 		"draft":       false,
 		"prerelease":  false,
 		"assets":      []map[string]any{},
@@ -105,6 +120,14 @@ func (s *installStub) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(s.source)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, "/source-") {
+		if strings.Contains(r.URL.Path, "kwik5-project-template") && s.templateSource != nil {
+			_, _ = w.Write(s.templateSource)
+			return
+		}
+		_, _ = w.Write(s.source)
+		return
+	}
 
 	if strings.HasSuffix(r.URL.Path, "/releases/latest") {
 		// `release.latest()` reads the same API — `doctor` and `kwik new
@@ -113,13 +136,13 @@ func (s *installStub) serve(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		writeStubJSON(w, s.releaseJSON(s.releases[0]))
+		writeStubJSON(w, s.releaseJSON(repoOf(r.URL.Path), s.releases[0]))
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/releases") {
 		list := []map[string]any{}
 		for _, rel := range s.releases {
-			list = append(list, s.releaseJSON(rel))
+			list = append(list, s.releaseJSON(repoOf(r.URL.Path), rel))
 		}
 		writeStubJSON(w, list)
 		return
@@ -128,7 +151,7 @@ func (s *installStub) serve(w http.ResponseWriter, r *http.Request) {
 		tag := r.URL.Path[i+len("/releases/tags/"):]
 		for _, rel := range s.releases {
 			if rel.tag == tag {
-				writeStubJSON(w, s.releaseJSON(rel))
+				writeStubJSON(w, s.releaseJSON(repoOf(r.URL.Path), rel))
 				return
 			}
 		}
@@ -298,6 +321,19 @@ func sourceTGZ(t *testing.T) []byte {
 		{w + "Scripts/kwikEditorLandscape2x_mac.lua", "-- landscape 2x\n"},
 		{w + "Scripts/kwikEditorPortrait_mac.lua", "-- portrait\n"},
 		{w + "Scripts/kwikEditorPortrait2x_mac.lua", "-- portrait 2x\n"},
+	})
+}
+
+// noModulesSourceTGZ is the plugin repository's own source tarball: the plugin,
+// and **no `Solar2D/lua_modules` at all**, which is the real state of
+// `Kwik-Dev/kwik5-plugin` — the modules live in the template.
+func noModulesSourceTGZ(t *testing.T) []byte {
+	t.Helper()
+	const w = "Kwik-Dev-kwik5-plugin-0123456789abcdef/"
+	return tgz(t, [][2]string{
+		{w, ""},
+		{w + "kwik.lua", "return { version = \"new\" }\n"},
+		{w + "metadata.lua", "return {}\n"},
 	})
 }
 
@@ -1538,5 +1574,36 @@ func TestDoctorWarnsWhenTheRecordedDigestChanged(t *testing.T) {
 	writeManifest(t, root, sha256Hex(plugin))
 	if check := doctorCheckOf(t, root, "channels"); check.Status != "ok" {
 		t.Errorf("release status = %q, want ok (message %q, notes %v)", check.Status, check.Message, check.Notes)
+	}
+}
+
+// TestInstallTakesModulesFromTheTemplateWhenTheReleaseHasNone: the plugin
+// repository publishes the plugin and no `Solar2D/lua_modules` — that is its real
+// tree. While it was private the unauthenticated release lookup could not see it
+// and fell back to the template's legacy release, which does carry the modules; the
+// day it became public (issue #21) its own release won the lookup and every
+// `kwik install` and `kwik new` died at step 4 with exit 8 on a missing directory.
+// The installer now takes the modules from the template channel, which is where
+// they live, and says so.
+func TestInstallTakesModulesFromTheTemplateWhenTheReleaseHasNone(t *testing.T) {
+	plugin := pluginTGZ(t)
+	stub := newInstallStub(t, []stubRelease{{tag: "20261127-1200", asset: true}}, plugin, noModulesSourceTGZ(t))
+	stub.templateSource = sourceTGZ(t)
+	serveReleaseFromStub(t, stub)
+
+	root := installProject(t, nil)
+	run := runInstall(t, filepath.Join(t.TempDir(), "Skins"), nil,
+		"install", root, "--yes", "--no-skins")
+	if run.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (stderr %q)", run.code, run.err)
+	}
+	if !fileExists(filepath.Join(root, "Solar2D/lua_modules/btree/init.lua")) {
+		t.Error("lua_modules/btree was not copied from the template release")
+	}
+	if fileExists(filepath.Join(root, "Solar2D/lua_modules/kwiksher/from_source.lua")) {
+		t.Error("the source tarball's kwiksher was copied over the plugin tarball's")
+	}
+	if !stub.askedFor("/source-Kwik-Dev-kwik5-project-template.tgz") {
+		t.Error("the installer never fetched the template channel's source tarball")
 	}
 }

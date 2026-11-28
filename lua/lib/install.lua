@@ -279,6 +279,68 @@ end
 -- applying the plan (writes)
 -- ---------------------------------------------------------------------------
 
+-- ---------------------------------------------------------------------------
+-- where the third-party modules come from
+-- ---------------------------------------------------------------------------
+
+-- modules_in(dir) -> "dir/Solar2D/lua_modules" | nil
+local function modules_in(dir)
+  if dir and kwik.fs.is_dir(dir .. "/" .. M.MODULES_DIR) then
+    return dir .. "/" .. M.MODULES_DIR
+  end
+  return nil
+end
+
+-- modules_source(staging, plan, source) -> dir | nil
+--
+-- The plugin tarball holds only the plugin; the *other* modules come from a
+-- release **source** tarball, in this order:
+--
+--   1. the release's own (`source`, already extracted);
+--   2. the **template** channel's — the repository the modules have always lived
+--      in, and the one `kwik new` clones;
+--   3. nothing: keep the set the project already has, with a warning.
+--
+-- Step 2 exists because a plugin release can publish the plugin and no modules at
+-- all. `Kwik-Dev/kwik5-plugin` has no `Solar2D/lua_modules` in any commit, and it
+-- was private, so the unauthenticated release lookup could not see it and fell
+-- back to the template's legacy release — which does carry them. The day the
+-- repository became public (issue #21) the plugin's own release won the lookup and
+-- every `kwik install` and `kwik new` died at step 4, exit 8, on a missing
+-- directory. Failing a whole install because a *refresh* cannot be fetched is the
+-- wrong trade: the project already holds a complete set from its clone or from its
+-- previous install, and `--no-modules` would have produced the same tree.
+local function modules_source(staging, plan, source)
+  local from = modules_in(source)
+  if from then
+    return from
+  end
+
+  log.note("%s publishes no %s; asking the template channel",
+    tostring(plan.tag or "the release"), M.MODULES_DIR)
+  local resolved = release.resolve("template", {})
+  if not (resolved and resolved.tarball_url) then
+    log.warn("could not resolve a template release to take the modules from")
+    log.warn("keeping this project's %s; nothing was refreshed", M.MODULES_DIR)
+    return nil
+  end
+
+  local file = staging .. "/template-source.tgz"
+  local dir = staging .. "/template-src"
+  local got = kwik.http.download(resolved.tarball_url, file, { progress = not log.is_quiet() })
+  if got and kwik.archive.extract(file, dir, { strip = 1 }) then
+    from = modules_in(dir)
+    if from then
+      log.ok("%s from the template release %s", M.MODULES_DIR, tostring(resolved.tag))
+      return from
+    end
+  end
+
+  log.warn("the template release %s carries no %s either", tostring(resolved.tag), M.MODULES_DIR)
+  log.warn("keeping this project's %s; nothing was refreshed", M.MODULES_DIR)
+  return nil
+end
+
 -- stage_and_swap(root, plan, staging) -> {files, bytes, modules, skins}
 --
 -- Everything is downloaded and extracted inside `staging` first, so a failure
@@ -388,26 +450,24 @@ local function stage_and_swap(root, plan, staging)
   -- The release's other lua_modules, except kwiksher (which the plugin tarball
   -- just installed).
   if plan.modules then
-    local from = source .. "/" .. M.MODULES_DIR
-    if not kwik.fs.is_dir(from) then
-      log.failure(8, "the release source tarball has no " .. M.MODULES_DIR,
-        "install without the modules: kwik install --no-modules")
-    end
-    log.step("copying lua_modules")
-    kwik.fs.mkdir(M.modules_dir(root))
-    local copied = {}
-    for _, name in ipairs(kwik.fs.list(from) or {}) do
-      if name ~= "kwiksher" then
-        local ok, err = kwik.fs.copy_tree(from .. "/" .. name, M.modules_dir(root) .. "/" .. name)
-        if not ok then
-          log.failure(8, "cannot copy lua_modules/" .. name .. ": " .. tostring(err),
-            "check the directory's permissions, then retry")
+    local from = modules_source(staging, plan, source)
+    if from then
+      log.step("copying lua_modules")
+      kwik.fs.mkdir(M.modules_dir(root))
+      local copied = {}
+      for _, name in ipairs(kwik.fs.list(from) or {}) do
+        if name ~= "kwiksher" then
+          local ok, err = kwik.fs.copy_tree(from .. "/" .. name, M.modules_dir(root) .. "/" .. name)
+          if not ok then
+            log.failure(8, "cannot copy lua_modules/" .. name .. ": " .. tostring(err),
+              "check the directory's permissions, then retry")
+          end
+          copied[#copied + 1] = name
+          result.modules = result.modules + 1
         end
-        copied[#copied + 1] = name
-        result.modules = result.modules + 1
       end
+      log.ok("%d module(s): %s", #copied, table.concat(copied, ", "))
     end
-    log.ok("%d module(s): %s", #copied, table.concat(copied, ", "))
   end
 
   -- The skins, into the machine-global Skins directory (`--no-skins` is the

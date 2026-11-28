@@ -298,7 +298,7 @@
     "render_local": {
       "file": "render_local.py",
       "kind": "script",
-      "sha256": "0a80e6ff68789fa46413f493aa6a6091bbd4a2897ce94e158b9b1b951e5ac071",
+      "sha256": "3ba8b62dd2d67ff3428af0c55318f64b9b585328b2014b82b4fe8e0352b26174",
       "requires": [
         "numpy",
         "pyyaml"
