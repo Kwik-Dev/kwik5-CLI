@@ -1,8 +1,11 @@
--- lib.editor — the book-development workflow behind `kwik run --editor`.
+-- lib.editor — the book-development workflow behind `kwik run --editor`, and
+-- the project-mode patch behind `kwik run --mode`.
 --
 -- Mirrors kwik5-sample-books/Scripts/startSolar2D.command so the CLI does not
 -- invent a second way to run a book in the Kwik editor. SPEC.md §8.1 has the
--- clause-by-clause mapping and lists the deliberate deviations.
+-- clause-by-clause mapping and lists the deliberate deviations. `set_mode` is
+-- the one piece of the template's Scripts/ that had no CLI verb —
+-- toggle_mode.command / toogle_mode.bat (SPEC.md §8.2).
 
 local shell = require("lib.shell")
 
@@ -10,6 +13,21 @@ local M = {}
 
 M.DEFAULTS_DOMAIN = "com.coronalabs.Corona_Simulator"
 M.DEFAULTS_KEY = "relaunchSimulatorOptionForResourceChangeNotification"
+
+-- The mapping toggle_mode.command / toogle_mode.bat applied: `env.mode` in
+-- Solar2D/main.lua and the content `scale` in Solar2D/config.lua, always as a
+-- pair (SPEC.md §8.2). The two long names are accepted too, because they are
+-- what `env.mode` actually contains and what a reader types.
+local MODES = {
+  debug = { mode = "debug", scale = "adaptive" },
+  dev = { mode = "development", scale = "adaptive" },
+  prod = { mode = "production", scale = "letterbox" },
+}
+
+local MODE_ALIASES = {
+  development = "dev",
+  production = "prod",
+}
 
 -- The script's `-scale 1x|2x` to skin mapping.
 local SCALE_SKINS = {
@@ -39,6 +57,136 @@ end
 
 function M.main_lua(root)
   return root .. "/Solar2D/main.lua"
+end
+
+function M.config_lua(root)
+  return root .. "/Solar2D/config.lua"
+end
+
+-- mode_plan(name) -> { mode = ..., scale = ... } | nil, err
+function M.mode_plan(name)
+  local key = MODE_ALIASES[tostring(name):lower()] or tostring(name):lower()
+  local plan = MODES[key]
+  if not plan then
+    return nil, string.format("invalid mode %q: use debug, dev or prod", tostring(name))
+  end
+  return plan
+end
+
+-- patch_string(data, field, value) -> patched, hits, changed
+--
+-- Replaces the string literal of the FIRST line that is exactly
+-- `<field> = "<value>"` — leading whitespace allowed, a commented-out line
+-- never matches, because it starts with `--` and so does not begin with the
+-- field name. This is what toggle_mode.command's anchored `sed` did, and the
+-- reason it is line-anchored is that main.lua mentions `env.mode` three times:
+-- the live assignment and two commented-out alternatives.
+--
+-- `hits` counts the live assignments found, so the caller can refuse 0 (the
+-- field is not there) and >1 (which one is in force is a guess).
+local function patch_string(data, field, value)
+  local literal = '"' .. value .. '"'
+  local pattern = "^([ \t]*" .. field .. "[ \t]*=[ \t]*)(\"[^\"]*\")(.*)$"
+  local hits, changed = 0, false
+  local out, start = {}, 1
+
+  while true do
+    local nl = data:find("\n", start, true)
+    local line
+    if nl then
+      line = data:sub(start, nl - 1)
+    else
+      line = data:sub(start)
+    end
+
+    local _, _, prefix, old, rest = line:find(pattern)
+    if prefix then
+      hits = hits + 1
+      if hits == 1 and old ~= literal then
+        line = prefix .. literal .. rest
+        changed = true
+      end
+    end
+    out[#out + 1] = line
+
+    if not nl then
+      break
+    end
+    start = nl + 1
+  end
+
+  return table.concat(out, "\n"), hits, changed
+end
+
+-- current_mode(root) -> "debug" | "development" | "production" | nil
+function M.current_mode(root)
+  local data = kwik.fs.read(M.main_lua(root))
+  if not data then
+    return nil
+  end
+  for line in data:gmatch("[^\n]*") do
+    local _, _, value = line:find("^[ \t]*env%.mode[ \t]*=[ \t]*\"([^\"]*)\"")
+    if value then
+      return value
+    end
+  end
+  return nil
+end
+
+-- set_mode(root, name) -> changed | nil, err
+--
+-- Both halves of the pair, in both files, or neither: the two are read and
+-- validated before either is written, so a config.lua the CLI cannot patch
+-- cannot leave main.lua in a mode whose scale does not match it. Returns false
+-- without writing when both already agree, so re-running is a no-op.
+function M.set_mode(root, name)
+  local plan, perr = M.mode_plan(name)
+  if not plan then
+    return nil, perr
+  end
+
+  local main_path, config_path = M.main_lua(root), M.config_lua(root)
+
+  local main_data = kwik.fs.read(main_path)
+  if not main_data then
+    return nil, "cannot read " .. main_path
+  end
+  local config_data = kwik.fs.read(config_path)
+  if not config_data then
+    return nil, "cannot read " .. config_path
+  end
+
+  local new_main, main_hits, main_changed = patch_string(main_data, "env%.mode", plan.mode)
+  if main_hits ~= 1 then
+    return nil, string.format(
+      "%s has %d live 'env.mode = \"…\"' assignments, so --mode cannot be applied (expected 1)",
+      main_path, main_hits)
+  end
+
+  local new_config, config_hits, config_changed = patch_string(config_data, "scale", plan.scale)
+  if config_hits ~= 1 then
+    return nil, string.format(
+      "%s has %d live 'scale = \"…\"' assignments, so --mode cannot be applied (expected 1)",
+      config_path, config_hits)
+  end
+
+  if not main_changed and not config_changed then
+    return false
+  end
+
+  if main_changed then
+    local _, err = kwik.fs.write(main_path, new_main)
+    if err then
+      return nil, tostring(err)
+    end
+  end
+  if config_changed then
+    local _, err = kwik.fs.write(config_path, new_config)
+    if err then
+      return nil, tostring(err)
+    end
+  end
+  return true
 end
 
 -- current_scale(root) -> number | nil
