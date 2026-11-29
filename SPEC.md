@@ -340,14 +340,14 @@ Flags for `run`:
 --solar2d <path>   --console   --follow   --log-file <path>
 --editor           --scale <1x|2x>   --skin <name>   --singleton
 --refresh <on|off>   --open-log   --no-activate
---http-server
+--http-server      --mode <debug|dev|prod>
 ```
 
-`--http-server` is the one project edit available on a bare run: it patches the first
+`--http-server` is one of the two project edits available on a bare run: it patches the first
 `httpServer = <bool>` in `Solar2D/main.lua` (the template's editor branch) to `true`, idempotently,
 so `kwik interact`, `kwik screenshot` and the editor's live operations can reach the Simulator
 without a hand edit (Q30). A `main.lua` without the assignment is refused with exit 3 rather
-than launched with a silently unreachable endpoint.
+than launched with a silently unreachable endpoint. The other is `--mode` (§8.2).
 
 ### 8.1 `--editor`: parity with `startSolar2D.command`
 
@@ -395,6 +395,49 @@ Side effects, called out because they leave the project or the machine:
 
 No new host functions are needed: everything above is `kwik.exec` plus the existing
 `fs.read` / `fs.write`.
+
+### 8.2 `--mode`: parity with `toggle_mode.command` / `toogle_mode.bat`
+
+`kwik5-project-template/Scripts/toggle_mode.command` (mac) and `toogle_mode.bat` (win)
+switched a book between development and production by patching **two** files, and the pair is
+load-bearing: `env.mode` alone, or the content `scale` alone, is a book that launches in one mode
+with the other mode's geometry. Both scripts are deleted with the rest of the template's
+`Scripts/` (siteground D19), so the job is `--mode`:
+
+| `--mode` | `env.mode` in `Solar2D/main.lua` | `scale` in `Solar2D/config.lua` |
+| --- | --- | --- |
+| `debug` | `debug` | `adaptive` |
+| `dev` | `development` | `adaptive` |
+| `prod` | `production` | `letterbox` |
+
+The two long names are accepted as aliases (`--mode development`, `--mode production`), because
+they are what `env.mode` contains; `dev`/`prod` are what the scripts accepted and are the
+documented spelling.
+
+How it differs from the two `sed`s it replaces, and why:
+
+- **Both files, or neither.** `config.lua` is read and validated before `main.lua` is written,
+  so a project whose `config.lua` has no live `scale = "…"` keeps the `main.lua` it had. Each
+  script applied its two patches in sequence and could stop between them.
+- **Line-anchored, not first-match.** Only a line that begins with the field name (leading
+  whitespace allowed) is a candidate, so `main.lua`'s commented-out alternatives
+  (`-- env.mode = "production"`, `-- env.mode = "debug"`) are never the thing that changes. The
+  scripts' `grep -c '^\s*env\.mode\s*='` counted the same way; `--http-server`/`--scale` use
+  first-match because their fields appear once by design.
+- **Exactly one, or refuse.** Zero live assignments or more than one is exit 3 with the count: a
+  file where two assignments both look live is a file whose effective mode cannot be known.
+- **Idempotent.** When both already agree, nothing is written, so a bare `kwik run --mode dev` in
+  a loop does not dirty the tree.
+- **Unknown mode is exit 1**, checked before any file is touched.
+
+Exit codes: 1 for a mode that is not `debug`/`dev`/`prod` (or their long aliases), 3 for a project
+the flag cannot patch.
+
+`--mode` and `--scale` are orthogonal and compose: `--scale` picks the *editor skin and zoom*
+(`env.props.scale`), `--mode` picks the *build mode and the content scale* (`env.mode` +
+`config.lua scale`). `kwik run --mode prod --editor` is therefore accepted but means "the
+production settings, launched through the editor workflow" — the editor itself is off in
+production, which is what the book is being asked to show.
 
 ## 9. `kwik doctor [path]`
 
@@ -650,8 +693,9 @@ outstanding is `asset … --copy` (§23.3, Q34). `kwik icon` (§29) landed 2026-
 
 **Landed after this table was written:** §19–§21 CRUD (`page`/`book`/`layer` verbs), §22
 `interact`/`request`/`screenshot` (+ `run --http-server`), §23 `asset`, §24 syntax help, §25
-`record`, §26 nested layers, §27 `font`/`install`/`psd`, and `kwik editor` (the controller +
-JSONL protocol). `--copy` (§23.3) is the only spec'd CLI flag not yet implemented.
+`record`, §26 nested layers, §27 `font`/`install`/`psd`, `kwik editor` (the controller +
+JSONL protocol), and `run --mode` (§8.2). `--copy` (§23.3) is the only spec'd CLI flag not yet
+implemented.
 
 ### 18.1 Verification runs
 
