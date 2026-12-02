@@ -41,10 +41,29 @@ function M.test_print_mode_runs_nothing_and_returns_the_document()
   lunatest.assert_true(doc.venv ~= nil, "the document must name the venv")
   lunatest.assert_true(doc.venv:find("/.kwik/venv", 1, true) ~= nil, doc.venv)
 
+  -- `printed` OR `covered`, and a covered tool names the install that covers it.
+  --
+  -- `covered` is the documented behaviour for a tool whose install command is already claimed — `ffprobe`
+  -- ships with `ffmpeg`, the Python packages come with the venv (lua/commands/setup.lua:249). Asserting
+  -- `printed` for every tool therefore only passed on a machine that already had ffmpeg, and failed on a
+  -- bare runner for five days (kwik5-CLI#21). The contract is: one block per *distinct* command, and every
+  -- covered tool points at a command another record also carries.
+  local by_command = {}
   for _, tool in ipairs(doc.tools or {}) do
-    lunatest.assert_equal("printed", tool.action)
-    lunatest.assert_true(tool.block:find("then `kwik doctor` will see it:", 1, true) ~= nil,
-      tool.id .. ": " .. tostring(tool.block))
+    lunatest.assert_true(tool.action == "printed" or tool.action == "covered",
+      tool.id .. ": action " .. tostring(tool.action))
+    lunatest.assert_true(tool.command ~= nil, tool.id .. " must name the command that resolves it")
+    if tool.action == "printed" then
+      by_command[tool.command] = (by_command[tool.command] or 0) + 1
+      lunatest.assert_true(tool.block:find("then `kwik doctor` will see it:", 1, true) ~= nil,
+        tool.id .. ": " .. tostring(tool.block))
+    end
+  end
+  for _, tool in ipairs(doc.tools or {}) do
+    if tool.action == "covered" then
+      lunatest.assert_true((by_command[tool.command] or 0) > 0,
+        tool.id .. " is covered by a command nothing else prints: " .. tostring(tool.command))
+    end
   end
 end
 
