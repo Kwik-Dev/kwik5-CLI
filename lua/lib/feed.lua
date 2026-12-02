@@ -44,10 +44,23 @@ M.CHANNELS = { "cli", "template", "plugin", "exporter" }
 --: machine has no use for a hint and no patience for the latency.
 M.SUPPRESS = { "KWIK_NO_UPDATE_CHECK", "CI", "KWIK_OFFLINE" }
 
--- suppressed() -> reason | nil
-function M.suppressed()
+-- suppressed(env) -> reason | nil
+--
+-- `env` is a seam, not a convenience: Lua cannot set the process environment, so a spec that wants to
+-- prove "CI suppresses the check" has to inject one. Without it the rule could only be tested by being
+-- inside CI — which is exactly how three specs spent five days red on a runner where `CI` is set
+-- (kwik5-CLI#21).
+function M.suppressed(env)
+  -- A plain table is the convenient seam (`{ CI = "1" }`), a function the general one, and nothing means
+  -- the process environment. Reading `kwik.env` stays the default, so the CLI's behaviour is unchanged.
+  local get = kwik.env
+  if type(env) == "table" then
+    get = function(name) return env[name] end
+  elseif type(env) == "function" then
+    get = env
+  end
   for _, name in ipairs(M.SUPPRESS) do
-    local value = kwik.env(name)
+    local value = get(name)
     if value ~= nil and value ~= "" and value ~= "0" and value ~= "false" then
       return name
     end
@@ -136,7 +149,7 @@ end
 function M.refresh(opts)
   opts = opts or {}
 
-  local suppressed = M.suppressed()
+  local suppressed = M.suppressed(opts.env)
   if suppressed and not opts.force then
     return nil, "suppressed by " .. suppressed
   end

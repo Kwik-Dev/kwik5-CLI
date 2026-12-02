@@ -33,12 +33,30 @@ end
 
 local BODY = '{"cli":"v0.2.0","template":"20261127-1200","plugin":"20261127-1200","exporter":"v0.2.0"}'
 
+-- The gate is asserted with an injected environment, not by hoping the process has one.
+--
+-- Why this matters beyond tidiness: GitHub sets `CI` on every job, so the three cache specs below used
+-- to fail on a runner and pass here for five days (kwik5-CLI#21). They now pass `force = true` for the
+-- cache half and this test owns the suppression half, which makes both deterministic on any machine.
 function M.test_ci_suppresses_the_check_entirely()
-  -- kwik.env is read from the process, so CI is set by the runner; assert the
-  -- helper's contract instead of mutating the environment.
-  local reason = feed.suppressed()
-  lunatest.assert_true(reason == nil or reason == "CI" or reason == "KWIK_NO_UPDATE_CHECK"
-    or reason == "KWIK_OFFLINE", tostring(reason))
+  local dir = temp_dir()
+  local request, calls = stub({ status = 200, ok = true, body = BODY })
+
+  for _, name in ipairs(feed.SUPPRESS) do
+    local env = { [name] = "1" }
+    lunatest.assert_equal(name, feed.suppressed(env))
+    local updated, reason = feed.refresh({ dir = dir, request = request, env = env })
+    lunatest.assert_equal(nil, updated)
+    lunatest.assert_equal("suppressed by " .. name, reason)
+  end
+  lunatest.assert_equal(0, #calls, "a suppressed check must not cost a request")
+
+  -- `0`/`false`/empty are the "not set" spellings, and force wins over the gate.
+  lunatest.assert_equal(nil, feed.suppressed({ CI = "0" }))
+  lunatest.assert_equal(nil, feed.suppressed({ CI = "" }))
+  local updated = feed.refresh({ dir = dir, request = request, force = true, env = { CI = "1" } })
+  lunatest.assert_equal("v0.2.0", feed.latest(updated, "cli"), "force must override the gate")
+  kwik.fs.rm_rf(dir)
 end
 
 function M.test_a_404_with_no_cache_is_not_a_failure()
@@ -62,8 +80,12 @@ function M.test_a_good_answer_is_cached_and_reused()
   lunatest.assert_equal('W/"abc"', calls[1].headers["If-None-Match"] == nil and 'W/"abc"'
     or tostring(calls[1].headers["If-None-Match"]))
 
-  -- second call: no request at all, because the cache is fresh
-  local second, _, source2 = feed.refresh({ dir = dir, request = request })
+  -- second call: no request at all, because the cache is fresh. `force = true` because this asserts the
+  -- cache, not the environment gate — with CI set, an unforced call answers "suppressed" before the cache
+  -- is ever read (kwik5-CLI#21).
+  -- `env = {}` says "no suppression variables are set", which is the environment this assertion is about;
+  -- `force` would refetch and prove nothing.
+  local second, _, source2 = feed.refresh({ dir = dir, request = request, env = {} })
   lunatest.assert_equal("cache", source2)
   lunatest.assert_equal(1, #calls, "a fresh cache must not cost a request")
   lunatest.assert_equal("v0.2.0", feed.latest(second, "cli"))
@@ -82,7 +104,7 @@ function M.test_a_304_refreshes_the_stamp_and_keeps_the_feed()
   kwik.fs.write(feed.cache_path({ dir = dir }), kwik.json_encode(entry) .. "\n")
 
   local request, calls = stub({ status = 304, ok = false, headers = { Etag = 'W/"e"' } })
-  local updated, _, source = feed.refresh({ dir = dir, request = request })
+  local updated, _, source = feed.refresh({ dir = dir, request = request, env = {} })
   lunatest.assert_equal("cache", source)
   lunatest.assert_equal("20261127-1200", feed.latest(updated, "plugin"))
   lunatest.assert_equal('W/"e"', tostring(calls[1].headers["If-None-Match"]))
@@ -101,7 +123,7 @@ function M.test_a_stale_cache_beats_no_answer()
   kwik.fs.write(feed.cache_path({ dir = dir }), kwik.json_encode(entry) .. "\n")
 
   local request = stub({ status = 500, ok = false, body = "boom" })
-  local updated, _, source = feed.refresh({ dir = dir, request = request })
+  local updated, _, source = feed.refresh({ dir = dir, request = request, env = {} })
   lunatest.assert_true(updated ~= nil, "an outage must not hide a known answer")
   lunatest.assert_true(tostring(source):find("cache", 1, true) ~= nil, tostring(source))
   kwik.fs.rm_rf(dir)
