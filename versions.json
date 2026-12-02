@@ -1,9 +1,9 @@
 {
   "cli": "v0.1.0",
-  "template": "20260518-1743",
-  "plugin": "20261128-stage",
+  "template": "20261128-0931",
+  "plugin": "20261127-1200",
   "exporter": null,
   "min_cli": "0.1.0",
-  "updated": "2026-11-28T00:45:01Z",
+  "updated": "2026-12-01T22:37:47Z",
   "note": "Notification feed only — see tools/update_versions.py. Pins come from each repository's own release (docs/ci-and-deploy.md §9.7 in Kwik-Dev/kwik5-siteground)."
 }
