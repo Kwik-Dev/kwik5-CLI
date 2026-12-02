@@ -1,0 +1,70 @@
+name: Beta access
+description: Ask for a seat on the Kwik Cloud beta (100 sandbox credits, no card charged)
+title: "Beta access: "
+labels: [question]
+body:
+  # Why there is no email field here: issues are public and permanent, so an address typed into one is
+  # harvested forever. The seat is confirmed by mail instead — see the last block. Nothing here is
+  # attached to a credit balance, and no reply in this thread will contain a password.
+  - type: markdown
+    attributes:
+      value: |
+        A seat is a customer record in our **Polar sandbox** plus the beta page's password. Nothing is
+        charged: the 100 test credits are bought with `4242 4242 4242 4242`, any future expiry. One seat
+        per person, and the allowance is 100 credits lifetime — a page image is 2, so that is fifty.
+
+        **Do not put your email address in this issue.** It is public. See the last box for how the
+        seat is confirmed.
+
+  - type: dropdown
+    id: what
+    attributes:
+      label: What do you want to test?
+      multiple: true
+      options:
+        - Cloud rendering (page images)
+        - Narration or music
+        - Video clips
+        - Cast LoRA training
+        - The cloud upscale
+        - kwik cloud login / licence keys, from the CLI
+        - The site and the manual
+    validations:
+      required: true
+
+  - type: textarea
+    id: making
+    attributes:
+      label: What are you making?
+      description: A book, a game, an interactive story — and roughly how big. One or two lines is plenty.
+      placeholder: A 24-page picture book for ages 4–7, mostly painted in Photoshop, narrated in French.
+    validations:
+      required: true
+
+  - type: input
+    id: profile
+    attributes:
+      label: X handle or a profile
+      description: Where we can see your work — an X account, a portfolio, an itch.io or GitHub page. Your GitHub account alone is fine if it has something on it.
+      placeholder: "@yourname on X, or https://…"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: terms
+    attributes:
+      label: Two things to know
+      options:
+        - label: I understand the beta is Polar **sandbox** — no real money, and nothing I make there exists in production.
+          required: true
+        - label: I understand the 100 credits are bought with test card `4242 4242 4242 4242`, and that 100 is the lifetime ceiling.
+          required: true
+
+  - type: markdown
+    attributes:
+      value: |
+        **How the seat is confirmed.** Mail **support@kwiksher.com** from the address you want the seat
+        on, with this issue's number in the subject (for example `beta #123`). We answer by hand, usually
+        within a day or two. The address is used to create the sandbox customer and to send the beta
+        page's password — nothing else, and it is not a mailing list.
+        This issue is the whole request; there is no form to fill in as well.
