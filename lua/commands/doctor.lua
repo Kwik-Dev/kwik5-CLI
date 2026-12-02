@@ -5,6 +5,7 @@
 -- machine-readable document (ISSUES #8).
 
 local args = require("lib.args")
+local cloud = require("lib.cloud")
 local log = require("lib.log")
 local project = require("lib.project")
 local release = require("lib.release")
@@ -34,6 +35,37 @@ local function doctor_any_missing(probes)
     end
   end
   return false
+end
+
+-- cloud_check(load) -> status, message, notes
+--
+-- Local only, and that is the point: `cloud.load` reads `~/…/cloud.json`, so this costs no network and
+-- works on a plane. `lib/feed.lua` states the rule it would break otherwise — only `doctor`,
+-- `version --check` and `update` read the network, and only for the release feed.
+--
+-- It is a `warn`, never a `fail`: local generation is first-class (D14) and a missing key is not a broken
+-- installation, so a healthy local setup must keep exiting 0. It exists because the cloud is in beta and
+-- `kwik doctor` is what people run when something does not work — answering "no problems found" to
+-- somebody who has no key at all is the one answer that helps nobody.
+--
+-- The endpoint is printed for the most misleading failure in the client: a beta (Polar *sandbox*) key
+-- against the production Worker answers 401 — "that key is not a licence key" — about a perfectly good
+-- key, because the two orgs never validate each other's keys.
+function M.cloud_check(load)
+  local cfg = (load or cloud.load)()
+  if type(cfg) == "table" and type(cfg.key) == "string" and cfg.key ~= "" then
+    -- `cfg.endpoint` first, `cloud.endpoint()` only as the fallback: the fallback reads the environment
+    -- (KWIK_CLOUD_URL) and, with an injected loader, would report a machine's config the test never wrote.
+    -- "Kwik Cloud:" in the message because the text renderer prints the check *name* only in --json:
+    -- without it the line reads "ok signed in as key:…4f2a" and does not say signed in to what.
+    return "ok", "Kwik Cloud: signed in as " .. cloud.fingerprint(cfg.key),
+      { "endpoint: " .. tostring(cfg.endpoint or cloud.endpoint()) }
+  end
+  return "warn", "Kwik Cloud: not signed in — local work needs no key",
+    {
+      "the cloud is in beta: request a seat at https://kwiksher.com/cloud-sandbox/beta-signup/",
+      "then: kwik cloud login --endpoint <the endpoint your invitation quotes>",
+    }
 end
 
 local SKINS = {
@@ -185,6 +217,19 @@ function M.run(ctx)
   else
     warn("curl is not available; the release channel and --installer script need it")
     note("the native installer (kwik install / kwik update) does not need curl")
+  end
+
+  -- The cloud: reported here, beside the other environment facts, and before the project (a key is not
+  -- a property of the book). Offline; see `cloud_check`.
+  start("cloud")
+  local cloud_status, cloud_message, cloud_notes = M.cloud_check()
+  if cloud_status == "ok" then
+    ok("%s", cloud_message)
+  else
+    warn("%s", cloud_message)
+  end
+  for _, line in ipairs(cloud_notes) do
+    note("%s", line)
   end
 
   log.step("project")
