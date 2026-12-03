@@ -37,6 +37,38 @@ local function python_ready()
   return r ~= nil and r.code == 0
 end
 
+-- The precondition these cases actually have is the *packages*, not the interpreter.
+--
+-- `python_ready()` above asks `python3 -c "import sys"`, which succeeds on a bare runner — and that is how
+-- four cases spent five days asserting that `kwik script run`'s correct refusal (exit 8, "needs pillow,
+-- which the system interpreter does not have") was a failure (kwik5-CLI#21). `missing_requires` is the
+-- same check the command itself makes, so the guard cannot drift from the behaviour it guards.
+local function python_packages_gap()
+  local scripts = require("lib.scripts")
+  local python = scripts.python()
+  if not python then
+    return "no python3 on PATH"
+  end
+  local entry = scripts.get("render_pages")
+  if not entry then
+    return nil
+  end
+  local missing = scripts.missing_requires(entry, python)
+  if #missing > 0 then
+    return "render_pages needs " .. table.concat(missing, ", ")
+  end
+  return nil
+end
+
+-- Called at the top of every case that executes a script: the suite stays useful — and honest — on a
+-- machine without the Python packages, and still fails loudly everywhere else.
+local function require_packages()
+  local gap = python_packages_gap()
+  if gap then
+    lunatest.skip(gap .. " (run `kwik setup`)")
+  end
+end
+
 local function fresh_scripts_module()
   package.loaded["lib.scripts"] = nil
   return require("lib.scripts")
@@ -139,6 +171,7 @@ end
 -- ---------------------------------------------------------------------------
 
 function M.test_dry_run_plans_without_running()
+  require_packages()
   local scripts = fresh_scripts_module()
   local before = scripts.get("render_pages").sha256
   local code, doc = json({ "script", "run", "--dry-run", "--json", "render_pages" })
@@ -154,6 +187,7 @@ end
 -- §2.4: a set that does not match its manifest is refused, by name and digest,
 -- and nothing executes.
 function M.test_a_tampered_set_is_refused()
+  require_packages()
   local real_read = kwik.resource.read
   kwik.resource.read = function(name)
     local bytes = real_read(name)
@@ -181,6 +215,7 @@ end
 
 -- §2.8: the project root is the cwd the script runs in, defaulting to ".".
 function M.test_run_reports_the_project_it_would_use()
+  require_packages()
   local code, doc = json({ "script", "run", "--dry-run", "--json", "--project", ".", "render_pages" })
   lunatest.assert_equal(0, code)
   lunatest.assert_equal(".", doc.project)
@@ -193,6 +228,7 @@ function M.test_arguments_after_the_name_reach_the_script()
   if not python_ready() then
     lunatest.skip("python3 is not available")
   end
+  require_packages()
   -- `chroma_key` requires a subcommand, so exit 0 is only reachable once `key
   -- --help` arrived: the streamed output is the child's, not Lua's `print`, so
   -- the exit code is the observable here.

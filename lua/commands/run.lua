@@ -3,9 +3,11 @@
 -- The default is deliberately bare: launch the Simulator on the project's
 -- main.lua and change nothing else. `--editor` reproduces the book-development
 -- workflow of kwik5-sample-books/Scripts/startSolar2D.command (SPEC.md §8.1).
--- `--http-server` is the one project edit available on a bare run: it sets
--- `env.props.httpServer = true` so `kwik interact` / `screenshot` / `editor`
--- can reach the Simulator without a hand edit (SPEC.md Q30).
+-- `--http-server` and `--mode` are the project edits a run can make: the first
+-- sets `env.props.httpServer = true` so `kwik interact` / `screenshot` / `editor`
+-- can reach the Simulator without a hand edit (SPEC.md Q30); the second replaces
+-- toggle_mode.command / toogle_mode.bat, which wrote `env.mode` in main.lua and
+-- the content scale in config.lua as a pair (SPEC.md §8.2).
 --
 -- Three output modes, because different callers need different things:
 --
@@ -74,6 +76,22 @@ function M.run(ctx)
     end
   end
 
+  -- Mode ----------------------------------------------------------------
+  -- The pair toggle_mode.command wrote, and the reason it had to be both: a
+  -- production book at the adaptive content scale (or the reverse) is a
+  -- different picture, so the two files are validated before either is written.
+  -- The name is checked here, before anything is mutated, so a typo is exit 1
+  -- rather than a half-applied patch.
+  local mode = args.value(ctx, "mode")
+  local mode_plan = nil
+  if mode then
+    local perr
+    mode_plan, perr = editor.mode_plan(mode)
+    if not mode_plan then
+      log.failure(1, tostring(perr), "usage: kwik run --mode debug|dev|prod")
+    end
+  end
+
   -- Editor mode -----------------------------------------------------------
   -- --scale is a shortcut for it, since it implies both a skin and a main.lua edit.
   local scale_arg = args.value(ctx, "scale")
@@ -124,6 +142,23 @@ function M.run(ctx)
       else
         log.note("no running Simulator to stop")
       end
+    end
+  end
+
+  -- Mode is applied last, after --scale, so the run below launches at the mode
+  -- the user just asked for. Order is otherwise free: set_mode re-reads
+  -- main.lua, so it cannot overwrite the scale patched above.
+  if mode_plan then
+    local changed, merr = editor.set_mode(root, mode)
+    if changed == nil then
+      log.failure(3, tostring(merr),
+        "edit Solar2D/main.lua and Solar2D/config.lua by hand, or run without --mode")
+    elseif changed then
+      log.ok("mode set to %s: env.mode = %s, config.lua scale = %s",
+        mode, mode_plan.mode, mode_plan.scale)
+    else
+      log.note("mode already %s: env.mode = %s, config.lua scale = %s",
+        mode, mode_plan.mode, mode_plan.scale)
     end
   end
 

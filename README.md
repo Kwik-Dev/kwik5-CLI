@@ -1245,6 +1245,13 @@ Third-party code that ships inside the binary is attributed with its own header 
 `share/scripts/*` (bundled Python helpers), `test/lunatest.lua` (BSD, Adrian Vokes) and
 `share/scripts/btree_templates/lustache.lua` (MIT, Olivier Laviale).
 
+## The cloud beta
+
+Kwik Cloud is metered GPU time, and it is in beta. A seat is 100 sandbox credits that cost nothing —
+test card `4242 4242 4242 4242`, Polar's sandbox, so no card is charged and nothing you make there
+exists in production. Ask with the [**Beta access** issue
+form](https://github.com/Kwik-Dev/kwik5-CLI/issues/new?template=beta_access.yml).
+
 ## Documentation
 
 The manual is [`Kwik-Dev/kwik5-document`](https://github.com/Kwik-Dev/kwik5-document) — install,

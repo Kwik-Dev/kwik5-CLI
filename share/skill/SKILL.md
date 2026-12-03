@@ -1,3 +1,8 @@
+---
+name: kwik5
+description: Kwik 5 cloud rendering and the kwik CLI — turn a scene into page art, narration, music or a video clip, price a job in credits, and build and run a Solar2D book. Use when a task involves Kwik Cloud credits, cast_render, tts_speak, music_bed, video_clip, cast_train, a licence key, or the kwik command.
+---
+
 # Kwik 5 — cloud rendering for a picture book
 
 Kwik Cloud renders page art, narration and video from a scene, and bills credits.
