@@ -526,6 +526,13 @@ The Windows split in one place, because four separate things depend on it:
   gets `kwik.windows_path(<abs main.lua>)` (`wslpath -w`), never the `/mnt/c` form, and never a
   relative one. `-no-console` goes without a value — with one, the Windows Simulator reads the
   value as a project path (`platform/windows/Corona.Simulator/Simulator.cpp:260`).
+- **The exporter bridge (§28) uses the same two primitives.** Photoshop is a Windows program too, so
+  under WSL its candidates are the `/mnt/c/Program Files/Adobe/Adobe Photoshop */Photoshop.exe`
+  installs (newest first), "is it running" is `tasklist` (not `pgrep`, which cannot see it and *does*
+  match a WSL command line that merely mentions the string), `%APPDATA%` is asked from `cmd.exe` and
+  converted with `wslpath -u` for the panel's `PluginsStorage` tree, and `launch` starts the `.exe`
+  through interop from the drive root (a Windows program started from the distro otherwise inherits a
+  UNC working directory). The mailbox itself needs none of this: it is a directory in the project.
 - **Windows-side process control.** `--singleton` cannot use `pgrep`/`kill`; it asks
   `tasklist.exe`/`taskkill.exe` by image name instead (every instance of that Simulator, the same
   set macOS's `pgrep -f` means). The tools are found through `wslpath -u C:\Windows\System32`,
@@ -3169,7 +3176,10 @@ export the user was already told had failed.
 **Photoshop is optional.** The panel is the only thing that must be running, and the CLI never
 requires Photoshop to be up — it reports it. `kwik exporter launch` starts it (`--path` →
 `KWIK_PHOTOSHOP_PATH` → the path remembered in the manifest → platform candidates), reusing the
-Simulator's resolution shape.
+Simulator's resolution shape — including its write-back rule: only a path **discovery** found is
+remembered, because `--path` and the environment variable are per-invocation choices (§8). A
+remembered path that no longer exists falls through to the candidates instead of failing the
+launch. Under WSL all of this resolves on the Windows side (§12).
 
 ### 28.3 Commands
 

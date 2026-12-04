@@ -534,7 +534,7 @@ end
 local function launch(ctx)
   local root = args.value(ctx, "project", ".")
   local manifest = project.load(root)
-  local path = photoshop.resolve(args.value(ctx, "path", nil),
+  local path, source = photoshop.resolve(args.value(ctx, "path", nil),
     manifest and manifest.photoshop and manifest.photoshop.path)
 
   if not path then
@@ -553,11 +553,16 @@ local function launch(ctx)
     log.ok("launched %s", path)
   end
 
-  -- Remember the path only in a project; `kwik exporter launch` outside one is
-  -- allowed (it is how you get a project open in the first place).
-  if manifest then
-    manifest.photoshop = { path = path }
-    project.save(root, manifest)
+  -- Remember the path only in a project, and only when discovery found it:
+  -- `kwik exporter launch` outside one is allowed (it is how you get a project
+  -- open in the first place), but a `--path` typed once — or a
+  -- KWIK_PHOTOSHOP_PATH exported for one run — must not become the project's
+  -- default. `lib/sim` follows the same rule for `--solar2d` (SPEC §8).
+  if manifest and photoshop.rememberable(source) then
+    if not manifest.photoshop or manifest.photoshop.path ~= path then
+      manifest.photoshop = { path = path }
+      project.save(root, manifest)
+    end
   end
 
   log.note("now open the Kwik Exporter panel, then: kwik exporter status")
