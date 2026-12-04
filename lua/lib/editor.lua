@@ -286,39 +286,16 @@ function M.set_refresh(on)
   return true
 end
 
--- Windows tools, seen from WSL.
+-- windows_exe(relpath) -> path | nil. `relpath` is relative to
+-- C:\Windows\System32, e.g. "taskkill.exe" or
+-- "WindowsPowerShell/v1.0/powershell.exe".
 --
--- $PATH is not enough: WSL's `appendWindowsPath` is configurable and this distro
--- does not carry C:\Windows on it, so a bare `taskkill.exe` is "command not
--- found" while the tool sits right there in System32. The directory is derived
--- with `wslpath -u` rather than assumed to be /mnt/c, because the drive's mount
--- point is configurable too, and $PATH is the fallback rather than the default.
-local system32_dir = nil
-local function system32()
-  if system32_dir then
-    return system32_dir
-  end
-  local code, out = shell.run("wslpath -u " .. shell.quote("C:\\Windows\\System32"))
-  if code == 0 then
-    local dir = tostring(out or ""):gsub("%s+$", "")
-    if dir ~= "" and kwik.fs.is_dir(dir) then
-      system32_dir = dir
-      return dir
-    end
-  end
-  system32_dir = "/mnt/c/Windows/System32"
-  return system32_dir
-end
-
--- windows_exe(relpath) -> path | nil. `relpath` is relative to System32, e.g.
--- "taskkill.exe" or "WindowsPowerShell/v1.0/powershell.exe".
+-- Resolved by the host (`kwik.windows_exe`), not here: $PATH cannot be relied on
+-- — WSL's `appendWindowsPath` is a setting and this distro does not carry
+-- C:\Windows on it — and `lib/photoshop` needs the same answer, so one
+-- implementation or two drifting ones.
 local function windows_exe(relpath)
-  local path = system32() .. "/" .. relpath
-  if kwik.fs.is_file(path) then
-    return path
-  end
-  local name = relpath:match("([^/]+)$")
-  return shell.which_path(name)
+  return kwik.windows_exe(relpath)
 end
 
 -- stop_windows_simulators(simpath) -> count

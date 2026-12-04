@@ -21,7 +21,28 @@ import (
 // macOS ships Photoshop as an app bundle with the version in the path, so the
 // list is globbed rather than enumerated; Windows uses a fixed Program Files
 // layout with the version in the folder name.
+//
+// Under WSL the answer is the *Windows* install (SPEC §12): the CLI is a Linux
+// binary and Photoshop is a Windows program, so the same glob is run against
+// /mnt/c. Without this the list is empty there and `kwik exporter` cannot even
+// name what it is missing.
 func photoshopCandidateList() []string {
+	if isWSL() {
+		var out []string
+		for _, pattern := range []string{
+			"/mnt/c/Program Files/Adobe/Adobe Photoshop */Photoshop.exe",
+			"/mnt/c/Program Files/Adobe/Adobe Photoshop*/Photoshop.exe",
+		} {
+			matches, err := filepath.Glob(pattern)
+			if err != nil {
+				continue
+			}
+			out = append(out, matches...)
+		}
+		sortDescending(out)
+		return out
+	}
+
 	switch runtime.GOOS {
 	case "darwin":
 		patterns := []string{
@@ -96,24 +117,43 @@ func appRunning(needle string) bool {
 	if strings.TrimSpace(needle) == "" {
 		return false
 	}
-	switch runtime.GOOS {
-	case "windows":
-		// tasklist filters on the image name, so the needle must be an .exe.
-		name := needle
-		if !strings.HasSuffix(strings.ToLower(name), ".exe") {
-			name += ".exe"
-		}
-		if err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+name, "/NH").Run(); err != nil {
+	switch {
+	case runtime.GOOS == "windows":
+		return tasklistRunning("tasklist", needle)
+	case isWSL():
+		// pgrep only sees WSL processes, so the Windows side has to answer: a
+		// shell command line that merely mentions "Adobe Photoshop" would
+		// otherwise report Photoshop as running (observed, SPEC §12).
+		tasklist := windowsExe("tasklist.exe")
+		if tasklist == "" {
 			return false
 		}
-		out, err := exec.Command("tasklist", "/FI", "IMAGENAME eq "+name, "/NH").Output()
-		if err != nil {
-			return false
-		}
-		return !strings.Contains(strings.ToLower(string(out)), "no tasks")
+		return tasklistRunning(tasklist, needle)
 	default:
 		// pgrep matches the full command line, which is how the app bundle path
 		// is visible.
 		return exec.Command("pgrep", "-f", needle).Run() == nil
 	}
+}
+
+// tasklistRunning asks Windows whether an image is running.
+//
+// The CSV form is matched rather than the human message: tasklist's "no tasks"
+// line is localized, so looking for it works in English and nowhere else. A row
+// carries the image name in its first field, which is what this looks for.
+func tasklistRunning(tasklist, needle string) bool {
+	name := needle
+	if !strings.HasSuffix(strings.ToLower(name), ".exe") {
+		name += ".exe"
+	}
+	out, err := exec.Command(tasklist, "/FI", "IMAGENAME eq "+name, "/FO", "CSV", "/NH").Output()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.Contains(strings.ToLower(line), strings.ToLower(name)) {
+			return true
+		}
+	}
+	return false
 }

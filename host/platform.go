@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -206,4 +207,66 @@ func toWindowsPath(p string, wsl bool) (string, error) {
 		return "", fmt.Errorf("wslpath -w returned nothing for %q", abs)
 	}
 	return translated, nil
+}
+
+// ---------------------------------------------------------------------------
+// the Windows side, seen from WSL (SPEC §12)
+// ---------------------------------------------------------------------------
+
+var (
+	system32Once sync.Once
+	system32Dir  string
+)
+
+// windowsSystem32 is C:\Windows\System32 as a WSL path.
+//
+// Derived with `wslpath -u` rather than assumed to be /mnt/c: the drive's mount
+// point is configurable, and $PATH cannot be relied on either — WSL's
+// `appendWindowsPath` is a setting and this distro does not carry C:\Windows on
+// it. The literal /mnt/c is the fallback for a distro where wslpath is missing.
+func windowsSystem32() string {
+	system32Once.Do(func() {
+		if out, err := exec.Command("wslpath", "-u", `C:\Windows\System32`).Output(); err == nil {
+			dir := strings.TrimSpace(string(out))
+			if dir != "" {
+				if st, err := os.Stat(dir); err == nil && st.IsDir() {
+					system32Dir = dir
+					return
+				}
+			}
+		}
+		system32Dir = "/mnt/c/Windows/System32"
+	})
+	return system32Dir
+}
+
+// windowsExe resolves a Windows tool by its path relative to System32
+// ("taskkill.exe", "WindowsPowerShell/v1.0/powershell.exe"). It returns "" when
+// the tool is neither in System32 nor on $PATH, so a caller can degrade instead
+// of running a command that cannot be found.
+func windowsExe(rel string) string {
+	if !isWSL() {
+		return ""
+	}
+	path := windowsSystem32() + "/" + rel
+	if st, err := os.Stat(path); err == nil && !st.IsDir() {
+		return path
+	}
+	if p, err := exec.LookPath(filepath.Base(rel)); err == nil {
+		return p
+	}
+	return ""
+}
+
+// windowsExeFn implements kwik.windows_exe(relpath) -> path|nil.
+//
+// The Lua side needs the same resolution (`lib/editor` to stop a Simulator,
+// `lib/photoshop` to ask whether Photoshop is up), and a second implementation
+// there would drift from this one.
+func windowsExeFn(L *lua.LState) int {
+	p := windowsExe(L.CheckString(1))
+	if p == "" {
+		return ok(L, lua.LNil)
+	}
+	return ok(L, lua.LString(p))
 }
