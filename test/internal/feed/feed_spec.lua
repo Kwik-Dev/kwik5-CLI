@@ -159,6 +159,43 @@ function M.test_the_report_only_claims_what_it_knows()
   lunatest.assert_false(by.template.newer)
 end
 
+function M.test_a_tag_and_a_version_are_the_same_release()
+  -- v0.2.0 in the feed against 0.2.0 installed: the CLI was reporting itself as
+  -- newer than itself on every `kwik version --check` (measured 2026-12-04).
+  local rows = feed.report({ cli = "v0.2.0" }, { cli = "0.2.0" })
+  local by = {}
+  for _, row in ipairs(rows) do by[row.channel] = row end
+  lunatest.assert_false(by.cli.newer, "the installed release is not an update over itself")
+
+  -- And the reverse spelling, because the feed is written by a bot.
+  local rows2 = feed.report({ cli = "0.2.0" }, { cli = "v0.2.0" })
+  for _, row in ipairs(rows2) do if row.channel == "cli" then lunatest.assert_false(row.newer) end end
+end
+
+function M.test_newer_is_a_comparison_not_a_string_diff()
+  -- 0.9.0 -> 0.10.0 is an update that a plain string compare misses...
+  local rows = feed.report({ cli = "v0.10.0" }, { cli = "0.9.0" })
+  for _, row in ipairs(rows) do
+    if row.channel == "cli" then lunatest.assert_true(row.newer, "0.10.0 is newer than 0.9.0") end
+  end
+
+  -- ...and an older feed is not an update at all.
+  local older = feed.report({ cli = "v0.1.0" }, { cli = "0.2.0" })
+  for _, row in ipairs(older) do
+    if row.channel == "cli" then lunatest.assert_false(row.newer, "an older feed is not news") end
+  end
+
+  -- A version with no numbers in it cannot prove anything, so stay quiet.
+  local dev = feed.report({ cli = "v0.2.0" }, { cli = "dev" })
+  for _, row in ipairs(dev) do if row.channel == "cli" then lunatest.assert_false(row.newer) end end
+
+  -- The date-tagged channels keep working: the same shape, compared by number.
+  local dates = feed.report({ template = "20261204-1355" }, { template = "20260101-0000" })
+  for _, row in ipairs(dates) do
+    if row.channel == "template" then lunatest.assert_true(row.newer) end
+  end
+end
+
 function M.test_the_ttl_is_a_day()
   lunatest.assert_equal(86400, feed.TTL_SECONDS)
   lunatest.assert_true(feed.fresh({ checkedEpoch = os.time() - 3600 }))
