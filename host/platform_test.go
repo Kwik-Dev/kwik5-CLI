@@ -315,3 +315,72 @@ func TestIsWindowsForm(t *testing.T) {
 		}
 	}
 }
+
+// TestPhotoshopCandidatesUnderWSL: Photoshop is a Windows program, so under WSL
+// the candidates are the Windows installs — a nil list is what made
+// `kwik exporter status` unable to say what it was missing (SPEC §12).
+func TestPhotoshopCandidatesUnderWSL(t *testing.T) {
+	if !isWSL() {
+		// The Windows list is only reachable on a WSL host: off it, the same call
+		// returns the /Applications candidates whatever the environment says — the
+		// trap that made the first CI run on this stack fail.
+		t.Skip("needs a WSL host")
+	}
+	candidates := photoshopCandidateList()
+	if len(candidates) == 0 {
+		t.Skip("no Windows Photoshop install on this host")
+	}
+	var seen [2]int
+	for i, c := range candidates {
+		if !strings.HasPrefix(c, "/mnt/c/") {
+			t.Errorf("candidate %q is not on the Windows filesystem", c)
+		}
+		if !strings.HasSuffix(c, "/Photoshop.exe") {
+			t.Errorf("candidate %q is not Photoshop.exe", c)
+		}
+		if strings.Contains(c, "Adobe Photoshop 2026/") {
+			seen[0] = i + 1
+		}
+		if strings.Contains(c, "Adobe Photoshop 2027/") {
+			seen[1] = i + 1
+		}
+	}
+	// Newest first, which is what `hint()` and `status` show.
+	if seen[0] > 0 && seen[1] > 0 && seen[1] > seen[0] {
+		t.Errorf("2026 comes before 2027: %v", candidates)
+	}
+}
+
+// TestWindowsExeResolvesSystem32: $PATH cannot be trusted under WSL, so the tool
+// is looked up in System32 and only then on PATH.
+func TestWindowsExeResolvesSystem32(t *testing.T) {
+	if !isWSL() {
+		t.Skip("the Windows side only exists under WSL")
+	}
+	got := windowsExe("taskkill.exe")
+	if got == "" {
+		t.Fatal("windowsExe(\"taskkill.exe\") found nothing")
+	}
+	if st, err := os.Stat(got); err != nil || st.IsDir() {
+		t.Errorf("windowsExe(\"taskkill.exe\") = %q, which is not a file", got)
+	}
+	if windowsExe("no-such-tool-anywhere.exe") != "" {
+		t.Error("a missing tool resolved to something")
+	}
+}
+
+// TestAppRunningUnderWSLAsksWindows: pgrep only sees WSL processes, so a shell
+// command line that merely mentions a Windows program used to report it as
+// running. The needle here matches this very test process.
+func TestAppRunningUnderWSLAsksWindows(t *testing.T) {
+	if !isWSL() {
+		t.Skip("the WSL branch is under test")
+	}
+	needle := strings.TrimSuffix(filepath.Base(os.Args[0]), ".test")
+	if needle == "" || needle == "." {
+		t.Skip("cannot derive a needle from the test binary name")
+	}
+	if appRunning(needle) {
+		t.Errorf("appRunning(%q) = true; the WSL process was mistaken for a Windows one", needle)
+	}
+}

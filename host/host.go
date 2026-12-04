@@ -32,6 +32,7 @@ func Register(L *lua.LState, opts Options) {
 
 	set(mod, "platform", platformFn)
 	set(mod, "windows_path", windowsPathFn)
+	set(mod, "windows_exe", windowsExeFn)
 	set(mod, "exec", execFn)
 	set(mod, "exec_stream", execStreamFn)
 	set(mod, "spawn", spawnFn)
