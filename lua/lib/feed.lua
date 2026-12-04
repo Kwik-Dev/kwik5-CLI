@@ -228,11 +228,33 @@ function M.latest(feed, channel)
   return tostring(value)
 end
 
+-- is_newer(available, installed) -> bool
+--
+-- The feed carries a release **tag** and the project carries a bare version:
+-- `v0.2.0` against `0.2.0`. Comparing those as strings made every
+-- `kwik version --check` announce the CLI it is running as newer than itself
+-- (measured on v0.2.0, the first release after the check shipped), and a string
+-- compare would also call 0.9.0 newer than 0.10.0.
+--
+-- `release.version_at_least` already reads both shapes — the `v`, and the numeric
+-- parts rather than their text — so the question is asked as "is the installed
+-- version at least what the feed offers". If it is, there is nothing newer, and
+-- two different spellings of one release are not an update.
+local function is_newer(available, installed)
+  if available == nil or installed == nil then
+    return false
+  end
+  if not tostring(available):match("%d") then
+    return false -- an unreadable feed value proves nothing
+  end
+  return not release.version_at_least(tostring(installed), tostring(available))
+end
+
 -- report(feed, installed) -> rows
 --
 -- `installed` is the project's four pins. A row only says "newer" when both sides
--- exist and differ: the feed has no idea what a project pinned, so silence is the
--- only honest answer when it does not know.
+-- exist and the feed is ahead of what is installed: the feed has no idea what a
+-- project pinned, so silence is the only honest answer when it does not know.
 function M.report(feed, installed)
   installed = installed or {}
   local rows = {}
@@ -243,7 +265,7 @@ function M.report(feed, installed)
       channel = channel,
       installed = have,
       feed = available,
-      newer = (have ~= nil and available ~= nil and tostring(have) ~= available) or false,
+      newer = is_newer(available, have),
     }
   end
   return rows
