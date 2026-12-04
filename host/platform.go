@@ -1,6 +1,7 @@
 package host
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,20 +177,33 @@ func isWindowsForm(p string) bool {
 // cannot read.
 func windowsPathFn(L *lua.LState) int {
 	p := L.CheckString(1)
-	if !isWSL() || isWindowsForm(p) {
-		return ok(L, lua.LString(p))
+	translated, err := toWindowsPath(p, isWSL())
+	if err != nil {
+		return fail(L, "%v", err)
+	}
+	return ok(L, lua.LString(translated))
+}
+
+// toWindowsPath is windowsPathFn without the Lua, and with the decision passed in
+// rather than read from the machine: `wsl` is what makes the translation happen,
+// so a test can exercise both answers on any host (the branch that asks wslpath
+// is unreachable on macOS CI otherwise, which is how a broken test got past a
+// local run).
+func toWindowsPath(p string, wsl bool) (string, error) {
+	if !wsl || isWindowsForm(p) {
+		return p, nil
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
-		return fail(L, "cannot resolve %q: %v", p, err)
+		return "", fmt.Errorf("cannot resolve %q: %v", p, err)
 	}
 	out, err := exec.Command("wslpath", "-w", abs).Output()
 	if err != nil {
-		return fail(L, "wslpath -w failed for %q: %v", abs, err)
+		return "", fmt.Errorf("wslpath -w failed for %q: %v", abs, err)
 	}
 	translated := strings.TrimSpace(string(out))
 	if translated == "" {
-		return fail(L, "wslpath -w returned nothing for %q", abs)
+		return "", fmt.Errorf("wslpath -w returned nothing for %q", abs)
 	}
-	return ok(L, lua.LString(translated))
+	return translated, nil
 }

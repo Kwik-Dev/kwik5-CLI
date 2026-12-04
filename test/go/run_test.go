@@ -284,8 +284,14 @@ func waitForLog(t *testing.T, path string) string {
 // Windows -- `-no-console` with no value, and the project path translated by
 // wslpath. /bin/echo prints exactly what it was handed.
 func TestRunUnderWSLPassesWindowsFormToTheSimulator(t *testing.T) {
+	// An integration test, and honestly one: the WSL branch is reachable only
+	// where the host really is WSL (CI is macOS). The logic underneath — the
+	// translation, the console flag — is covered portably by host/platform_test.go
+	// through toWindowsPath, which takes the decision as an argument.
+	if !inWSL() {
+		t.Skip("needs a WSL host: t.Setenv cannot make isWSL() true on macOS")
+	}
 	root := runProject(t, "env.props = {}\n")
-	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
 
 	const windowsPath = `C:\Users\me\Books\Scratch\Solar2D\main.lua`
 	fakeWslpath(t, windowsPath)
@@ -345,8 +351,10 @@ func TestRunOffWSLKeepsTheMacOSConsoleForm(t *testing.T) {
 // it cannot read looks like a broken project, so an untranslatable path is exit 7
 // before anything is launched.
 func TestRunUnderWSLFailsWhenThePathCannotBeTranslated(t *testing.T) {
+	if !inWSL() {
+		t.Skip("needs a WSL host: t.Setenv cannot make isWSL() true on macOS")
+	}
 	root := runProject(t, "env.props = {}\n")
-	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
 	t.Setenv("PATH", t.TempDir()) // no wslpath anywhere
 
 	logPath := filepath.Join(t.TempDir(), "simulator.log")

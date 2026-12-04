@@ -180,8 +180,9 @@ func TestIsWSLFromEnv(t *testing.T) {
 // may launch is the Windows one (SPEC §12), so the Linux candidates are gone
 // entirely rather than falling back.
 func TestWSLSimulatorCandidatesAreTheWindowsOnes(t *testing.T) {
-	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
-	candidates := simulatorCandidateList()
+	// The list itself, so the assertion holds on any host: CI is macOS, where
+	// isWSL() is false and the branch would never be reached.
+	candidates := wslSimulatorCandidates()
 	if len(candidates) == 0 {
 		t.Fatal("no simulator candidates under WSL")
 	}
@@ -203,16 +204,13 @@ func TestWSLSimulatorCandidatesAreTheWindowsOnes(t *testing.T) {
 // TestWindowsPathIsIdentityOffWSL: off WSL the path is already in the form its own
 // programs want, so the helper must not shell out at all.
 func TestWindowsPathIsIdentityOffWSL(t *testing.T) {
-	if isWSL() {
-		t.Skip("this host is WSL, where translation is the correct answer")
-	}
 	for _, p := range []string{"/tmp/book/Solar2D/main.lua", "C:\\Books\\main.lua"} {
-		L := newTestState(t)
-		if err := L.DoString(`return kwik.windows_path(` + luaQuote(p) + `)`); err != nil {
-			t.Fatalf("lua error: %v", err)
+		got, err := toWindowsPath(p, false)
+		if err != nil {
+			t.Fatalf("toWindowsPath(%q, false): %v", p, err)
 		}
-		if got := lua.LVAsString(L.Get(-1)); got != p {
-			t.Errorf("windows_path(%q) = %q, want it unchanged", p, got)
+		if got != p {
+			t.Errorf("toWindowsPath(%q, false) = %q, want it unchanged", p, got)
 		}
 	}
 }
@@ -228,32 +226,27 @@ func TestWindowsPathUsesWslpath(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	L := newTestState(t)
-	if err := L.DoString(`return kwik.windows_path("/mnt/c/Users/me/Books/MyBook/Solar2D/main.lua")`); err != nil {
-		t.Fatalf("lua error: %v", err)
-	}
 	want := `C:\Users\me\Books\MyBook\Solar2D\main.lua`
-	if got := lua.LVAsString(L.Get(-1)); got != want {
-		t.Errorf("windows_path = %q, want %q", got, want)
+	got, err := toWindowsPath("/mnt/c/Users/me/Books/MyBook/Solar2D/main.lua", true)
+	if err != nil {
+		t.Fatalf("toWindowsPath: %v", err)
+	}
+	if got != want {
+		t.Errorf("toWindowsPath = %q, want %q", got, want)
 	}
 }
 
 // TestWindowsPathFailsWithoutWslpath: a guess would launch the Simulator on a file
 // it cannot read, so the helper returns nil + a reason and lets the caller decide.
 func TestWindowsPathFailsWithoutWslpath(t *testing.T) {
-	t.Setenv("WSL_DISTRO_NAME", "Ubuntu")
 	t.Setenv("PATH", t.TempDir())
 
-	L := newTestState(t)
-	if err := L.DoString(`
-		local p, err = kwik.windows_path("/mnt/c/book/Solar2D/main.lua")
-		if p ~= nil then return "expected nil, got " .. tostring(p) end
-		return err
-	`); err != nil {
-		t.Fatalf("lua error: %v", err)
+	got, err := toWindowsPath("/mnt/c/book/Solar2D/main.lua", true)
+	if err == nil {
+		t.Fatalf("toWindowsPath = %q, want an error without wslpath", got)
 	}
-	if got := lua.LVAsString(L.Get(-1)); !strings.Contains(got, "wslpath") {
-		t.Errorf("error = %q, want it to mention wslpath", got)
+	if !strings.Contains(err.Error(), "wslpath") {
+		t.Errorf("error = %v, want it to mention wslpath", err)
 	}
 }
 
@@ -272,12 +265,12 @@ func TestWindowsPathLeavesWindowsPathsAlone(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	for _, p := range []string{`C:\Books\MyBook\Solar2D\main.lua`, `\\server\share\main.lua`} {
-		L := newTestState(t)
-		if err := L.DoString(`return kwik.windows_path(` + luaQuote(p) + `)`); err != nil {
-			t.Fatalf("lua error: %v", err)
+		got, err := toWindowsPath(p, true)
+		if err != nil {
+			t.Fatalf("toWindowsPath(%q, true): %v", p, err)
 		}
-		if got := lua.LVAsString(L.Get(-1)); got != p {
-			t.Errorf("windows_path(%q) = %q, want it unchanged", p, got)
+		if got != p {
+			t.Errorf("toWindowsPath(%q, true) = %q, want it unchanged", p, got)
 		}
 	}
 }
@@ -295,13 +288,12 @@ func TestWindowsPathIsAbsoluteBeforeTranslation(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	L := newTestState(t)
-	if err := L.DoString(`return kwik.windows_path("./Solar2D/main.lua")`); err != nil {
-		t.Fatalf("lua error: %v", err)
+	got, err := toWindowsPath("./Solar2D/main.lua", true)
+	if err != nil {
+		t.Fatalf("toWindowsPath: %v", err)
 	}
-	got := lua.LVAsString(L.Get(-1))
-	if !strings.HasPrefix(got, `C:\\`) {
-		t.Errorf("windows_path(relative) = %q, want a translated absolute path", got)
+	if !strings.HasPrefix(got, `C:\`) {
+		t.Errorf("toWindowsPath(relative) = %q, want a translated absolute path", got)
 	}
 }
 
