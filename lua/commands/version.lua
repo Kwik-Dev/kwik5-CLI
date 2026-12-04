@@ -79,6 +79,7 @@ function M.run(ctx)
       lua = _VERSION,
       os = platform.os,
       arch = platform.arch,
+      wsl = platform.wsl or nil,
       project = manifest and manifest.project or nil,
       template = manifest and manifest.template and manifest.template.ref or nil,
       plugin = manifest and manifest.plugin and manifest.plugin.tag or nil,
@@ -89,7 +90,13 @@ function M.run(ctx)
 
   print("kwik " .. version)
   log.note("lua: %s", _VERSION)
-  log.note("host: %s/%s", platform.os, platform.arch)
+  if platform.wsl then
+    -- Under WSL the host is not the whole story: the CLI is the Linux build and
+    -- the Simulator it drives is a Windows program (SPEC §12).
+    log.note("host: %s/%s (WSL — the Simulator is the Windows one)", platform.os, platform.arch)
+  else
+    log.note("host: %s/%s", platform.os, platform.arch)
+  end
 
   if not manifest then
     log.note("outside a kwik project")

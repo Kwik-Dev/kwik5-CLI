@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	lua "github.com/yuin/gopher-lua"
 )
@@ -247,5 +248,121 @@ func TestEditorSetModeRefusesAmbiguity(t *testing.T) {
 	}
 	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
 		t.Errorf("ambiguous assignment: %s", got)
+	}
+}
+
+// fakeWslpath puts a `wslpath` on PATH that answers with one fixed path, the way
+// WSL's own does (`wslpath -w /mnt/c/x` -> `C:\x`), so the Linux CI can exercise
+// the WSL branch of `run` without WSL.
+func fakeWslpath(t *testing.T, answer string) {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = \"-w\" ] || { echo \"unexpected args: $*\" >&2; exit 1; }\nprintf '%s\\n' '" + answer + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "wslpath"), []byte(script), 0o755); err != nil {
+		t.Fatalf("write fake wslpath: %v", err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// waitForLog returns the log's contents once the spawned child has written them.
+// The launch is detached, so the file exists before its reader does (lib/run).
+func waitForLog(t *testing.T, path string) string {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+			return string(data)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("log %s stayed empty", path)
+	return ""
+}
+
+// TestRunUnderWSLPassesWindowsFormToTheSimulator pins SPEC §12's Windows split: the
+// CLI is the Linux build, the Simulator is a Windows program, so argv follows
+// Windows -- `-no-console` with no value, and the project path translated by
+// wslpath. /bin/echo prints exactly what it was handed.
+func TestRunUnderWSLPassesWindowsFormToTheSimulator(t *testing.T) {
+	// An integration test, and honestly one: the WSL branch is reachable only
+	// where the host really is WSL (CI is macOS). The logic underneath — the
+	// translation, the console flag — is covered portably by host/platform_test.go
+	// through toWindowsPath, which takes the decision as an argument.
+	if !inWSL() {
+		t.Skip("needs a WSL host: t.Setenv cannot make isWSL() true on macOS")
+	}
+	root := runProject(t, "env.props = {}\n")
+
+	const windowsPath = `C:\Users\me\Books\Scratch\Solar2D\main.lua`
+	fakeWslpath(t, windowsPath)
+
+	logPath := filepath.Join(t.TempDir(), "simulator.log")
+	if code, _ := runCLI(t, "run", root, "--solar2d", "/bin/echo", "--log-file", logPath); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+
+	got := waitForLog(t, logPath)
+	if !strings.Contains(got, windowsPath) {
+		t.Errorf("the Simulator was not handed the Windows path; argv: %q", got)
+	}
+	if strings.Contains(got, "/mnt/c") {
+		t.Errorf("a WSL path leaked through to the Windows Simulator: %q", got)
+	}
+	if strings.Contains(got, "YES") {
+		t.Errorf("-no-console carried a value, which the Windows Simulator reads as a project path: %q", got)
+	}
+	if !strings.Contains(got, "-no-console") {
+		t.Errorf("-no-console missing from argv: %q", got)
+	}
+}
+
+// inWSL mirrors host.isWSL for the tests that assert the *other* branch: this
+// suite runs on Linux, macOS and inside WSL, and only the last one has to skip.
+func inWSL() bool {
+	if os.Getenv("WSL_DISTRO_NAME") != "" || os.Getenv("WSL_INTEROP") != "" {
+		return true
+	}
+	for _, p := range []string{"/proc/sys/kernel/osrelease", "/proc/version"} {
+		if b, err := os.ReadFile(p); err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft") {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRunOffWSLKeepsTheMacOSConsoleForm is the other half: off WSL nothing changes,
+// so the flag keeps its macOS spelling.
+func TestRunOffWSLKeepsTheMacOSConsoleForm(t *testing.T) {
+	if inWSL() {
+		t.Skip("running inside WSL; the non-WSL form cannot be produced here")
+	}
+	root := runProject(t, "env.props = {}\n")
+
+	logPath := filepath.Join(t.TempDir(), "simulator.log")
+	if code, _ := runCLI(t, "run", root, "--solar2d", "/bin/echo", "--log-file", logPath); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if got := waitForLog(t, logPath); !strings.Contains(got, "-no-console YES") {
+		t.Errorf("argv = %q, want the macOS form -no-console YES", got)
+	}
+}
+
+// TestRunUnderWSLFailsWhenThePathCannotBeTranslated: a Simulator launched on a path
+// it cannot read looks like a broken project, so an untranslatable path is exit 7
+// before anything is launched.
+func TestRunUnderWSLFailsWhenThePathCannotBeTranslated(t *testing.T) {
+	if !inWSL() {
+		t.Skip("needs a WSL host: t.Setenv cannot make isWSL() true on macOS")
+	}
+	root := runProject(t, "env.props = {}\n")
+	t.Setenv("PATH", t.TempDir()) // no wslpath anywhere
+
+	logPath := filepath.Join(t.TempDir(), "simulator.log")
+	code, _ := runCLI(t, "run", root, "--solar2d", "/bin/echo", "--log-file", logPath)
+	if code != 7 {
+		t.Fatalf("exit code = %d, want 7", code)
+	}
+	if data, err := os.ReadFile(logPath); err == nil && len(data) > 0 {
+		t.Errorf("the Simulator was launched anyway: %q", data)
 	}
 }

@@ -166,15 +166,45 @@ function M.run(ctx)
   local use_console = args.bool(ctx, "console")
   local follow = args.bool(ctx, "follow")
 
+  -- The Simulator is the platform's own program, which is not always the platform
+  -- the CLI was built for: under WSL the CLI is a Linux binary and the Simulator is
+  -- a Windows .exe (SPEC §12), so its argv follows Windows, not Linux.
+  local plat = kwik.platform()
+  local simulator_is_windows = plat.os == "windows" or plat.wsl == true
+
   local cmd = shell.quote(simpath)
   if not use_console then
     -- Send print() to stdout rather than a GUI window, so it can be captured.
-    cmd = cmd .. " -no-console YES"
+    -- macOS reads this as an NSUserDefaults key/value pair
+    -- (platform/mac/AppDelegate.mm); the Windows Simulator only tests whether the
+    -- flag is present (platform/windows/Corona.Simulator/Simulator.cpp:260), and a
+    -- value there is a stray positional argument it resolves as a project path.
+    if simulator_is_windows then
+      cmd = cmd .. " -no-console"
+    else
+      cmd = cmd .. " -no-console YES"
+    end
   end
   if skin then
     cmd = cmd .. " -skin " .. shell.quote(skin)
   end
-  cmd = cmd .. " " .. shell.quote(main_lua)
+
+  -- The project path the Simulator receives is a path in *its* world: a Windows
+  -- program under WSL has no /mnt/c, so the path is translated before it is handed
+  -- over. Failing loudly is the point -- a Simulator launched on a path it cannot
+  -- read looks like a broken project, not a broken path.
+  local launch_path = main_lua
+  if plat.wsl then
+    local translated, terr = kwik.windows_path(main_lua)
+    if not translated then
+      log.failure(7, tostring(terr),
+        "the Windows Simulator needs a Windows path; run kwik from a /mnt/c project, "
+          .. "or check that wslpath is installed (it ships with WSL)")
+    end
+    launch_path = translated
+    log.note("path handed to the Simulator: %s", launch_path)
+  end
+  cmd = cmd .. " " .. shell.quote(launch_path)
 
   -- Log -------------------------------------------------------------------
   local custom_log = args.value(ctx, "log-file")

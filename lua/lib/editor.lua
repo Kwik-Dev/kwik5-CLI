@@ -286,6 +286,77 @@ function M.set_refresh(on)
   return true
 end
 
+-- Windows tools, seen from WSL.
+--
+-- $PATH is not enough: WSL's `appendWindowsPath` is configurable and this distro
+-- does not carry C:\Windows on it, so a bare `taskkill.exe` is "command not
+-- found" while the tool sits right there in System32. The directory is derived
+-- with `wslpath -u` rather than assumed to be /mnt/c, because the drive's mount
+-- point is configurable too, and $PATH is the fallback rather than the default.
+local system32_dir = nil
+local function system32()
+  if system32_dir then
+    return system32_dir
+  end
+  local code, out = shell.run("wslpath -u " .. shell.quote("C:\\Windows\\System32"))
+  if code == 0 then
+    local dir = tostring(out or ""):gsub("%s+$", "")
+    if dir ~= "" and kwik.fs.is_dir(dir) then
+      system32_dir = dir
+      return dir
+    end
+  end
+  system32_dir = "/mnt/c/Windows/System32"
+  return system32_dir
+end
+
+-- windows_exe(relpath) -> path | nil. `relpath` is relative to System32, e.g.
+-- "taskkill.exe" or "WindowsPowerShell/v1.0/powershell.exe".
+local function windows_exe(relpath)
+  local path = system32() .. "/" .. relpath
+  if kwik.fs.is_file(path) then
+    return path
+  end
+  local name = relpath:match("([^/]+)$")
+  return shell.which_path(name)
+end
+
+-- stop_windows_simulators(simpath) -> count
+--
+-- Under WSL the Simulator is a Windows process: `pgrep` cannot see it and `kill`
+-- cannot reach it, so the Windows side is asked instead. Windows has no matching on
+-- a full command line, so this matches the image name — the same set `--singleton`
+-- means on macOS (every running instance of that Simulator), never the book's.
+local function stop_windows_simulators(simpath)
+  local image = tostring(simpath):match("([^/\\]+)$")
+  if not image or image == "" then
+    return 0
+  end
+  local tasklist = windows_exe("tasklist.exe")
+  local taskkill = windows_exe("taskkill.exe")
+  if not tasklist or not taskkill then
+    return 0
+  end
+
+  -- Count first: the exit code of taskkill says whether it failed, not how many
+  -- it stopped, and its message is localised.
+  local _, out = shell.run(shell.quote(tasklist) .. " /FI "
+    .. shell.quote("IMAGENAME eq " .. image) .. " /FO CSV /NH")
+  local running = 0
+  for line in tostring(out or ""):gmatch("[^\r\n]+") do
+    if line:find(image, 1, true) then
+      running = running + 1
+    end
+  end
+  if running == 0 then
+    return 0
+  end
+
+  shell.run(shell.quote(taskkill) .. " /F /IM " .. shell.quote(image))
+  shell.run("sleep 1")
+  return running
+end
+
 -- stop_simulators(simpath) -> count
 --
 -- The script's `--singleton`: find running Simulators by the binary path and
@@ -294,6 +365,9 @@ end
 function M.stop_simulators(simpath)
   if kwik.platform().os == "windows" then
     return 0
+  end
+  if kwik.platform().wsl then
+    return stop_windows_simulators(simpath)
   end
 
   local code, out = shell.run("pgrep -f " .. shell.quote(simpath))
@@ -316,6 +390,23 @@ end
 
 -- activate() -> bool. Best effort: the script ignores failures here too.
 function M.activate()
+  if kwik.platform().wsl then
+    -- No osascript under WSL: the Windows analogue is AppActivate through COM,
+    -- driven by powershell.exe (interop). Best effort like the macOS path, and
+    -- --no-activate skips it.
+    local powershell = windows_exe("WindowsPowerShell/v1.0/powershell.exe")
+    if not powershell then
+      return false
+    end
+    local ps = shell.quote(powershell) .. " -NoProfile -Command "
+      .. shell.quote(
+        "$p = Get-Process -Name 'Corona Simulator','Solar2D Simulator' -ErrorAction SilentlyContinue "
+          .. "| Select-Object -First 1; "
+          .. "if ($p) { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) }"
+      )
+    return shell.run(ps) == 0
+  end
+
   if kwik.platform().os ~= "darwin" then
     return false
   end
