@@ -53,9 +53,43 @@ M.SCHEMA = {
   bookFolder = "absolute path of the book folder",
 }
 
+-- windows_appdata() -> the UXP PluginsStorage directory as a WSL path, or nil
+--
+-- Neither half of this is available inside the distro: %APPDATA% is a Windows
+-- variable (WSL does not set it, and `lib/shell` quotes POSIX-style), and the
+-- Windows profile name is not necessarily the Linux one. cmd.exe over interop is
+-- asked, and wslpath converts the answer; the $USER guess is the fallback for a
+-- host whose interop is disabled.
+local function windows_appdata()
+  local shell = require("lib.shell")
+
+  local cmd = kwik.windows_exe("cmd.exe")
+  if cmd then
+    local code, out = shell.run(shell.quote(cmd) .. " /c echo %APPDATA%")
+    if code == 0 then
+      local win = tostring(out or ""):gsub("\r", ""):gsub("%s+$", "")
+      if win ~= "" and win:find(":", 1, true) then
+        local ccode, posix = shell.run("wslpath -u " .. shell.quote(win))
+        posix = tostring(posix or ""):gsub("%s+$", "")
+        if ccode == 0 and posix ~= "" then
+          return posix .. "/Adobe/UXP/PluginsStorage"
+        end
+      end
+    end
+  end
+
+  local user = kwik.env("USER")
+  if user and user ~= "" then
+    -- The profile name usually matches, and /mnt/c is the default mount point.
+    return "/mnt/c/Users/" .. user .. "/AppData/Roaming/Adobe/UXP/PluginsStorage"
+  end
+  return nil
+end
+
 -- storage_root() -> the UXP PluginsStorage directory for this OS, or nil
 function M.storage_root()
-  local os_name = kwik.platform().os
+  local platform = kwik.platform()
+  local os_name = platform.os
   if os_name == "darwin" then
     local home = kwik.env("HOME")
     if not home or home == "" then
@@ -69,6 +103,9 @@ function M.storage_root()
       return nil
     end
     return (appdata:gsub("\\+$", "")) .. "\\Adobe\\UXP\\PluginsStorage"
+  end
+  if platform.wsl then
+    return windows_appdata()
   end
   -- Linux has no Photoshop; a test or a wrapper can still point at a tree.
   return nil

@@ -286,6 +286,54 @@ function M.set_refresh(on)
   return true
 end
 
+-- windows_exe(relpath) -> path | nil. `relpath` is relative to
+-- C:\Windows\System32, e.g. "taskkill.exe" or
+-- "WindowsPowerShell/v1.0/powershell.exe".
+--
+-- Resolved by the host (`kwik.windows_exe`), not here: $PATH cannot be relied on
+-- — WSL's `appendWindowsPath` is a setting and this distro does not carry
+-- C:\Windows on it — and `lib/photoshop` needs the same answer, so one
+-- implementation or two drifting ones.
+local function windows_exe(relpath)
+  return kwik.windows_exe(relpath)
+end
+
+-- stop_windows_simulators(simpath) -> count
+--
+-- Under WSL the Simulator is a Windows process: `pgrep` cannot see it and `kill`
+-- cannot reach it, so the Windows side is asked instead. Windows has no matching on
+-- a full command line, so this matches the image name — the same set `--singleton`
+-- means on macOS (every running instance of that Simulator), never the book's.
+local function stop_windows_simulators(simpath)
+  local image = tostring(simpath):match("([^/\\]+)$")
+  if not image or image == "" then
+    return 0
+  end
+  local tasklist = windows_exe("tasklist.exe")
+  local taskkill = windows_exe("taskkill.exe")
+  if not tasklist or not taskkill then
+    return 0
+  end
+
+  -- Count first: the exit code of taskkill says whether it failed, not how many
+  -- it stopped, and its message is localised.
+  local _, out = shell.run(shell.quote(tasklist) .. " /FI "
+    .. shell.quote("IMAGENAME eq " .. image) .. " /FO CSV /NH")
+  local running = 0
+  for line in tostring(out or ""):gmatch("[^\r\n]+") do
+    if line:find(image, 1, true) then
+      running = running + 1
+    end
+  end
+  if running == 0 then
+    return 0
+  end
+
+  shell.run(shell.quote(taskkill) .. " /F /IM " .. shell.quote(image))
+  shell.run("sleep 1")
+  return running
+end
+
 -- stop_simulators(simpath) -> count
 --
 -- The script's `--singleton`: find running Simulators by the binary path and
@@ -294,6 +342,9 @@ end
 function M.stop_simulators(simpath)
   if kwik.platform().os == "windows" then
     return 0
+  end
+  if kwik.platform().wsl then
+    return stop_windows_simulators(simpath)
   end
 
   local code, out = shell.run("pgrep -f " .. shell.quote(simpath))
@@ -316,6 +367,23 @@ end
 
 -- activate() -> bool. Best effort: the script ignores failures here too.
 function M.activate()
+  if kwik.platform().wsl then
+    -- No osascript under WSL: the Windows analogue is AppActivate through COM,
+    -- driven by powershell.exe (interop). Best effort like the macOS path, and
+    -- --no-activate skips it.
+    local powershell = windows_exe("WindowsPowerShell/v1.0/powershell.exe")
+    if not powershell then
+      return false
+    end
+    local ps = shell.quote(powershell) .. " -NoProfile -Command "
+      .. shell.quote(
+        "$p = Get-Process -Name 'Corona Simulator','Solar2D Simulator' -ErrorAction SilentlyContinue "
+          .. "| Select-Object -First 1; "
+          .. "if ($p) { (New-Object -ComObject WScript.Shell).AppActivate($p.Id) }"
+      )
+    return shell.run(ps) == 0
+  end
+
   if kwik.platform().os ~= "darwin" then
     return false
   end

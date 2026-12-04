@@ -118,8 +118,15 @@ in the manifest → platform default. The Go candidate list is in
 found. macOS default is
 `/Applications/Corona/Corona Simulator.app/Contents/MacOS/Corona Simulator`.
 Skins dir is `~/Library/Application Support/Corona/Simulator/Skins`. Windows is
-covered by the native installer (`kwik.archive.extract`), not a shell script;
-Linux is unsupported (SPEC §12).
+**WSL only** (SPEC §12): the Linux build runs inside the distro and launches the
+*Windows* `Corona Simulator.exe` over interop, so under WSL the candidate list is
+the Windows one and nothing else, and `run` translates the project path with
+`kwik.windows_path` (`wslpath -w`) before handing it over. `kwik.platform().wsl`
+is the flag; `isWSL()` reads the environment and the kernel release string. The
+exporter bridge (`host/photoshop.go`, `lua/lib/photoshop.lua`) follows the same
+rule: Windows Photoshop candidates, `tasklist` for "is it running", and
+`%APPDATA%` through `cmd.exe` for the panel's plugins storage. Plain Linux is
+unsupported (no Simulator).
 
 ## Conventions worth knowing
 

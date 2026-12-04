@@ -129,7 +129,7 @@ adding a `.lua` file.
 
 | Lua | Behaviour |
 |---|---|
-| `kwik.platform()` | `{os="darwin"\|"windows"\|"linux", arch=...}` |
+| `kwik.platform()` | `{os="darwin"\|"windows"\|"linux", arch=..., wsl=bool}` — `os` is the Go build's GOOS, so under WSL it is `"linux"`; `wsl` is the flag for code that drives a *Windows* program (§12) |
 | `kwik.exec(cmd, opts)` | `{code, stdout, stderr}` — non-streaming; `opts.cwd`, `opts.env` |
 | `kwik.exec_stream(cmd, opts)` | streams child output to the terminal (used for installers and `run --follow`); `opts.log` tees it into a file; returns `code` |
 | `kwik.spawn(cmd, opts)` | starts a detached process, does not wait; `opts.log` redirects its stdout+stderr into a file |
@@ -140,6 +140,7 @@ adding a `.lua` file.
 | `kwik.http.request(method, url, opts)` | one request; returns `{status, ok, headers, body}`; a table body is JSON-encoded (`Content-Type: application/json`), a non-2xx status is a result, not an error |
 | `kwik.image.write(path, {width, height, color, format})` | write a flat PNG/JPEG (`image/png`, `image/jpeg`), so the dummy image needs no shipped binaries (§19.9) |
 | `kwik.resource.read(name)` | read a non-Lua resource embedded under `share/` — the script set (`share/scripts/**`, §32) and the image tools; a bundle-relative `name`, returning `content \| nil, err` (§4.1, §32) |
+| `kwik.windows_path(path)` | the path in Windows form, for a Windows program: `wslpath -w` after making it absolute, and identity off WSL or for a path that is already `C:\\…`/UNC. `nil, err` when wslpath is missing — a guessed path would launch the Simulator on a project it cannot read (§12) |
 | `kwik.simulator_path()` | resolved Simulator path, or `nil` |
 | `kwik.skins_dir()` | `~/Library/Application Support/Corona/Simulator/Skins` |
 | `kwik.env(name)` / `kwik.host_version()` / `kwik.asset(name)` | env, version, embedded file access |
@@ -507,8 +508,42 @@ exits 9 with `not a kwik project — create one with: kwik new <name>`.
 | Platform | v1 |
 |---|---|
 | macOS (arm64/amd64) | primary, tested — Simulator at `/Applications/Corona/` |
-| Windows | native installer (§27.2) only — the template's `update_kwik.bat` is gone and `--installer` was removed (Q5); paths/skins differ. Status: §14 Q3 |
+| Windows | **through WSL only**: the Linux build runs inside the distro and drives the **Windows** Simulator (`Corona Simulator.exe`) over interop. PowerShell and `cmd.exe` are not supported terminals, and a Linux Simulator inside the distro is not a fallback — it is a different runtime |
 | Linux | not supported (no Simulator) |
+
+The Windows split in one place, because four separate things depend on it:
+
+- **Detection.** `isWSL()` (`host/platform.go`) reads the environment (`WSL_DISTRO_NAME`,
+  `WSL_INTEROP`) and the kernel release string (`-microsoft-standard-WSL2`); a container of the
+  same distro is not WSL. It surfaces as `kwik.platform().wsl` (§4.1). `os` stays `"linux"`,
+  because that is what the binary is: `lib/shell` still quotes POSIX-style for `sh -c`, while
+  `run` branches on `os == "windows" or wsl` for everything the Simulator sees.
+- **Discovery.** Under WSL the candidate list is the *Windows* install only: `Program Files (x86)`
+  first (the installer is 32-bit, so a 64-bit machine has no `Program Files` copy), then
+  `Program Files`, then per-user installs, all under `/mnt/c`. No snap and no `/opt`.
+  `--solar2d` and `KWIK_SOLAR2D_PATH` still win, and `doctor` prints the list it tried.
+- **The path handed over.** The Simulator is a Windows process with its own working directory: it
+  gets `kwik.windows_path(<abs main.lua>)` (`wslpath -w`), never the `/mnt/c` form, and never a
+  relative one. `-no-console` goes without a value — with one, the Windows Simulator reads the
+  value as a project path (`platform/windows/Corona.Simulator/Simulator.cpp:260`).
+- **The exporter bridge (§28) uses the same two primitives.** Photoshop is a Windows program too, so
+  under WSL its candidates are the `/mnt/c/Program Files/Adobe/Adobe Photoshop */Photoshop.exe`
+  installs (newest first), "is it running" is `tasklist` (not `pgrep`, which cannot see it and *does*
+  match a WSL command line that merely mentions the string), `%APPDATA%` is asked from `cmd.exe` and
+  converted with `wslpath -u` for the panel's `PluginsStorage` tree, and `launch` starts the `.exe`
+  through interop from the drive root (a Windows program started from the distro otherwise inherits a
+  UNC working directory). The mailbox itself needs none of this: it is a directory in the project.
+- **Windows-side process control.** `--singleton` cannot use `pgrep`/`kill`; it asks
+  `tasklist.exe`/`taskkill.exe` by image name instead (every instance of that Simulator, the same
+  set macOS's `pgrep -f` means). The tools are found through `wslpath -u C:\Windows\System32`,
+  not through `$PATH`: `appendWindowsPath` is configurable and often absent. `--editor`'s
+  activation is the Windows analogue of `osascript` (AppActivate through `powershell.exe`), and
+  stays best-effort like the macOS one.
+
+Projects should live on the Windows filesystem (`/mnt/c/…`): the Simulator, the exporter and
+Photoshop open them through Windows paths, and a project in the distro is only reachable through
+`\\wsl$\` — a network hop per texture. `run` still works from the distro's filesystem (wslpath
+returns the UNC form) and the manual says so rather than forbidding it.
 
 ## 13. Error taxonomy
 
@@ -689,7 +724,7 @@ outstanding is `asset … --copy` (§23.3, Q34). `kwik icon` (§29) landed 2026-
 | `--yes` | done — the `new`/`update`/`install` approval prompt |
 | `kwik update --no-skins` | done |
 | Go/Lua unit tests (§15) | done — `go test ./...` + `./kwik test` (665 pass) |
-| Windows / Linux paths (§12) | Windows covered by the native installer; Linux unsupported |
+| Windows / Linux paths (§12) | Windows through WSL, done: detection, `wslpath` translation, Windows-only discovery, `tasklist` singleton; Linux unsupported |
 
 **Landed after this table was written:** §19–§21 CRUD (`page`/`book`/`layer` verbs), §22
 `interact`/`request`/`screenshot` (+ `run --http-server`), §23 `asset`, §24 syntax help, §25
@@ -3141,7 +3176,10 @@ export the user was already told had failed.
 **Photoshop is optional.** The panel is the only thing that must be running, and the CLI never
 requires Photoshop to be up — it reports it. `kwik exporter launch` starts it (`--path` →
 `KWIK_PHOTOSHOP_PATH` → the path remembered in the manifest → platform candidates), reusing the
-Simulator's resolution shape.
+Simulator's resolution shape — including its write-back rule: only a path **discovery** found is
+remembered, because `--path` and the environment variable are per-invocation choices (§8). A
+remembered path that no longer exists falls through to the candidates instead of failing the
+launch. Under WSL all of this resolves on the Windows side (§12).
 
 ### 28.3 Commands
 
