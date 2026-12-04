@@ -24,11 +24,20 @@ import (
 // playPlugin answers commands the way the panel does: parse the oldest outbox
 // entry, write inbox/<id>.result.json, delete the command — in that order, so a
 // result is durable before its command disappears.
-func playPlugin(t *testing.T, root string, answer func(verb string, args map[string]any) map[string]any, stop <-chan struct{}) {
+//
+// The returned func stops the goroutine **and waits for it**, and every caller
+// defers it. Closing a stop channel is not enough: the goroutine can be between
+// `MkdirAll` and its write when the test returns, and then `t.TempDir`'s cleanup
+// fails with "directory not empty" — measured on macOS CI, where the same commit
+// was green on one run and red on the next (TestExporterRunRoundTrip, 2026-12-04).
+func playPlugin(t *testing.T, root string, answer func(verb string, args map[string]any) map[string]any) func() {
 	t.Helper()
 	p := newExporterPaths(root)
+	stop := make(chan struct{})
+	done := make(chan struct{})
 
 	go func() {
+		defer close(done)
 		for {
 			select {
 			case <-stop:
@@ -69,6 +78,11 @@ func playPlugin(t *testing.T, root string, answer func(verb string, args map[str
 			_ = os.Remove(path)
 		}
 	}()
+
+	return func() {
+		close(stop)
+		<-done
+	}
 }
 
 // waitForPanel blocks until playPlugin has published a heartbeat, so a blocking
@@ -99,9 +113,7 @@ func testState(t *testing.T) *lua.LState {
 // envelope fields PROTOCOL.md fixes.
 func TestExporterRunRoundTrip(t *testing.T) {
 	root := t.TempDir()
-	stop := make(chan struct{})
-	defer close(stop)
-	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+	defer playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
 		if verb != "ping" {
 			t.Errorf("plugin saw verb %q, want ping", verb)
 		}
@@ -112,7 +124,7 @@ func TestExporterRunRoundTrip(t *testing.T) {
 			"data":   map[string]any{"pong": true},
 			"error":  nil,
 		}
-	}, stop)
+	})()
 
 	L := testState(t)
 	if err := L.DoString(fmt.Sprintf(`
@@ -423,11 +435,9 @@ func TestExporterServeHealthAndVerbs(t *testing.T) {
 // check and the protocol guard.
 func TestExporterServeEnqueue(t *testing.T) {
 	root := t.TempDir()
-	stop := make(chan struct{})
-	defer close(stop)
-	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+	defer playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
 		return map[string]any{"ok": true, "status": "done", "log": []any{}, "data": map[string]any{"pong": true}}
-	}, stop)
+	})()
 
 	waitForPanel(t, root)
 
@@ -616,11 +626,9 @@ func TestExporterFireAndForgetSurvivesStatus(t *testing.T) {
 // panel answers, the result is fetched once, then it is gone.
 func TestExporterServeResultIsReadOnce(t *testing.T) {
 	root := t.TempDir()
-	stop := make(chan struct{})
-	defer close(stop)
-	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+	defer playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
 		return map[string]any{"ok": true, "status": "done", "log": []any{}, "data": map[string]any{"pong": true}}
-	}, stop)
+	})()
 
 	_, _, port := serveStart(t, root)
 	base := fmt.Sprintf("http://127.0.0.1:%d/exporter", port)
@@ -736,14 +744,12 @@ func TestExporterResultPathTraversalIsRefused(t *testing.T) {
 // carries its own JSON text, and --json prints that.
 func TestExporterResultJsonKeepsEmptyArrays(t *testing.T) {
 	root := t.TempDir()
-	stop := make(chan struct{})
-	defer close(stop)
-	playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
+	defer playPlugin(t, root, func(verb string, args map[string]any) map[string]any {
 		return map[string]any{
 			"ok": true, "status": "done", "log": []any{},
 			"data": map[string]any{"psds": []any{}},
 		}
-	}, stop)
+	})()
 
 	L := testState(t)
 	if err := L.DoString(fmt.Sprintf(`
