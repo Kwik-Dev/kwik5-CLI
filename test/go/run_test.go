@@ -366,3 +366,104 @@ func TestRunUnderWSLFailsWhenThePathCannotBeTranslated(t *testing.T) {
 		t.Errorf("the Simulator was launched anyway: %q", data)
 	}
 }
+
+// TestPhotoshopRunningUnderWSLAsksWindows: the exporter bridge's process check
+// used pgrep, which cannot see a Windows program and did see a *WSL* command line
+// that mentioned one (SPEC §12/§28).
+func TestPhotoshopRunningUnderWSLAsksWindows(t *testing.T) {
+	if !inWSL() {
+		t.Skip("the WSL branch is under test")
+	}
+	L := newLuaState(t)
+	if err := L.DoString(`
+		local photoshop = require("lib.photoshop")
+		return tostring(photoshop.running())
+	`); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	// Either answer is legitimate (Photoshop may genuinely be open); what must not
+	// happen is an error escaping the check.
+	if got := lua.LVAsString(L.Get(-1)); got != "true" && got != "false" {
+		t.Errorf("photoshop.running() = %q, want a boolean", got)
+	}
+}
+
+// TestPanelConfigStorageRootUnderWSL: %APPDATA% is a Windows variable, so the
+// PluginsStorage tree has to be resolved through the Windows side.
+func TestPanelConfigStorageRootUnderWSL(t *testing.T) {
+	if !inWSL() {
+		t.Skip("the WSL branch is under test")
+	}
+	L := newLuaState(t)
+	if err := L.DoString(`
+		local panelconfig = require("lib.panelconfig")
+		return tostring(panelconfig.storage_root())
+	`); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	got := lua.LVAsString(L.Get(-1))
+	if !strings.HasPrefix(got, "/mnt/c/") {
+		t.Errorf("storage_root() = %q, want a path under /mnt/c", got)
+	}
+	if !strings.HasSuffix(got, "/Adobe/UXP/PluginsStorage") {
+		t.Errorf("storage_root() = %q, want it to end with the UXP PluginsStorage directory", got)
+	}
+}
+
+// TestPhotoshopResolveReportsItsSource: the source decides whether a path becomes
+// the project's default, so it has to be honest about where it came from.
+func TestPhotoshopResolveReportsItsSource(t *testing.T) {
+	L := newLuaState(t)
+	if err := L.DoString(`
+		local photoshop = require("lib.photoshop")
+		local path, source = photoshop.resolve("/tmp/explicit-photoshop", nil)
+		if path ~= "/tmp/explicit-photoshop" then return "explicit lost: " .. tostring(path) end
+		if source ~= "--path" then return "source = " .. tostring(source) end
+		return "ok"
+	`); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("%s", got)
+	}
+
+	// A remembered path that no longer exists must fall through, not fail.
+	L2 := newLuaState(t)
+	if err := L2.DoString(`
+		local photoshop = require("lib.photoshop")
+		local path, source = photoshop.resolve(nil, "/tmp/gone-photoshop")
+		if path == "/tmp/gone-photoshop" then return "a stale manifest path was returned" end
+		return "ok"
+	`); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L2.Get(-1)); got != "ok" {
+		t.Errorf("%s", got)
+	}
+}
+
+// TestPhotoshopRememberable: only discovery is written back to the manifest —
+// the rule --solar2d follows (SPEC §8), which `launch --path` used to break.
+func TestPhotoshopRememberable(t *testing.T) {
+	L := newLuaState(t)
+	if err := L.DoString(`
+		local photoshop = require("lib.photoshop")
+		local cases = {
+			["--path"] = false,
+			["KWIK_PHOTOSHOP_PATH"] = false,
+			["default"] = true,
+			["manifest"] = true,
+		}
+		for source, want in pairs(cases) do
+			if photoshop.rememberable(source) ~= want then
+				return source .. " -> " .. tostring(photoshop.rememberable(source))
+			end
+		end
+		return "ok"
+	`); err != nil {
+		t.Fatalf("lua error: %v", err)
+	}
+	if got := lua.LVAsString(L.Get(-1)); got != "ok" {
+		t.Errorf("%s", got)
+	}
+}

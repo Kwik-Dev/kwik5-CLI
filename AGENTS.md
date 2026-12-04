@@ -122,8 +122,11 @@ Skins dir is `~/Library/Application Support/Corona/Simulator/Skins`. Windows is
 *Windows* `Corona Simulator.exe` over interop, so under WSL the candidate list is
 the Windows one and nothing else, and `run` translates the project path with
 `kwik.windows_path` (`wslpath -w`) before handing it over. `kwik.platform().wsl`
-is the flag; `isWSL()` reads the environment and the kernel release string. Plain
-Linux is unsupported (no Simulator).
+is the flag; `isWSL()` reads the environment and the kernel release string. The
+exporter bridge (`host/photoshop.go`, `lua/lib/photoshop.lua`) follows the same
+rule: Windows Photoshop candidates, `tasklist` for "is it running", and
+`%APPDATA%` through `cmd.exe` for the panel's plugins storage. Plain Linux is
+unsupported (no Simulator).
 
 ## Conventions worth knowing
 
