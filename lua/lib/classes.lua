@@ -18,6 +18,7 @@
 -- blink/bounce/…, and `timer/timer.lua`.
 
 local mustache = require("lib.mustache")
+local template_tree = require("lib.template_tree")
 
 local M = {}
 
@@ -27,7 +28,7 @@ M.GROUPS = {
 }
 
 function M.base(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX"
+  return template_tree.resolve(root, "components/pageX")
 end
 
 local function defaults_path(root, class)

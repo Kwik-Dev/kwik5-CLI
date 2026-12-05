@@ -18,6 +18,7 @@ local args = require("lib.args")
 local binding = require("lib.binding")
 local layer = require("lib.layer")
 local log = require("lib.log")
+local template_tree = require("lib.template_tree")
 
 local M = {}
 
@@ -94,8 +95,7 @@ end
 
 -- The editor's default layer template, shipped inside the plugin (§19.2.1).
 function M.plugin_layer(root)
-  return M.solar2d(root)
-    .. "/lua_modules/kwiksher/resources/template/components/pageX/layer/bg.lua"
+  return template_tree.resolve(root, "components/pageX/layer/bg.lua")
 end
 
 -- The create_book.command default layer, for callers who want it explicitly.
