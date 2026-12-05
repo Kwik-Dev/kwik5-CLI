@@ -13,11 +13,12 @@
 -- `lib/classes.lua` is the same one `command add` has to this file.
 
 local mustache = require("lib.mustache")
+local template_tree = require("lib.template_tree")
 
 local M = {}
 
 function M.base(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/pageX"
+  return template_tree.resolve(root, "commands/pageX")
 end
 
 function M.template(root)
@@ -25,7 +26,7 @@ function M.template(root)
 end
 
 function M.model_path(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/commands/model.lua"
+  return template_tree.resolve(root, "commands/model.lua")
 end
 
 -- catalog(root) -> { <class> = { <verb> = params } } | nil, reason

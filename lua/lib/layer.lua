@@ -11,6 +11,7 @@
 -- flag) so it still renders.
 
 local mustache = require("lib.mustache")
+local template_tree = require("lib.template_tree")
 
 local M = {}
 
@@ -160,12 +161,12 @@ end
 -- ---------------------------------------------------------------------------
 
 function M.shape_dir(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/shape"
+  return template_tree.resolve(root, "components/pageX/shape")
 end
 
 -- layer_dir(root) -> the plugin's `pageX/layer` template directory
 function M.layer_dir(root)
-  return root .. "/Solar2D/lua_modules/kwiksher/resources/template/components/pageX/layer"
+  return template_tree.resolve(root, "components/pageX/layer")
 end
 
 -- nested_index(root) -> source | nil, reason
