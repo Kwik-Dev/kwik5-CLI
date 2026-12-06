@@ -64,6 +64,83 @@ are done (ROADMAP); SPEC §30 (`kwik setup`, the toolchain probes) is implemente
 
 ---
 
+## 0. Latest session — `kwik icon` runs the venv interpreter (2026-12-06)
+
+**Read this section first; §2–§8 describe the 2026-10-03 state and predate Windows/WSL, the
+`0.2.x` releases and `kwik setup`.**
+
+Found on a Windows/WSL box against `kwik-dev-journey`: `kwik setup --tools=install` created
+`~/.kwik/venv` with `psd-tools pillow pyyaml numpy`, `kwik doctor` reported `ok` — and `kwik icon
+new` still exited 8 with *"python3 is present but Pillow/numpy/psd-tools are not importable"*,
+because it ran the literal string `python3` (the conda interpreter, which has no Pillow) instead of
+the venv the CLI had just been told to use. `kwik psd`/`script`/`asset` were unaffected: they resolve
+through `lib.scripts.python()`.
+
+Filed and fixed:
+
+| Issue | What |
+| [kwik5-CLI#35](https://github.com/Kwik-Dev/kwik5-CLI/issues/35) | **fixed on branch `fix/icon-venv-interpreter`** — the renderer ran `python3` on PATH, so it never saw the venv `kwik setup` installs. Contradicted D-R (SPEC §30) and the §30 tool table that names `kwik icon` as a `~/.kwik/venv` consumer |
+| [kwik5-CLI#36](https://github.com/Kwik-Dev/kwik5-CLI/issues/36) | **open, not started** — found by #35's fix: `lib/icons.lua:392` plans `desktop/Icon-osx.icns` on every platform, `share/create_icons.py:436` correctly skips it without `iconutil`, the post-render verify then fails the whole run with exit 10. On a non-macOS host, **`kwik icon new` with the default target set always exits 10**. Same command, distinct bug |
+
+The change (5 files, one resolver instead of two copies of the rule):
+
+| file | change |
+| `lua/lib/toolchain.lua` | new `toolchain.python(platform)` → `(path, "venv"\|"path"\|nil)`; the venv rule finally lives where `VENV`/`venv_dir`/`venv_bin` already did |
+| `lua/lib/scripts.lua` | `scripts.python()` delegates to it, so no command can drift out of agreement again |
+| `lua/commands/icon.lua` | `run_python` resolves once, quotes the path (`shell.quote`, so `C:\Users\…` works), uses it for the version probe, the import probe and the render; failures name the interpreter and its source and print the **venv's** `-m pip install` line rather than `pip3` (D-R's "say which one you used") |
+| `test/internal/icon/icon_support.lua` | `python_ready()` resolves the same way — its old bare-`python3` probe reported "not available" on a venv-only machine and **skipped the one spec that generates icons**, which is how #35 stayed invisible (same mechanism as #21) |
+| `test/internal/icon/icon_spec.lua` | new `test_python_interpreter_is_the_one_the_rest_of_the_cli_uses` pins `toolchain.python()` == `scripts.python()` and venv-over-PATH; the end-to-end generation spec now **runs** here instead of skipping, and asserts the `desktop` half only where `iconutil` exists (#36) |
+
+Verified on the failing machine (`python3` on PATH = conda without PIL, packages only in the venv):
+
+```
+$ kwik icon new <art.png> --target android --mask none --padding 0 --background '#EE8B3E' --out /tmp/icons
+ ok 12 file(s) in /tmp/icons (android 10)
+$ kwik icon check /tmp/icons
+ ok every file matches the manifest (android 10)
+```
+
+`PATH="$HOME/.kwik/venv/bin:$PATH"` is no longer needed. `test/internal/icon` 23/23; `go test ./...`
+green.
+
+**Suite numbers on this machine differ from §2** because there is no reference checkout here:
+`./kwik test test/internal/` → 514 passed, 2 failed, 121 skipped. The two failures are `cloud_spec`'s
+`600` permission assertions reading GNU `stat -f` (filesystem info, not `%Lp`) — **pre-existing**: a
+pristine `git archive HEAD` build in `/tmp` fails identically. Same class as #21.
+
+Environment this was measured in (not the macOS one §5–§6 assume): WSL2, `go1.27.3` at
+`~/sdk/go1.27.3/bin` (`go.mod` wants 1.26+; `/usr/bin/go` is 1.18 and too old), venv at
+`~/.kwik/venv`, Windows Simulator `/mnt/c/Program Files (x86)/Corona Labs/Corona/Corona Simulator.exe`
+(Solar2D 3.0.0, 2026 build), no JDK and no Android SDK anywhere on the Windows side.
+`luaparser` (`pip install luaparser`) is handy for syntax-checking edited `lua/` files from the shell.
+
+### Also touched this session: `~/GitHub/kwik-dev-journey`
+
+That project was pulled to `25dc4a7`, installed with `kwik update` (plugin `20261205-2026`) and run
+in the Windows Simulator through `kwik run .` (WSL Simulator support in `host/platform.go` works).
+Work sits **uncommitted** there — five files, none of them the app's own code:
+
+* `Solar2D/build.settings` — `android.permission.INTERNET` enabled (it was commented out; without it
+  every catalog/media fetch fails on device, README §6.5 item 1).
+* `Scripts/lua_syntax_check.py` (new) + `Scripts/device_build.sh verify` — parses every `*.lua` the
+  Solar2D packager's walk reaches and fails on files that are not Lua; `docs/KNOWN-ISSUES.md` §30 and
+  `README.md` §7/§6.5 updated to match. Measured: 779 compiler-visible `*.lua` before
+  `Scripts/device_build.sh prepare` with 65 non-Lua (the plugin's Mustache templates under
+  `lua_modules/kwiksher/resources/template/`), 649 after, 0 failures.
+* `Scripts/stage_token.py` — first-mint crash fixed (`write_entries` re-read a file it had just been
+  told to create). Stage media tokens minted into the gitignored
+  `Solar2D/custom/config/env/stage_tokens.lua` for the six catalog journeys and verified against the
+  live Worker (200 with the token, 403 without, 403 for another journey's token); the app then
+  downloaded `cloud__en__2026-11-28` (34 MB movie) with them.
+
+Resume points there: **no Android build has been attempted** (no JDK/SDK on this box), `config.lua`
+is still `scale = "adaptive"` while README §7 says a device build is `letterbox`,
+`Solar2D/App/book/` (4.9 MB template demo book, one file with a leading space in its name) still
+ships, and the Android launcher icons under `Solar2D/AndroidResources/res/` are already correct
+(`kwik icon` reproduces them exactly with `--mask none --padding 0 --background '#EE8B3E'`).
+
+---
+
 ## 1. What this is
 
 `kwik` is the CLI for Kwik 5 (Photoshop → Solar2D book publishing). It creates and runs Solar2D
@@ -607,6 +684,10 @@ These cost real time. All were hit in this or the previous session.
   `<layer>_properties.lua`, and a blind `sed` that should be word-boundary (`%f[%w]…%f[%W]`).
 
 ## 7. Open work
+
+**2026-12-06:** the live item is [kwik5-CLI#36](https://github.com/Kwik-Dev/kwik5-CLI/issues/36) —
+`kwik icon` plans `desktop/Icon-osx.icns` off macOS and then fails its own verify (exit 10).
+See §0, which supersedes this section's 2026-10-03 picture.
 
 **Nothing CLI-side, bar one flag.** Every `ISSUES.md` entry is closed and merged (#5–#16, #22, #23, #28
 fixed/resolved). The single unbuilt CLI surface is **`asset … --copy`** (SPEC §23.3, Q34) — the one
