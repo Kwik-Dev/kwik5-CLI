@@ -120,9 +120,20 @@ function M.check(dir)
   return code, kwik.json_decode(out)
 end
 
--- python_ready() -> true when `python3` can import the image toolchain.
+-- python_ready() -> true when the interpreter `kwik icon` will actually run can import the
+-- image toolchain.
+--
+-- It resolves through lib.toolchain like the command does, never the literal `python3`: on a
+-- machine where `kwik setup` put the packages in ~/.kwik/venv and the PATH interpreter has
+-- none, probing `python3` reported "not available" and silently skipped the one spec that
+-- generates icons — which is how kwik5-CLI#35 stayed invisible (same lesson as kwik5-CLI#21).
 function M.python_ready()
-  local r = kwik.exec('python3 -c "import PIL, psd_tools, numpy"')
+  local python = require("lib.toolchain").python()
+  if not python then
+    return false
+  end
+  local r = kwik.exec(string.format("%s -c \"import PIL, psd_tools, numpy\"",
+    require("lib.shell").quote(python)))
   return r ~= nil and r.code == 0
 end
 
