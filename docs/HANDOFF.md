@@ -80,7 +80,7 @@ Filed and fixed:
 
 | Issue | What |
 | [kwik5-CLI#35](https://github.com/Kwik-Dev/kwik5-CLI/issues/35) | **fixed on branch `fix/icon-venv-interpreter`** — the renderer ran `python3` on PATH, so it never saw the venv `kwik setup` installs. Contradicted D-R (SPEC §30) and the §30 tool table that names `kwik icon` as a `~/.kwik/venv` consumer |
-| [kwik5-CLI#36](https://github.com/Kwik-Dev/kwik5-CLI/issues/36) | **open, not started** — found by #35's fix: `lib/icons.lua:392` plans `desktop/Icon-osx.icns` on every platform, `share/create_icons.py:436` correctly skips it without `iconutil`, the post-render verify then fails the whole run with exit 10. On a non-macOS host, **`kwik icon new` with the default target set always exits 10**. Same command, distinct bug |
+| [kwik5-CLI#36](https://github.com/Kwik-Dev/kwik5-CLI/issues/36) | **fixed on the same branch** — found by #35's fix: `lib/icons.lua` planned `desktop/Icon-osx.icns` on every platform, `share/create_icons.py` correctly skips it without `iconutil`, and the post-render verify then failed the whole run with exit 10, so **every default-target `kwik icon new` on a non-macOS host** died after writing everything else. The plan now asks for the `.icns` only where `iconutil` exists (`options.icns`, recorded in `icons.json`), so `new`/`render`/`check` agree on any host; `desktop/mac_icon.command` regenerates it on a Mac |
 
 The change (5 files, one resolver instead of two copies of the rule):
 
@@ -102,6 +102,20 @@ $ kwik icon check /tmp/icons
 
 `PATH="$HOME/.kwik/venv/bin:$PATH"` is no longer needed. `test/internal/icon` 23/23; `go test ./...`
 green.
+
+The #36 half, measured here (Linux/WSL, no `iconutil`):
+
+```
+$ kwik icon new art.png --out /tmp/i        # default targets: ios,android,launch,splash,desktop
+    no iconutil: Icon-osx.icns is not planned (desktop/mac_icon.command builds it on a Mac)
+ ok 48 file(s) in /tmp/i (ios 11, android 10, launch 3, splash 1, desktop 19)   ← was exit 10
+$ kwik icon check /tmp/i                     ok every file matches the manifest
+PATH=/tmp/fakebin:$PATH kwik icon new …     49 file(s)                         ← the macOS plan, still intact
+```
+
+(`/tmp/fakebin/iconutil` is a stub: it makes the plan flip, not a real `.icns` — producing one needs
+macOS.) Specs: `test/internal/icon` 24/24, including `test_plan_plans_the_icns_only_when_it_can_be_built`
+and the end-to-end run now asking for `desktop` on every host.
 
 **Suite numbers on this machine differ from §2** because there is no reference checkout here:
 `./kwik test test/internal/` → 514 passed, 2 failed, 121 skipped. The two failures are `cloud_spec`'s
