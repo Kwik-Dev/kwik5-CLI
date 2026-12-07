@@ -221,6 +221,10 @@ function M.normalize_options(raw)
     iosOpaque = raw.iosOpaque ~= false,
     foreground = raw.foreground,
     splash = raw.splash,
+    -- nil means "not asked", which plans the `.icns` (the macOS default); `false` is the answer a
+    -- host without `iconutil` gives. Recorded in the manifest like every other option, so `render`
+    -- and `check` on another machine cannot disagree with what was planned here.
+    icns = raw.icns,
   }
 end
 
@@ -389,7 +393,14 @@ function M.plan(options, targets)
         mask = icon_mask, radius = options.radius, alpha = true,
       }))
     end
-    add(entry("desktop/Icon-osx.icns", 0, 0, "icns", { iconset = "desktop/icon.iconset" }))
+    -- `.icns` is built by `iconutil`, which is macOS-only: the renderer skips the file when the tool
+    -- is absent (share/create_icons.py `_icns`), so planning it on Linux/WSL made every default-target
+    -- run fail its own post-render verify with exit 10 "the generated files do not match the plan"
+    -- (kwik5-CLI#36). `options.icns` carries the answer; `desktop/mac_icon.command` below regenerates
+    -- it from the iconset on a Mac.
+    if options.icns ~= false then
+      add(entry("desktop/Icon-osx.icns", 0, 0, "icns", { iconset = "desktop/icon.iconset" }))
+    end
     add(entry("desktop/Icon-win32.ico", 0, 0, "ico", { sizes = M.ICO_SIZES, mask = icon_mask,
       radius = options.radius }))
     add(entry("desktop/mac_icon.command", 0, 0, "text", { executable = true, content = table.concat({

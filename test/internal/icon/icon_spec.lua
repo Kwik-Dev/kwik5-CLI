@@ -80,8 +80,9 @@ function M.test_dry_run_plans_the_default_targets()
   lunatest.assert_equal(0, code)
 
   -- 10 iOS + Contents.json, 10 Android + 2 xml, 3 launch, 1 splash,
-  -- 8 desktop + 10 iconset + icns + ico + 2 scripts
-  lunatest.assert_equal(49, #doc.outputs)
+  -- 8 desktop + 10 iconset + ico + 2 scripts (+ icns where iconutil can build it)
+  local icns = require("lib.shell").which_path("iconutil") ~= nil and 1 or 0
+  lunatest.assert_equal(48 + icns, #doc.outputs)
   lunatest.assert_equal(5, #doc.targets)
 
   -- iOS icons are flattened and opaque: the App Store rejects an alpha channel
@@ -176,7 +177,7 @@ function M.test_check_accepts_a_matching_tree()
   local code, report = S.check(dir)
   lunatest.assert_equal(0, code)
   lunatest.assert_true(report.ok)
-  lunatest.assert_equal(49, report.checked)
+  lunatest.assert_equal(#doc.outputs, report.checked)
   lunatest.assert_equal(0, report.counts.findings)
 end
 
@@ -297,20 +298,30 @@ end
 
 function M.test_new_generates_the_whole_set()
   if not S.python_ready() then
-    return "python3 with Pillow/psd-tools is not available"
+    return "the interpreter kwik icon resolves has no Pillow/psd-tools (run `kwik setup`)"
   end
+
+  -- `desktop` is always safe to ask for now: the plan drops `Icon-osx.icns` where `iconutil` cannot
+  -- build it, so the renderer and the verify agree on every platform (kwik5-CLI#36).
+  local targets = "ios,android,desktop"
+  local expect_desktop = true
+  local expect_icns = require("lib.shell").which_path("iconutil") ~= nil
 
   local dir = S.root .. "/real"
   local out, code = S.capture({ "icon", "new", S.source, "--out", dir,
-    "--target", "ios,android,desktop", "--background", "#3366cc" })
+    "--target", targets, "--background", "#3366cc" })
   lunatest.assert_equal(0, code)
 
   lunatest.assert_true(kwik.fs.is_file(dir .. "/icons.json"))
   local info = kwik.image.info(dir .. "/ios/Icon-1024.png", { colours = false })
   lunatest.assert_equal(1024, info.width)
   lunatest.assert_equal(false, info.alpha)
-  local small = kwik.image.info(dir .. "/desktop/desktop_icon-assets/icon_16x16.png", { colours = false })
-  lunatest.assert_equal(16, small.width)
+  if expect_desktop then
+    local small = kwik.image.info(dir .. "/desktop/desktop_icon-assets/icon_16x16.png", { colours = false })
+    lunatest.assert_equal(16, small.width)
+  end
+  -- the `.icns` exists exactly where `iconutil` does — that is the whole of #36
+  lunatest.assert_equal(expect_icns, kwik.fs.is_file(dir .. "/desktop/Icon-osx.icns"))
 
   -- the native check agrees with what was written
   local code2 = S.check(dir)
@@ -319,6 +330,70 @@ function M.test_new_generates_the_whole_set()
   -- and `render` re-cuts from the masters
   local _, code3 = S.capture({ "icon", "render", dir })
   lunatest.assert_equal(0, code3)
+end
+
+-- ---------------------------------------------------------------------------
+-- the plan matches what the host can build (kwik5-CLI#36)
+-- ---------------------------------------------------------------------------
+
+-- `Icon-osx.icns` needs `iconutil` (macOS-only). The renderer has always skipped it elsewhere, but the
+-- plan listed it unconditionally, so the post-render verify failed the whole run with exit 10 on
+-- Linux/WSL — after writing everything else. The plan now carries the answer.
+function M.test_plan_plans_the_icns_only_when_it_can_be_built()
+  local icons = require("lib.icons")
+
+  local with = icons.plan(icons.normalize_options({ icns = true }), { "desktop" })
+  local without = icons.plan(icons.normalize_options({ icns = false }), { "desktop" })
+  local unasked = icons.plan(icons.normalize_options({}), { "desktop" })
+
+  local function has_icns(plan)
+    for _, o in ipairs(plan.outputs) do
+      if o.path == "desktop/Icon-osx.icns" then return true end
+    end
+    return false
+  end
+
+  lunatest.assert_equal(true, has_icns(with))
+  lunatest.assert_equal(false, has_icns(without))
+  -- an option nobody set keeps the old macOS default: the file is planned
+  lunatest.assert_equal(true, has_icns(unasked))
+  -- and the rest of the desktop target is untouched either way
+  lunatest.assert_equal(#with.outputs, #without.outputs + 1)
+end
+
+-- ---------------------------------------------------------------------------
+-- the interpreter the renderer runs (D-R, kwik5-CLI#35)
+-- ---------------------------------------------------------------------------
+
+-- `kwik icon` used to run the literal `python3`, so it ignored the venv `kwik setup` fills and
+-- `kwik doctor` prefers: the packages were installed and the command still refused, pointing at
+-- `pip3` (the system interpreter) as the remedy. These pin the resolution instead of the code.
+function M.test_python_interpreter_is_the_one_the_rest_of_the_cli_uses()
+  local toolchain = require("lib.toolchain")
+  local scripts = require("lib.scripts")
+
+  local python, source = toolchain.python()
+  local scripted, scripted_source = scripts.python()
+
+  -- one resolver, so `kwik icon` and `kwik psd` cannot disagree about where Python is
+  lunatest.assert_equal(python, scripted)
+  lunatest.assert_equal(source, scripted_source)
+
+  if not python then
+    return "no python3 on this machine: the venv-and-PATH branch is unexercised"
+  end
+  lunatest.assert_true(source == "venv" or source == "path")
+
+  -- D-R: the venv wins over PATH, and it is exactly where `kwik setup` installs
+  local platform = kwik.platform()
+  local venv_python = toolchain.venv_bin(toolchain.venv_dir(platform.os), platform.os)
+    .. (platform.os == "windows" and "/python.exe" or "/python3")
+  if kwik.fs.is_file(venv_python) then
+    lunatest.assert_equal(venv_python, python)
+    lunatest.assert_equal("venv", source)
+  else
+    lunatest.assert_equal("path", source)
+  end
 end
 
 return M
