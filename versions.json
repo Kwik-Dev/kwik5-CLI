@@ -1,9 +1,9 @@
 {
-  "cli": "v0.2.3",
+  "cli": "v0.2.4",
   "template": "20261207-1258",
   "plugin": "20261207-1315",
   "exporter": null,
   "min_cli": "0.1.0",
-  "updated": "2026-12-07T04:16:29Z",
+  "updated": "2026-12-07T04:27:55Z",
   "note": "Notification feed only — see tools/update_versions.py. Pins come from each repository's own release (docs/ci-and-deploy.md §9.7 in Kwik-Dev/kwik5-siteground)."
 }
