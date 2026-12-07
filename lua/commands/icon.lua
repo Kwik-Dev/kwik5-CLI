@@ -244,7 +244,12 @@ local function new(ctx, source)
     end
   end
 
+  -- `iconutil` is macOS-only, so the plan asks for `Icon-osx.icns` only where it can exist. Without
+  -- this the renderer correctly skipped the file and the verify then failed the whole run (kwik5-CLI#36).
+  local have_iconutil = shell.which_path("iconutil") ~= nil
+
   local options, oerr = icons.normalize_options({
+    icns = have_iconutil,
     fit = args.value(ctx, "fit"),
     padding = args.value(ctx, "padding"),
     mask = args.value(ctx, "mask"),
@@ -275,6 +280,9 @@ local function new(ctx, source)
     options.mask, options.background)
   log.note("PSD masters: %s", (doc.masters.icon or "icon.psd")
     .. (doc.masters.splash and (", " .. doc.masters.splash) or ""))
+  if not have_iconutil then
+    log.note("no iconutil: Icon-osx.icns is not planned (desktop/mac_icon.command builds it on a Mac)")
+  end
   for _, note in ipairs(plan.notes or {}) do
     log.warn("%s", note)
   end
