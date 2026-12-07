@@ -4,6 +4,6 @@
   "plugin": "20261207-1315",
   "exporter": null,
   "min_cli": "0.1.0",
-  "updated": "2026-12-07T04:27:55Z",
+  "updated": "2026-12-07T15:19:16Z",
   "note": "Notification feed only — see tools/update_versions.py. Pins come from each repository's own release (docs/ci-and-deploy.md §9.7 in Kwik-Dev/kwik5-siteground)."
 }
