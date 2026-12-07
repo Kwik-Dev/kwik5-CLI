@@ -20,7 +20,7 @@ import (
 // `.kwik/project.json` by `kwik update`, and compared against a plugin release's
 // `requires.cli` floor. The release tag does not set it — `.goreleaser.yaml`
 // passes only `-s -w` — so this constant is bumped with the release.
-const version = "0.2.3"
+const version = "0.2.4"
 
 // exitLuaError is SPEC.md §13 exit code 10: an uncaught Lua-level error, i.e. a
 // bug in the CLI rather than a diagnosed user-facing failure.
