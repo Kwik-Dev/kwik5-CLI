@@ -2,6 +2,8 @@
 /kwik
 /dist/
 *.test
+# `go-licenses save` output, collected by the release workflow into the archive
+/third_party/
 
 # macOS
 .DS_Store

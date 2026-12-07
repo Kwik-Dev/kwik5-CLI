@@ -28,6 +28,16 @@ jobs:
       - name: Go tests
         run: go test ./...
 
+      # The archive carries its dependencies' licences (MIT/BSD for gopher-lua,
+      # bubbletea, termenv, x/sys, ...). `go-licenses save` writes third_party/<module>/LICENSE,
+      # .goreleaser.yaml packs that tree, and .gitignore keeps it out of the repository.
+      # Pinned: a release must not change because the tool released something.
+      - name: Third-party notices
+        run: |
+          go install github.com/google/go-licenses@v1.6.0
+          "$(go env GOPATH)/bin/go-licenses" save ./... --save_path=third_party --force
+          find third_party -name 'LICENSE*' | wc -l
+
       - name: GoReleaser
         uses: goreleaser/goreleaser-action@v6
         with:
