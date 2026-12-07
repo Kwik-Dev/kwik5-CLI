@@ -219,17 +219,9 @@ end
 -- The venv wins over PATH (REX.3c); `kwik doctor` reports the same choice, so a
 -- script that works here works there.
 function M.python()
-  local platform = kwik.platform()
-  local venv_python = toolchain.venv_bin(toolchain.venv_dir(platform), platform)
-    .. (platform.os == "windows" and "/python.exe" or "/python3")
-  if kwik.fs.is_file(venv_python) then
-    return venv_python, "venv"
-  end
-  local found = shell.which_path("python3")
-  if found then
-    return found, "path"
-  end
-  return nil
+  -- The rule itself lives in lib.toolchain (which owns the venv path), so `kwik icon`
+  -- and every script-running command resolve the same interpreter (kwik5-CLI#35).
+  return toolchain.python()
 end
 
 local function module_installed(python, module)

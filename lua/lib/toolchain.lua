@@ -112,6 +112,28 @@ function M.venv_bin(venv, platform)
   return venv .. "/bin"
 end
 
+-- python(platform) -> interpreter path, source ("venv" | "path") | nil
+--
+-- The one place the interpreter is chosen (D-R: the venv wins over PATH, `doctor`
+-- reports the same choice, and the system interpreter is never touched). `lib.scripts`
+-- delegates here; `kwik icon` used to run the literal string `python3`, which is how
+-- the one command that needs Pillow could not see the venv `kwik setup` had just
+-- installed (kwik5-CLI#35).
+function M.python(platform)
+  platform = platform or kwik.platform()
+  local venv = M.venv_dir(platform)
+  local venv_python = M.venv_bin(venv, platform)
+    .. (platform == "windows" and "/python.exe" or "/python3")
+  if kwik.fs.is_file(venv_python) then
+    return venv_python, "venv"
+  end
+  local found = shell.which_path("python3")
+  if found then
+    return found, "path"
+  end
+  return nil
+end
+
 -- applies(entry, platform) -> bool: iconutil is macOS-only
 function M.applies(entry, platform)
   if not entry.platforms then

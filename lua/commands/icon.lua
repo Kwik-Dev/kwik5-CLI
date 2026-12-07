@@ -27,6 +27,7 @@ local install = require("lib.icon_install")
 local log = require("lib.log")
 local project = require("lib.project")
 local shell = require("lib.shell")
+local toolchain = require("lib.toolchain")
 
 local M = {}
 
@@ -54,6 +55,19 @@ local BUNDLED = "create_icons.py"
 
 local PYTHON_HINT = "install Python 3 and the image packages: pip3 install pillow numpy psd-tools"
 
+-- pip_hint(python, source) -> the line that installs the packages into the interpreter run_python chose.
+--
+-- D-R's "say which one you used": the venv is where `kwik setup` puts them, so a venv run that
+-- fails must not send the reader to `pip3`, which installs into the system interpreter and fixes
+-- nothing (kwik5-CLI#35).
+local function pip_hint(python, source)
+  if source == "venv" then
+    return string.format("install them into the venv: %s -m pip install pillow numpy psd-tools",
+      shell.quote(python))
+  end
+  return PYTHON_HINT
+end
+
 -- ---------------------------------------------------------------------------
 -- helpers
 -- ---------------------------------------------------------------------------
@@ -78,16 +92,29 @@ local function script_path()
 end
 
 -- run_python(verb, script, out, manifest, source, master_dir) -> nothing, or a failure
+--
+-- The interpreter comes from `lib.toolchain.python()` — venv first, then PATH — because
+-- `kwik setup`/`kwik doctor` install and prefer the venv (D-R, kwik5-CLI#35). Running the
+-- literal `python3` here meant the one command gated on Pillow could not see the venv it
+-- had just been told to use, and the message sent the reader to `pip3` instead.
 local function run_python(verb, script, out, manifest, source, master_dir)
-  if shell.run("python3 --version") ~= 0 then
-    log.failure(8, "python3 was not found on PATH", PYTHON_HINT)
+  local python, interp_source = toolchain.python()
+  if not python then
+    log.failure(8, "python3 was not found on PATH and " .. toolchain.VENV .. " does not exist", PYTHON_HINT)
   end
-  if shell.run('python3 -c "import PIL, psd_tools, numpy"') ~= 0 then
-    log.failure(8, "python3 is present but Pillow/numpy/psd-tools are not importable", PYTHON_HINT)
+  local py = shell.quote(python)
+
+  if shell.run(py .. " --version") ~= 0 then
+    log.failure(8, string.format("the %s interpreter is not runnable: %s", interp_source, python),
+      pip_hint(python, interp_source))
+  end
+  if shell.run(py .. ' -c "import PIL, psd_tools, numpy"') ~= 0 then
+    log.failure(8, string.format("%s (%s) cannot import Pillow/numpy/psd-tools", python, interp_source),
+      pip_hint(python, interp_source))
   end
 
-  local cmd = string.format("python3 %s %s --out %s --manifest %s",
-    shell.quote(script), verb, shell.quote(out), shell.quote(manifest))
+  local cmd = string.format("%s %s %s --out %s --manifest %s",
+    py, shell.quote(script), verb, shell.quote(out), shell.quote(manifest))
   if source then
     cmd = cmd .. " --source " .. shell.quote(source)
   end
@@ -217,7 +244,12 @@ local function new(ctx, source)
     end
   end
 
+  -- `iconutil` is macOS-only, so the plan asks for `Icon-osx.icns` only where it can exist. Without
+  -- this the renderer correctly skipped the file and the verify then failed the whole run (kwik5-CLI#36).
+  local have_iconutil = shell.which_path("iconutil") ~= nil
+
   local options, oerr = icons.normalize_options({
+    icns = have_iconutil,
     fit = args.value(ctx, "fit"),
     padding = args.value(ctx, "padding"),
     mask = args.value(ctx, "mask"),
@@ -248,6 +280,9 @@ local function new(ctx, source)
     options.mask, options.background)
   log.note("PSD masters: %s", (doc.masters.icon or "icon.psd")
     .. (doc.masters.splash and (", " .. doc.masters.splash) or ""))
+  if not have_iconutil then
+    log.note("no iconutil: Icon-osx.icns is not planned (desktop/mac_icon.command builds it on a Mac)")
+  end
   for _, note in ipairs(plan.notes or {}) do
     log.warn("%s", note)
   end
