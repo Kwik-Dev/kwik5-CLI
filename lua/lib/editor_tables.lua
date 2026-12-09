@@ -88,7 +88,7 @@ local TABLES = {
   { name = "timerTable", served = true },
   { name = "groupTable", served = true },
   { name = "actionTable", served = true },
-  { name = "actionCommandTable", served = false, issue = 45 },
+  { name = "actionCommandTable", served = true, index = true },
   { name = "commandView", served = true, command_class = true },
   { name = "commandbox", served = true, command_class = true, index = true },
   { name = "actionCommandPropsTable", served = false,

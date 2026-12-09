@@ -1016,6 +1016,11 @@ local function dispatch_body(cmd, addr, channel, editor_table)
   if body.layer == nil and table_name ~= nil and editor_tables.command_class(table_name) then
     body.layer = addr.class
   end
+  -- actionCommandTable's row key is the action it belongs to: the endpoint requires a
+  -- non-empty `layer` before it resolves anything (§4.10 rule 4).
+  if body.layer == nil and table_name == "actionCommandTable" then
+    body.layer = addr.action
+  end
 
   -- The two D14 options (docs/EDITOR.md §4.11). Both are options, not address
   -- fields: a mode is not what a row is addressed by, and a position inside a
@@ -1221,6 +1226,27 @@ local function select_row(root, addr, cmd, verb)
   -- a position inside it — because that is the address those surfaces take, not a
   -- `layer` key the endpoint could match. `dispatch_body` refuses the table with
   -- kwik5-plugin#47 before a request is sent.
+  -- `--action <name> --index <n>` names one actionCommand of that action (§4.10/D13).
+  -- The row is the nth entry of the action's stored command list, so both halves are
+  -- required: the endpoint decodes the action first (§4.10 rule 4).
+  if requested == "actionCommandTable"
+    or (requested == nil and addr.action ~= nil and number_field(cmd, "index") ~= nil) then
+    local idx = number_field(cmd, "index")
+    if not addr.action then
+      log.failure(1, "actionCommandTable needs the action whose command list it addresses",
+        "--action autoPlay --index 1 (docs/EDITOR.md §4.10)")
+    end
+    if idx == nil then
+      log.failure(1, "actionCommandTable needs the 1-based index of the entry",
+        "--action autoPlay --index 1 (docs/EDITOR.md §4.10)")
+    end
+    local row = {}
+    for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
+      row[key] = addr[key]
+    end
+    return row, "actionCommandTable"
+  end
+
   if requested and editor_tables.command_class(requested) then
     for _, field in ipairs({ "layer", "asset", "action", "command" }) do
       if addr[field] then
