@@ -44,6 +44,7 @@ spec and are listed again in §10.
 | **D11** | **`kwik editor` live operations require `env.props.httpServer = true`** and fail with exit 4 + the existing hint when it is not. SPEC §22.8 **Q30** is resolved: `kwik run --http-server` sets it (SPEC §8). | The template ships `false`; `kwik interact`/`screenshot` already print this hint. |
 | **D12** | **No live preview.** The panel does not re-render the scene; a scene/router update needs a Simulator reload. (Resolved 2026-10-02: a scene preview is not needed, and `showView` reuses the cached `context.Router` scene plus Lua's `package.loaded`, so an in-panel preview would be a no-op without a scene rebuild.) | A real preview needs the page's generated scene rebuilt and its Router entry replaced — more risk than the value; the Simulator is the preview. |
 | **D13** | **`select` addresses a row in any editor table, including the action tables.** The address grows `action`, plus a **row selector** `index` for an action's commands (`--command` is withdrawn: an actionCommand has no name, only a position — §4.10), and `--class` as a row *filter* for `layerTable`. The verb stays `select`: it drives the row's own selection path, never a `showPropsTable`-style writer. `--asset` either gets a real route or is refused; it is not left to match `--layer` by name. | Selection is the only writer of `actionCommandPropsStore` (`action/controller/selectActionCommand.lua:86`), and the props table is its side effect. A direct `show` verb would be a second writer, and would let the CLI open a panel the UI cannot open. §4.10 |
+| **D14** | **The action panel's `commandView` and `commandbox` are selectable row tables**, addressed with a required `--table` and a `--class` that names a **command** class, in one of two modes (`--new` for the create flow). `--index` is a `commandbox`-only row selector. A select here prepares editor state and never persists it. | Both surfaces are on screen in both flows and both hardcode `isNew = true`, so the mode has to be explicit (the `--command` lesson, §4.10). Persistence stays with Save, which keeps D3 intact. §4.11 |
 
 ---
 
@@ -411,6 +412,57 @@ Two further plugin defects gate the result even once selection works, and both a
 `kwik/editor/index.lua:273` (Appendix C9), and a selected `actionCommand` can render an **empty**
 props table when `selectActionCommand.lua:80` fails to map the stored `params` — which is the state
 that produced the empty `page.autoPlay` panel this section exists to make reproducible.
+
+### 4.11 The action panel's two editing surfaces (D14)
+
+Besides the row tables in §4.10, the action panel has two surfaces that are **not** rows of an
+action: `commandView` (the command-class palette) and `commandbox` (the per-class entry box). Both
+are on screen in **two modes**, and `select` addresses an entry in either:
+
+```bash
+# mode 1 — an action is selected
+kwik editor select --table commandView --class page.autoPlay
+kwik editor select --table commandbox  --class page.autoPlay --index 1
+
+# mode 2 — a new action is being built
+kwik editor select --new --table commandView --class page.autoPlay
+```
+
+**Addressing.** `--table` is **required** for these two, and `--class` names the **command class**
+(`page.autoPlay`), not the component class `layerTable`'s `--class` names in §4.10. The two share a
+word and not a namespace, which is exactly why `--table` cannot be optional here: without it,
+`--class button` would be ambiguous between "the layer whose class is `button`" and "the command
+class `button`". `--index` (1-based) picks an entry inside that class in `commandbox`; it is
+meaningless for `commandView`, whose rows **are** classes, and is refused there.
+
+**Mode.** `--new` is the second mode, and it is not decoration: both surfaces' handlers hardcode
+`isNew = true` (`commandboxListener.lua:63-92`, `controller/index.lua:48-60`), so a row tap means
+*insert this class here*. A flagless `select` whose meaning flips between "reveal" (`actionTable`)
+and "begin inserting" (`commandbox`) is the semantic drift that cost us the withdrawn `--command`
+(§4.10). Without `--new`, the row is still selected — the flag records which flow the operator is
+in, and lets a later change to either handler stop being a silent behaviour change.
+
+**A miss, never a no-op.** `commandbox` builds rows only `if model`, and the existing-row branch
+passes `nil` (`controller/selectActionCommand.lua:71`), so in mode 1 the box is on screen with an
+**empty list**. An `--index` against it is exit 3, naming the class and the empty box — not a
+successful request that did nothing.
+
+**It never persists.** Selecting prepares editor state. The model reaches disk only when a human
+presses **Save** (`actionCommand/save.lua`). This keeps D3 intact: the CLI may prepare an edit and
+may never commit one. If a future change makes a `select` on these tables write, it violates D3
+rather than extending D14.
+
+| address | CLI parses | `select` accepts it | endpoint resolves it | usable today |
+|---|---|---|---|---|
+| `--table commandView --class C` | yes | yes | **no** — not in `EDITOR_TABLES`, no accessor | no — `kwik5-plugin#47` |
+| `--table commandbox --class C --index N` | yes | yes | **no** — same | no — `kwik5-plugin#47` |
+| either, without `--table` | `--class` alone is §4.10's layer filter | — | — | refused: ambiguous |
+| `--index` with `commandView` | — | refused | — | usage error |
+
+`commandbox` is recorded in `lua/lib/editor_tables.lua` as `by_design` today, with the hint *"select
+the actionCommand row instead"*. D14 replaces that entry: it is a row table now, refused with
+`kwik5-plugin#47` until the endpoint serves it. `actionCommandPropsTable` stays `by_design` — it is
+the panel D14's selections eventually fill, not something you select.
 
 ---
 

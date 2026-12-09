@@ -739,9 +739,9 @@ func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *te
 		cmd    string
 		table  string
 	}{
-		{"action", "select", `{"target":{"action":"page","page":"page1"},"flags":{}}`, "actionTable"},
+		// actionTable and commandView/commandbox are served since kwik5-plugin#48;
+		// only the actionCommand table is still absent (kwik5-plugin#45).
 		{"command", "select", `{"target":{"command":"autoPlay","page":"page1"},"flags":{}}`, "actionCommandTable"},
-		{"right-click action", "", `{"noun":"right-click","target":{"action":"page"},"flags":{}}`, "actionTable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -760,6 +760,35 @@ func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *te
 
 	if n := len(stub.requests); n != 0 {
 		t.Errorf("stub received %d requests, want 0", n)
+	}
+}
+
+// TestEditorLiveSelectCommandSurfacesReachTheEndpoint: D14 (docs/EDITOR.md §4.11)
+// makes the action panel's `commandView` and `commandbox` addressable by `--table`
+// plus a *command* class, in either mode (`--new` is the create flow). Both are
+// served since kwik5-plugin#48, so each form now posts, and the class travels as
+// `layer` — the row key the endpoint's body schema requires — while `index` and
+// `new` ride beside it.
+func TestEditorLiveSelectCommandSurfacesReachTheEndpoint(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+
+	cases := []struct{ name, cmd string }{
+		{"commandView", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandView"}}`},
+		{"commandbox", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandbox","index":1}}`},
+		{"commandView new", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandView","new":true}}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(stub.requests)
+			got := runEditorCall(t, root, stub.URL, 5, "select", tc.cmd)
+			if got.code != 0 {
+				t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
+			}
+			if n := len(stub.requests) - before; n != 1 {
+				t.Fatalf("stub received %d requests, want 1", n)
+			}
+		})
 	}
 }
 

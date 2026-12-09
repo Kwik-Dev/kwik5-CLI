@@ -998,16 +998,56 @@ local function dispatch_body(cmd, addr, channel, editor_table)
   if addr.asset then body.asset = addr.asset end
   if addr.action then body.action = addr.action end
   if addr.command then body.command = addr.command end
+  -- §4.11: the human-equivalent Edit click, carried as an option so it never
+  -- becomes an address field.
+  if bool_field(cmd, "edit") then
+    body.edit = true
+    -- The endpoint's body schema requires a non-empty `layer` before any table is
+    -- resolved, and the Edit click has no row of its own. The action name is what
+    -- the panel passes to `selectAction`, so it is the honest value to carry.
+    if body.layer == nil then body.layer = addr.action end
+  end
 
   local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or editor_table
+
+  -- D14 surfaces take a command class, and the endpoint's body schema still
+  -- requires a non-empty `layer`; the class is the row key there, exactly as an
+  -- asset name is for assetTable (§4.10).
+  if body.layer == nil and table_name ~= nil and editor_tables.command_class(table_name) then
+    body.layer = addr.class
+  end
+
+  -- The two D14 options (docs/EDITOR.md §4.11). Both are options, not address
+  -- fields: a mode is not what a row is addressed by, and a position inside a
+  -- class is not a name. They are read outside the `--table` branch so a flag the
+  -- named table does not take is a usage error — this file's rule for every other
+  -- option — rather than a flag dropped on the floor.
+  local index = number_field(cmd, "index")
+  if index ~= nil and not editor_tables.takes_index(table_name) then
+    log.failure(1, "--index picks an entry inside a commandbox class, not "
+        .. tostring(table_name or "a row with no table"),
+      "--table commandbox --class page.autoPlay --index 1 (docs/EDITOR.md §4.11)")
+  end
+  if index ~= nil and (index < 1 or index % 1 ~= 0) then
+    log.failure(1, "--index is 1-based, got " .. tostring(index),
+      "the first entry of the class is --index 1 (docs/EDITOR.md §4.11)")
+  end
+  local new_mode = bool_field(cmd, "new")
+  if new_mode and not editor_tables.command_class(table_name) then
+    log.failure(1, "--new is the action panel's create flow, not "
+        .. tostring(table_name or "another editor table"),
+      "--new --table " .. editor_tables.command_class_names()
+        .. " --class page.autoPlay (docs/EDITOR.md §4.11)")
+  end
+
   if table_name then
     if not editor_tables.has(table_name) then
       log.failure(1, "unknown table " .. tostring(table_name),
         "one of: " .. editor_tables.names())
     end
-    -- The props and commandbox widgets are not rows at all: §4.10 rule 1 says
-    -- the CLI never drives them, because the panel is a side effect of selecting
-    -- the actionCommand row, and driving it directly would be a second writer.
+    -- The props widget is not a row at all: §4.10 rule 1 says the CLI never drives
+    -- it, because the table is a side effect of selecting the actionCommand row,
+    -- and driving it directly would be a second writer.
     -- That is a usage error (SPEC.md §13 code 1), and the way forward is the
     -- spelling that selects the row instead.
     local by_design = editor_tables.by_design(table_name)
@@ -1022,11 +1062,27 @@ local function dispatch_body(cmd, addr, channel, editor_table)
     -- `interact` stays a raw passthrough (§4.7) and keeps the server's answer.
     local issue = editor_tables.issue(table_name)
     if issue then
-      log.failure(4, "the running Simulator cannot select in " .. table_name .. " yet",
-        string.format("kwik5-plugin#%d grows the endpoint's table list; it serves %s today",
-          issue, editor_tables.served_names()))
+      local hint = string.format(
+        "kwik5-plugin#%d grows the endpoint's table list; it serves %s today",
+        issue, editor_tables.served_names())
+      if index ~= nil then
+        -- §4.11 "a miss, never a no-op": in mode 1 the box is on screen with an
+        -- empty list (`if model`, controller/selectActionCommand.lua:71), so once
+        -- the table is served this same request answers exit 3 — and the refusal
+        -- may not promise otherwise now.
+        hint = hint .. "; an --index against an empty commandbox is a miss (exit 3),"
+          .. " never a no-op"
+      end
+      log.failure(4, "the running Simulator cannot select in " .. table_name .. " yet", hint)
     end
     body.table = table_name
+    -- §4.11's two payload fields: the mode, and the 1-based entry inside a class.
+    -- The tables that read them are the ones refused just above until
+    -- kwik5-plugin#47 lands, so nothing sends them today; they sit here for the
+    -- reason `action`/`command` travel beside `layer` — so the flag a user spelled
+    -- is not silently lost the day the endpoint serves the table.
+    if new_mode then body.new = true end
+    if index ~= nil then body.index = index end
   end
 
   -- A tap must carry numTaps: the button class filters on it (SPEC §2.1).
@@ -1151,8 +1207,58 @@ end
 -- error, because guessing would silently select the wrong row, unless `--table`
 -- says which of the two tables was meant. One of the three D13 kinds with a
 -- `--table` naming another table is a usage error too, for the same reason.
+--
+-- D14 (docs/EDITOR.md §4.11) adds a second addressing, decided by `--table`
+-- alone: `commandView`/`commandbox` take a command class, resolved first and
+-- without the scene, because their `--class` is not the component class below.
 local function select_row(root, addr, cmd, verb)
   local requested = string_flag(cmd, "table", "editorTable", "editor-table")
+
+  -- The action panel's two editing surfaces are addressed by a *command* class,
+  -- and `--table` is the only thing that says so (docs/EDITOR.md §4.11): the same
+  -- `--class button` is §4.10's layerTable filter without it. Nothing here is
+  -- resolved against the scene — the row is the class itself, and in `commandbox`
+  -- a position inside it — because that is the address those surfaces take, not a
+  -- `layer` key the endpoint could match. `dispatch_body` refuses the table with
+  -- kwik5-plugin#47 before a request is sent.
+  if requested and editor_tables.command_class(requested) then
+    for _, field in ipairs({ "layer", "asset", "action", "command" }) do
+      if addr[field] then
+        log.failure(1, requested .. " takes a command class, not --" .. field,
+          "--table " .. requested .. " --class page.autoPlay (docs/EDITOR.md §4.11)")
+      end
+    end
+    if not addr.class then
+      log.failure(1, requested .. " needs the command class it addresses",
+        "--table " .. requested .. " --class page.autoPlay (docs/EDITOR.md §4.11)")
+    end
+    local row = {}
+    for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
+      row[key] = addr[key]
+    end
+    return row, requested
+  end
+
+  -- `--edit` is the human-equivalent click on the action panel's **Edit** button
+  -- (§4.11), not a row in a table: that button's handler dispatches
+  -- `editor.action.selectAction` for the selected action, so the caller names the
+  -- action to open. It composes with a D14 selection — after it, commandView has
+  -- rows — which is why it is a flag on `select` and not a surface of its own.
+  if bool_field(cmd, "edit") then
+    if not addr.action then
+      log.failure(1, "--edit needs the action to open",
+        "--action autoPlay --edit (docs/EDITOR.md §4.11)")
+    end
+    if requested and not editor_tables.command_class(requested) then
+      log.failure(1, "--edit opens the action editor, not " .. tostring(requested),
+        "--action autoPlay --edit (docs/EDITOR.md §4.11)")
+    end
+    local row = {}
+    for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
+      row[key] = addr[key]
+    end
+    return row, "actionTable"
+  end
 
   local kinds = {}
   if addr.layer then
