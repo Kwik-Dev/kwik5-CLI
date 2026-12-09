@@ -205,8 +205,25 @@ discipline is **docs-first**: ship a feature's spec (`SPEC.md` / `ROADMAP.md`)
 - `test/README.md` — the full test-suite design, incl. the "public recipe vs
   internal test" split.
 
-This repo is `Kwik-Dev/kwik5-CLI` (private, default branch `main`); it sits on a
-GitButler workspace (`gitbutler/workspace`, feature branches stack on it). The
-CLI's `interact`/`screenshot` depend on a **sibling repo `~/GitHub/kwik5-plugin`**,
+## Branches: stack on `develop`, merge into `develop`
+
+This repo is `Kwik-Dev/kwik5-CLI` (private). **The GitButler target branch is
+`develop`, and it is also the integration branch:** a branch pushed with `but push`
+is merged by pull request into **`develop`**, never into `main`.
+
+- `but config target` must read `origin/develop`. It is the workspace's common base,
+the branch a new stack sits on, and where `but pull` returns to. Set it with
+`but config target develop` if a fresh clone says otherwise.
+- Cut work with `but branch new <name>` or `but commit -b <name> -m "…"`, and land it
+with `but push <branch>` → PR **`--base develop`**.
+- `main` is promotion/release only. It holds no work of its own; a merge that lands
+there still has to reach `develop`, or the two drift apart.
+- GitHub's **default branch is `main`**, so a PR opened from the web UI or with a
+  bare `gh pr create` bases on the wrong branch. Always pass `--base develop`.
+- There is **no `gitbutler/workspace` branch** (that aggregate branch is gone in
+  `but` 0.23.5). `HEAD` is the single applied stack's top branch, or the target
+  branch itself when nothing is applied — which is the normal resting state here.
+
+The CLI's `interact`/`screenshot` depend on a **sibling repo `~/GitHub/kwik5-plugin`**,
 and `test/sample-books` symlinks into it — both live outside this tree, so a change
 there can break a CLI test here.
