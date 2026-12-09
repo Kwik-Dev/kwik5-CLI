@@ -998,8 +998,24 @@ local function dispatch_body(cmd, addr, channel, editor_table)
   if addr.asset then body.asset = addr.asset end
   if addr.action then body.action = addr.action end
   if addr.command then body.command = addr.command end
+  -- §4.11: the human-equivalent Edit click, carried as an option so it never
+  -- becomes an address field.
+  if bool_field(cmd, "edit") then
+    body.edit = true
+    -- The endpoint's body schema requires a non-empty `layer` before any table is
+    -- resolved, and the Edit click has no row of its own. The action name is what
+    -- the panel passes to `selectAction`, so it is the honest value to carry.
+    if body.layer == nil then body.layer = addr.action end
+  end
 
   local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or editor_table
+
+  -- D14 surfaces take a command class, and the endpoint's body schema still
+  -- requires a non-empty `layer`; the class is the row key there, exactly as an
+  -- asset name is for assetTable (§4.10).
+  if body.layer == nil and table_name ~= nil and editor_tables.command_class(table_name) then
+    body.layer = addr.class
+  end
 
   -- The two D14 options (docs/EDITOR.md §4.11). Both are options, not address
   -- fields: a mode is not what a row is addressed by, and a position inside a
@@ -1221,6 +1237,27 @@ local function select_row(root, addr, cmd, verb)
       row[key] = addr[key]
     end
     return row, requested
+  end
+
+  -- `--edit` is the human-equivalent click on the action panel's **Edit** button
+  -- (§4.11), not a row in a table: that button's handler dispatches
+  -- `editor.action.selectAction` for the selected action, so the caller names the
+  -- action to open. It composes with a D14 selection — after it, commandView has
+  -- rows — which is why it is a flag on `select` and not a surface of its own.
+  if bool_field(cmd, "edit") then
+    if not addr.action then
+      log.failure(1, "--edit needs the action to open",
+        "--action autoPlay --edit (docs/EDITOR.md §4.11)")
+    end
+    if requested and not editor_tables.command_class(requested) then
+      log.failure(1, "--edit opens the action editor, not " .. tostring(requested),
+        "--action autoPlay --edit (docs/EDITOR.md §4.11)")
+    end
+    local row = {}
+    for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
+      row[key] = addr[key]
+    end
+    return row, "actionTable"
   end
 
   local kinds = {}

@@ -50,7 +50,7 @@ M.FLAGS = {
   color = true, ["dummy-color"] = true, control = true,
   ["delta-x"] = true, ["delta-y"] = true, deltaX = true, deltaY = true,
   direction = true, dryRun = true, ["dry-run"] = true, empty = true,
-  folder = true, force = true, from = true, id = true, image = true,
+  edit = true, folder = true, force = true, from = true, id = true, image = true,
   images = true, index = true, new = true, noAttach = true, ["no-attach"] = true,
   noDummy = true,
   ["no-dummy"] = true, noReplace = true, ["no-replace"] = true,
