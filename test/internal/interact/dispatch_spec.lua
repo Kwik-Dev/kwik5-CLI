@@ -84,6 +84,25 @@ function M.test_an_unreachable_endpoint_is_a_network_failure()
   lunatest.assert_equal(4, code)
 end
 
+-- docs/EDITOR.md §4.10 rule 1 keeps the props table a side effect of selecting an
+-- actionCommand, so the CLI has no address for it and the endpoint resolves no
+-- table by that name. `interact send` is the raw passthrough (§4.7): it still
+-- sends the table, and warns with the spelling that does reach the row.
+function M.test_send_warns_about_the_props_table_but_still_sends_it()
+  local out, warnings, code = S.send_warnings({ "kwkwitch", "--table", "actionCommandPropsTable",
+    "--dry-run", "--json" })
+  lunatest.assert_equal(0, code)
+  lunatest.assert_equal("actionCommandPropsTable", kwik.json_decode(out).body.table)
+  lunatest.assert_match("actionCommandPropsTable", warnings)
+  lunatest.assert_match("%-%-command", warnings)
+
+  -- a table the endpoint does serve travels without a word about it
+  local _, served, served_code = S.send_warnings({ "kwkwitch", "--table", "layerTable",
+    "--dry-run", "--json" })
+  lunatest.assert_equal(0, served_code)
+  lunatest.assert_equal("", served)
+end
+
 function M.test_sequence_needs_a_body()
   local _, code = S.capture(function()
     return S.run({ "interact", "sequence", "--project", S.root })

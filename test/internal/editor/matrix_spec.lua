@@ -467,6 +467,22 @@ local ROWS = {
       { name = "the actionCommand table is not served yet",
         cmd = { noun = "select", target = { command = "onTap" } },
         code = 4, match = "cannot select in actionCommandTable", hint = "kwik5%-plugin#45" },
+      -- the props/command widgets are not rows at all (§4.10 rule 1): they are a
+      -- side effect of selecting a row, so the refusal is a usage error naming
+      -- the spelling that does reach it
+      { name = "the props table is not a row",
+        cmd = { noun = "select", target = { layer = "hero" },
+          flags = { table = "actionCommandPropsTable" } },
+        code = 1, match = "actionCommandPropsTable is not a row to select",
+        hint = "%-%-command <name>" },
+      -- a D13 address names a row in one table, so a --table naming another is a
+      -- contradiction, not an override (a different table beside --layer is a
+      -- spelling, and stays legal: test/go/editor_live_test.go "another table")
+      { name = "a table that contradicts the asset address",
+        cmd = { noun = "select", target = { asset = "intro.mp4" },
+          flags = { table = "bookTable" } },
+        code = 1, match = "%-%-asset intro%.mp4 names a row in assetTable, not bookTable",
+        hint = "drop %-%-table" },
       { name = "two addresses",
         cmd = { noun = "select", target = { layer = "hero", asset = "videos/intro.mp4" } },
         code = 1, match = "select was given two addresses" },

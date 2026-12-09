@@ -327,7 +327,9 @@ Three rules, and only these three:
    the server today treats class as a *drill-down* — `findRow` resolves the layer, then
    `findClassRow` (`interactionManager.lua:134`) walks `row.classEntries` for it — so class-alone
    is a CLI-side change, not a protocol one: resolve the unique row first, then send `{layer, class}`
-   as it does now.
+   as it does now. The uniqueness check is a snapshot of the scene files on disk, so a class added in
+   the panel and not yet saved defeats it; the endpoint still re-verifies both halves, so a stale read
+   degrades to exit 3 — except when a *saved* sibling is selected while the user meant an unsaved one.
 3. **The row's own method is called, not its event.** The plugin resolves the table and calls the
    row's selection handler — `actionTableListener:selectHandler` (`actionTableListener.lua:31`),
    `actionCommandTableListener` (`:44`) — never a synthesized `touch`/`mouse` event. This is the
@@ -359,7 +361,7 @@ kwik editor select --layer <asset-name> --table assetTable   # works, undocument
 
 It works because the asset name lands in `layer` and `matchRow` compares it against
 `row.asset.name` — two independent decisions agreeing by coincidence. `address()` parsed `asset`
-and `dispatch_body` never sent it, so `--asset` was dead weight. **Resolved 2026-12-07: `--asset`
+and `dispatch_body` never sent it, so `--asset` was dead weight. **Resolved 2026-12-09: `--asset`
 got the real route** (the first of the two options): it resolves to `assetTable`, travels as the
 row's key *and* as `payload.asset`, and the `--layer <asset-name> --table assetTable` spelling above
 stays working as the same request written with the row key alone.

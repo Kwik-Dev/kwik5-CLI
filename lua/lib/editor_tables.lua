@@ -13,7 +13,9 @@
 --
 -- The plugin's whitelist is `kwik/server/controller/interactionManager.lua:36-44`
 -- (`resolveTarget`, `:180`). `served = true` means that list holds the table
--- today; `issue` is the kwik5-plugin issue that has to grow it first.
+-- today; `issue` is the kwik5-plugin issue that has to grow it first, and
+-- `by_design` is the spelling that reaches the same row instead, for a widget
+-- §4.10 rule 1 refuses to drive at all.
 
 local M = {}
 
@@ -40,14 +42,29 @@ end
 
 -- One entry per editor table the endpoint can be asked for.
 --
--- The first seven are the plugin's whitelist. The rest are D13's:
--- `--action` names `actionTable`, `--command` names `actionCommandTable` (the
--- module `kwik/editor/action/actionCommandTable.lua`, listed as the action
--- folder's second table at `kwik/editor/action/index.lua:7`), and `commandbox` /
--- `actionCommandPropsTable` are the props/command widgets §4.10 refuses to drive
--- directly. `assetTable` *is* served, so `--asset` addressing needs no refusal
--- here; kwik5-plugin#46 is the asset-side tracking issue and gates nothing in
--- this list.
+-- The first seven are the endpoint's whitelist, and `EDITOR_TABLES`
+-- (`kwik/server/controller/interactionManager.lua:36-44`) is the only authority
+-- for what the endpoint serves. The rest are D13's: `--action` names
+-- `actionTable`, `--command` names `actionCommandTable` — a name that comes from
+-- §4.10 and `docs/EDITOR.md:350`, not from the plugin, whose action folder's
+-- index is a list of view modules (`M.views`, `kwik/editor/action/index.lua:7`),
+-- not of tables the endpoint resolves.
+--
+-- The gap between the two action tables and a working `select` is three things,
+-- not one: the whitelist entry above; a harness accessor (`EDITOR_TABLES` hands
+-- its siblings `harness.layerTable`, but the action command table hangs off
+-- `UI.editor.rootGroup.actionTable` — `kwik/editor/action/actionCommandTable.lua:35-38`
+-- — and not off `harness`); and a `matchRow` arm (`interactionManager.lua:114-127`
+-- compares only `layer`, `page`, `book`, `name`, `asset.name` and `text`, with no
+-- arm for a command).
+--
+-- `commandbox` and `actionCommandPropsTable` are the props/command widgets §4.10
+-- rule 1 refuses to drive directly: each is a side effect of selecting a row, so
+-- there is nothing for a plugin issue to unlock and what the CLI needs is the
+-- spelling that selects that row (`by_design`), not a table entry.
+-- `assetTable` *is* served, so `--asset` addressing needs no refusal here;
+-- kwik5-plugin#46 is the asset-side tracking issue and gates nothing in this
+-- list.
 local TABLES = {
   { name = "layerTable", served = true },
   { name = "bookTable", served = true },
@@ -58,8 +75,10 @@ local TABLES = {
   { name = "groupTable", served = true },
   { name = "actionTable", served = false, issue = 45 },
   { name = "actionCommandTable", served = false, issue = 45 },
-  { name = "commandbox", served = false, issue = 45 },
-  { name = "actionCommandPropsTable", served = false, issue = 45 },
+  { name = "commandbox", served = false,
+    by_design = "--command <name> selects the layer's command row" },
+  { name = "actionCommandPropsTable", served = false,
+    by_design = "--command <name> selects the actionCommand row it renders" },
 }
 
 local BY_NAME = {}
@@ -76,6 +95,13 @@ end
 function M.issue(name)
   local entry = BY_NAME[name]
   return entry and entry.issue
+end
+
+-- by_design(name) -> the spelling that reaches the same row without driving the
+-- widget, for a table §4.10 rule 1 refuses on principle, or nil
+function M.by_design(name)
+  local entry = BY_NAME[name]
+  return entry and entry.by_design
 end
 
 local function joined(names)

@@ -1005,6 +1005,16 @@ local function dispatch_body(cmd, addr, channel, editor_table)
       log.failure(1, "unknown table " .. tostring(table_name),
         "one of: " .. editor_tables.names())
     end
+    -- The props and commandbox widgets are not rows at all: §4.10 rule 1 says
+    -- the CLI never drives them, because the panel is a side effect of selecting
+    -- the actionCommand row, and driving it directly would be a second writer.
+    -- That is a usage error (SPEC.md §13 code 1), and the way forward is the
+    -- spelling that selects the row instead.
+    local by_design = editor_tables.by_design(table_name)
+    if by_design then
+      log.failure(1, table_name .. " is not a row to select",
+        by_design .. " (docs/EDITOR.md §4.10 rule 1)")
+    end
     -- A table the plugin's own whitelist does not hold cannot be resolved: it
     -- answers `unknown table: <name>`, which reaches the user as a generic exit 3
     -- with no route forward. Refuse it here, with the issue that has to land
@@ -1069,35 +1079,55 @@ local SELECT_TABLES = {
   command = "actionCommandTable",
 }
 
--- class_layers(root, addr, class) -> { <scene paths> }
+-- The kinds that name a row no `layer` addresses, so only one table can hold it
+-- (§4.10). `layer` and `class` are excluded: a different `--table` beside them
+-- is an existing spelling — how a book/page row is right-clicked (SPEC §9.5)
+-- and §4.10's `--layer <asset-name> --table assetTable` — not a contradiction.
+local OWN_TABLE_KINDS = { asset = true, action = true, command = true }
+
+-- class_layers(root, addr, class) -> { {path=, page=} }, { {path=, page=, reason=} }
 --
--- The layerTable rows that carry `class`, as scene paths (`readMe/en`). The
--- endpoint resolves a class *from* a layer — `findRow` then `findClassRow`
--- (`interactionManager.lua:134`) — so a `--class` with no `--layer` has to be
--- resolved here, offline, into the one row it means (§4.10 rule 2). Searched on
--- the addressed page, or across the book's pages when none is named, the way
--- `layer_alias` resolves a bare child name.
+-- The layerTable rows that carry `class`, as scene paths (`readMe/en`) and the
+-- page each was found on. The endpoint resolves a class *from* a layer —
+-- `findRow` then `findClassRow` (`interactionManager.lua:134`) — so a `--class`
+-- with no `--layer` has to be resolved here, offline, into the one row it means
+-- (§4.10 rule 2). Searched on the addressed page, or across the book's pages when
+-- none is named, the way `layer_alias` resolves a bare child name.
+--
+-- A page whose scene cannot be read is returned as a candidate that was searched
+-- and could not be, not as a page with no classes: the two are different claims,
+-- and only one of them is evidence that the class is absent (`commands/interact`
+-- reports the same two cases, `page_layers`/`project_layers` at
+-- `lua/commands/interact.lua:81-111`).
 local function class_layers(root, addr, class)
-  local found, seen = {}, {}
+  local found, seen, unread = {}, {}, {}
   local pages = addr.page and { addr.page } or (scaffold.index_names(root, addr.book) or {})
   for _, candidate in ipairs(pages) do
-    local src = kwik.fs.read(scaffold.book_dir(root, addr.book) .. "/" .. candidate .. ".lua")
-    local entries = src and scene.parse(src) or {}
+    local path = scaffold.book_dir(root, addr.book) .. "/" .. candidate .. ".lua"
+    local src = kwik.fs.read(path)
+    local entries, reason = nil, "does not exist"
+    if src then
+      entries, reason = scene.parse(src)
+    end
+    if not entries then
+      unread[#unread + 1] = { path = path, page = candidate, reason = reason }
+      entries = {}
+    end
     local function walk(list, prefix)
       for _, entry in ipairs(list or {}) do
-        local path = prefix and (prefix .. "/" .. entry.name) or entry.name
+        local row = prefix and (prefix .. "/" .. entry.name) or entry.name
         for _, name in ipairs(entry.classes or {}) do
-          if name == class and not seen[path] then
-            seen[path] = true
-            found[#found + 1] = path
+          if name == class and not seen[row] then
+            seen[row] = true
+            found[#found + 1] = { path = row, page = candidate }
           end
         end
-        walk(entry.children, path)
+        walk(entry.children, row)
       end
     end
     walk(entries, nil)
   end
-  return found
+  return found, unread
 end
 
 -- select_row(root, addr, cmd, verb) -> row, editor_table | raises
@@ -1106,7 +1136,8 @@ end
 -- exactly one address kind. `layer` (the default), `class` alone, `asset`,
 -- `action` and `command` each resolve to a table; two kinds at once are a usage
 -- error, because guessing would silently select the wrong row, unless `--table`
--- says which of the two tables was meant.
+-- says which of the two tables was meant. One of the three D13 kinds with a
+-- `--table` naming another table is a usage error too, for the same reason.
 local function select_row(root, addr, cmd, verb)
   local requested = string_flag(cmd, "table", "editorTable", "editor-table")
 
@@ -1149,6 +1180,19 @@ local function select_row(root, addr, cmd, verb)
     end
   end
 
+  -- An `asset`/`action`/`command` address names a row in one table, so a
+  -- `--table` that names another would post that row to a table that cannot
+  -- hold it (`--asset intro.mp4 --table bookTable`). That is a usage error, not
+  -- an override. The two refusals that own a table outright keep theirs: the
+  -- widgets §4.10 rule 1 never drives (exit 1) and the endpoint's unserved
+  -- action tables (exit 4).
+  if OWN_TABLE_KINDS[kind.field] and requested and requested ~= kind.table
+      and not editor_tables.issue(requested) and not editor_tables.by_design(requested) then
+    log.failure(1, "--" .. kind.field .. " " .. addr[kind.field] .. " names a row in "
+        .. kind.table .. ", not " .. requested,
+      "drop --table, or spell the row that table holds")
+  end
+
   -- the row, with `layer` as its key: the endpoint matches a row through
   -- `row.layer`/`row.asset.name`/`row.text` (`interactionManager.lua:114-127`),
   -- so an asset, action or command row is addressed as `layer` and its own
@@ -1158,17 +1202,48 @@ local function select_row(root, addr, cmd, verb)
     row[key] = addr[key]
   end
   if kind.field == "class" then
-    local found = class_layers(root, addr, addr.class)
-    if #found == 0 then
+    local found, unread = class_layers(root, addr, addr.class)
+    if #found == 0 and #unread > 0 then
+      -- Nothing was found, but not every page was searched: the miss is only
+      -- established for the pages that could be read.
+      local names = {}
+      for _, page in ipairs(unread) do
+        names[#names + 1] = page.path .. " (" .. page.reason .. ")"
+      end
+      log.failure(3, "no layer carries the class " .. addr.class
+          .. " in the pages that could be read",
+        "could not read " .. table.concat(names, ", ")
+        .. "; `kwik layer list` shows the layers of the pages it can read")
+    elseif #found == 0 then
       log.failure(3, "no layer carries the class " .. addr.class,
         "nothing on " .. (addr.page or (addr.book .. "'s pages"))
         .. " lists it in its class={ … }; `kwik layer list` shows the layers")
     elseif #found > 1 then
-      log.failure(3, string.format("the class %s is on %d layers: %s",
-        addr.class, #found, table.concat(found, ", ")),
-        "name the row's layer with --layer <path>; a class alone must be unique")
+      -- Only a same-page collision is ambiguous: the endpoint matches the row
+      -- key against the page it is showing (`matchRow`, `interactionManager.lua:114-127`),
+      -- so the same path on two pages is one address the session's page decides.
+      local per_page = {}
+      for _, hit in ipairs(found) do
+        per_page[hit.page] = (per_page[hit.page] or 0) + 1
+      end
+      local clash = false
+      for _, count in pairs(per_page) do
+        if count > 1 then
+          clash = true
+        end
+      end
+      if clash then
+        local candidates = {}
+        for _, hit in ipairs(found) do
+          candidates[#candidates + 1] = hit.page .. ": " .. hit.path
+        end
+        log.failure(3, string.format("the class %s is on %d layers: %s",
+            addr.class, #found, table.concat(candidates, ", ")),
+          "name the row's layer with --layer <path>, and its page with --page <name>"
+          .. " when the class is on more than one page")
+      end
     end
-    row.layer = found[1]
+    row.layer = found[1].path
   elseif kind.field ~= "layer" then
     row.layer = addr[kind.field]
   end

@@ -234,6 +234,19 @@ local function payload_for(ctx, layer)
       log.failure(1, "unknown table " .. tostring(editor_table),
         "one of: " .. editor_tables.names())
     end
+    -- The payload is the request body (§4.7), so a table the endpoint's own list
+    -- does not hold is still sent — and the server answers `unknown table:
+    -- <name>`, a generic exit 3 with no route forward. Say so before sending,
+    -- and name the spelling that does reach the row (§4.10).
+    local by_design = editor_tables.by_design(editor_table)
+    local issue = editor_tables.issue(editor_table)
+    if by_design then
+      log.warn("%s is not a table the endpoint resolves; %s", editor_table, by_design)
+    elseif issue then
+      log.warn("%s is not a table the endpoint resolves yet"
+        .. "; kwik5-plugin#%d grows its list (it serves %s today)",
+        editor_table, issue, editor_tables.served_names())
+    end
     payload.table = editor_table
   end
 
