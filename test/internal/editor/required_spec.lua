@@ -90,4 +90,121 @@ function M.test_close_is_a_noop_offline()
   lunatest.assert_nil(ed.live)
 end
 
+-- ---------------------------------------------------------------------------
+-- D13: the row addresses `select`/`right-click` take (docs/EDITOR.md §4.10)
+-- ---------------------------------------------------------------------------
+--
+-- The live rows resolve their address *before* they talk to the server, so the
+-- usage errors and the offline class resolution are assertable here; the body
+-- they then send is `test/go/editor_live_test.go`'s (the stub endpoint). A case
+-- that resolves cleanly surfaces the transport's own exit 4, which is what
+-- "resolution succeeded" looks like without a Simulator.
+
+-- A page whose two top-level classes are both `button`: the ambiguous case.
+local AMBIGUOUS_PAGE = [[local sceneName = ...
+--
+local scene = require('controller.scene').new(sceneName, {
+    components = {
+      layers = {
+        { readMe = { { en = { class={ "button" } } } } },
+        { menu = { class = { "button" } } },
+        { hero = { class = { "video" } } }
+      },
+      page = { }
+    },
+    commands = { },
+    onInit = function(scene) end
+})
+--
+return scene
+]]
+
+function M.test_a_class_alone_resolves_the_one_layer_that_carries_it()
+  E.reset()
+  -- `readMe/en` is the only row with class `button`, so the address resolves and
+  -- the row proceeds to the transport (exit 4: no server in this suite)
+  local err = E.expect(4, function()
+    return E.dispatch{ noun = "select", target = { page = "page1", class = "button" } }
+  end)
+  lunatest.assert_match("HTTP server", err.message)
+
+  -- without --page the class is searched across the book's pages
+  err = E.expect(4, function()
+    return E.dispatch{ noun = "select", target = { class = "video" } }
+  end)
+  lunatest.assert_match("HTTP server", err.message)
+end
+
+function M.test_a_class_alone_with_no_resolvable_book_is_a_diagnosis_not_a_crash()
+  E.reset()
+  -- `--class` alone has to read the book's scenes. Two books and no `env.book`
+  -- means there is nothing to read yet: this used to concatenate a nil
+  -- (`lib/scaffold.lua:79`) and end as an internal error, exit 10.
+  kwik.fs.mkdir(E.app("SecondBook"))
+  local main = kwik.fs.read(E.root .. "/Solar2D/main.lua") or ""
+  kwik.fs.write(E.root .. "/Solar2D/main.lua", (main:gsub('env%.book%s*=%s*"[^"]*"\n?', "")))
+
+  local err = E.expect(3, function()
+    return E.dispatch{ noun = "select", target = { class = "button" } }
+  end)
+  lunatest.assert_match("cannot tell which book", err.message)
+  lunatest.assert_match("several books", err.message)
+  lunatest.assert_match("%-%-book", err.hint)
+end
+
+function M.test_an_ambiguous_class_is_refused_with_the_candidates()
+  E.reset()
+  kwik.fs.write(E.scene_path("page1"), AMBIGUOUS_PAGE)
+
+  local err = E.expect(3, function()
+    return E.dispatch{ noun = "select", target = { page = "page1", class = "button" } }
+  end)
+  -- the candidates are scene paths, so a nested row is named the way `--layer`
+  -- spells it
+  lunatest.assert_match("readMe/en", err.message)
+  lunatest.assert_match("menu", err.message)
+  lunatest.assert_match("--layer", err.hint)
+end
+
+function M.test_a_class_no_layer_carries_is_a_miss()
+  E.reset()
+  local err = E.expect(3, function()
+    return E.dispatch{ noun = "select", target = { page = "page1", class = "ghost" } }
+  end)
+  lunatest.assert_match("no layer carries the class ghost", err.message)
+end
+
+function M.test_two_addresses_need_the_table_or_are_a_usage_error()
+  E.reset()
+
+  local err = E.expect(1, function()
+    return E.dispatch{ noun = "select", target = { layer = "hero", asset = "videos/intro.mp4" } }
+  end)
+  lunatest.assert_match("select was given two addresses: %-%-layer and %-%-asset", err.message)
+  lunatest.assert_match("assetTable %(%-%-asset%)", err.hint)
+
+  -- --table names one of the two tables: that address is the row's
+  err = E.expect(4, function()
+    return E.dispatch{ noun = "select",
+      target = { layer = "hero", asset = "videos/intro.mp4" },
+      flags = { table = "assetTable" } }
+  end)
+  lunatest.assert_match("HTTP server", err.message)
+
+  -- and a --table that names neither is still ambiguous
+  err = E.expect(1, function()
+    return E.dispatch{ noun = "select",
+      target = { layer = "hero", asset = "videos/intro.mp4" },
+      flags = { table = "bookTable" } }
+  end)
+  lunatest.assert_match("%-%-table bookTable does not match either address", err.message)
+end
+
+function M.test_the_address_fields_are_one_list()
+  local editor_tables = require("lib.editor_tables")
+  lunatest.assert_true(editor_tables.is_address("action"), "action is an address field")
+  lunatest.assert_true(editor_tables.is_address("command"), "command is an address field")
+  lunatest.assert_false(editor_tables.is_address("table"), "table is an option, not an address")
+end
+
 return M

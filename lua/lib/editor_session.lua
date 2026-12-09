@@ -16,8 +16,9 @@
 -- mapping onto the controller's `{noun, verb, target, args, flags}` (§4.1) is
 -- the one the request names, key by key:
 --
---   * the address keys (`book`, `page`, `layer`, `class`, `command`, `asset`),
---     at the top level or inside `target`, become the command's `target`;
+--   * the address keys (`lib.editor_tables.ADDRESS_KEYS`: `book`, `page`,
+--     `layer`, `class`, `action`, `command`, `asset`), at the top level or
+--     inside `target`, become the command's `target`;
 --   * `args` is the verb's own argument map, passed through unchanged;
 --   * the `flags` object and every other top-level key are the option set,
 --     passed through unchanged (a dashed spelling is the controller's own);
@@ -34,6 +35,7 @@
 -- are skipped, so a formatted script or a trailing newline answers nothing.
 
 local Editor = require("lib.editor_controller")
+local editor_tables = require("lib.editor_tables")
 local log = require("lib.log")
 
 local M = {}
@@ -58,10 +60,6 @@ M.FLAGS = {
   shape = true, size = true, ["dummy-size"] = true, source = true,
   summary = true, table = true, editorTable = true, ["editor-table"] = true,
   type = true, unset = true, x = true, y = true,
-}
-
-local ADDRESS_KEYS = {
-  book = true, page = true, layer = true, class = true, command = true, asset = true,
 }
 
 -- Keys that are the protocol's or the command table's own, never an option.
@@ -146,18 +144,18 @@ local function command_of(request, opts)
 
   local target, flags = {}, {}
   for key, value in pairs(request.target or {}) do
-    if ADDRESS_KEYS[key] then
+    if editor_tables.is_address(key) then
       target[key] = value
     else
       log.failure(1, "unknown target field " .. tostring(key),
-        "the address is { book, page, layer, class, command, asset }")
+        editor_tables.address_hint())
     end
   end
   for key, value in pairs(request.flags or {}) do
     flags[key] = value
   end
   for key, value in pairs(request) do
-    if ADDRESS_KEYS[key] then
+    if editor_tables.is_address(key) then
       target[key] = value
     elseif not RESERVED[key] then
       flags[key] = value

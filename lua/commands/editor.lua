@@ -21,6 +21,7 @@
 --   kwik editor command add actWitch --actions '[{"command":"animation.play"}]'
 --   kwik editor asset link intro.mp4 hero --class video
 --   kwik editor select readMe/en
+--   kwik editor select --command autoPlay --book MyBook     (one row of any table, §4.10)
 --
 -- Every other `--flag` is the controller's own option set, passed through with
 -- its spelling (the controller accepts the dashed aliases too); a flag no row
@@ -29,6 +30,7 @@
 
 local args = require("lib.args")
 local Editor = require("lib.editor_controller")
+local editor_tables = require("lib.editor_tables")
 local http = require("lib.http")
 local log = require("lib.log")
 local session = require("lib.editor_session")
@@ -63,7 +65,10 @@ local HELP = table.concat({
   "  --timeout <s>      bound a live request",
   "  --book <b>         the target's book (headless: the session default)",
   "  --page <p>         the target's page (headless: the session default)",
-  "  --layer/--class/--command/--asset <name>   the target's other address fields",
+  "  --layer/--class/--action/--command/--asset <name>   the target's other address fields",
+  "                     select/right-click address one row with one of them; a class with",
+  "                     --layer filters that row (how an ambiguous class is narrowed), and",
+  "                     --table <name> picks one when two addresses are given; docs/EDITOR.md §4.10)",
   "  --dry-run          plan a write; nothing is written",
   "  --json             print the result document",
   "  --headless         read a JSONL command stream on stdin",
@@ -118,7 +123,8 @@ local POSITIONALS = {
 local OWN_FLAGS = {
   project = true, url = true, timeout = true, json = true, headless = true,
   ["continue"] = true, help = true, h = true,
-  book = true, page = true, layer = true, class = true, command = true, asset = true,
+  book = true, page = true, layer = true, class = true, action = true, command = true,
+  asset = true,
 }
 
 -- ---------------------------------------------------------------------------
@@ -203,7 +209,7 @@ end
 local function print_result(result)
   log.step("%s", result.cmd)
   local address = {}
-  for _, key in ipairs({ "book", "page", "layer", "class", "command", "asset" }) do
+  for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
     if result.target and result.target[key] then
       address[#address + 1] = key .. "=" .. tostring(result.target[key])
     end
@@ -298,7 +304,7 @@ local function command_from_argv(ctx, noun)
     end
   end
 
-  for _, field in ipairs({ "book", "page", "layer", "class", "command", "asset" }) do
+  for _, field in ipairs(editor_tables.ADDRESS_KEYS) do
     local value = args.value(ctx, field)
     if value ~= nil then
       target[field] = value

@@ -94,4 +94,28 @@ function M.send(extra)
   return M.capture(function() return M.run(argv) end)
 end
 
+-- send_warnings(extra) -> stdout, the log's own lines, exit code.
+--
+-- `lib.log` writes straight to io.stdout, so its five helpers are swapped for
+-- collectors for the duration of the call, the way `rename_support` reads a
+-- report; `log.failure` is left alone, so a refusal still raises.
+function M.send_warnings(extra)
+  local log = require("lib.log")
+  local lines, saved = {}, {}
+  for _, name in ipairs({ "step", "ok", "warn", "fail", "note" }) do
+    saved[name] = log[name]
+    log[name] = function(fmt, ...)
+      lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or tostring(fmt)
+    end
+  end
+  local ok, out, code = pcall(M.send, extra)
+  for name, fn in pairs(saved) do
+    log[name] = fn
+  end
+  if not ok then
+    error(out, 0)
+  end
+  return out, table.concat(lines, "\n"), code
+end
+
 return M

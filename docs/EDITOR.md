@@ -43,6 +43,7 @@ spec and are listed again in §10.
 | **D10** | **The panel calls the plugin controller module directly**, in-process. It does not HTTP to itself. | The working pattern: `doPost` calls `interactionManager.handlePost(...)` directly. |
 | **D11** | **`kwik editor` live operations require `env.props.httpServer = true`** and fail with exit 4 + the existing hint when it is not. SPEC §22.8 **Q30** is resolved: `kwik run --http-server` sets it (SPEC §8). | The template ships `false`; `kwik interact`/`screenshot` already print this hint. |
 | **D12** | **No live preview.** The panel does not re-render the scene; a scene/router update needs a Simulator reload. (Resolved 2026-10-02: a scene preview is not needed, and `showView` reuses the cached `context.Router` scene plus Lua's `package.loaded`, so an in-panel preview would be a no-op without a scene rebuild.) | A real preview needs the page's generated scene rebuilt and its Router entry replaced — more risk than the value; the Simulator is the preview. |
+| **D13** | **`select` addresses a row in any editor table, including the action tables.** The address grows `action` and `command`, plus `--class` as a row *filter* for `layerTable`. The verb stays `select`: it drives the row's own selection path, never a `showPropsTable`-style writer. `--asset` either gets a real route or is refused; it is not left to match `--layer` by name. | Selection is the only writer of `actionCommandPropsStore` (`action/controller/selectActionCommand.lua:86`), and the props table is its side effect. A direct `show` verb would be a second writer, and would let the CLI open a panel the UI cannot open. §4.10 |
 
 ---
 
@@ -244,7 +245,7 @@ Each row maps to existing code; nothing here is a new writer. `offline` = no Sim
 | `class set` | edit | `layer set --class`'s `M.properties` writer |
 | `command add` / `command set` / `command remove` | edit | `lib/command_ops.lua` |
 | `asset link` / `asset unlink` / `asset sync` | edit | `lib/asset_ops.lua`, incl. `model.lua` |
-| `select` / `select-book` / `select-page` | live | `POST /api/interaction/dispatch` (`SPEC_interaction_endpoint.md` §9) |
+| `select` / `select-book` / `select-page` | live | `POST /api/interaction/dispatch` (`SPEC_interaction_endpoint.md` §9); any editor table, incl. `actionTable`/`actionCommandTable` — D13, §4.10 |
 | `right-click` | live | same, `channel="rightClick"` |
 | `interact` | live | same, raw payload / sequence |
 | `screenshot` | live | `GET /api/screenshot` |
@@ -252,7 +253,8 @@ Each row maps to existing code; nothing here is a new writer. `offline` = no Sim
 
 Deliberately **not** in the catalog: app/file dialogs, `openEditor`, shape drag/rotate/scale via
 the UI, and anything that only exists as a rendered widget. Those stay panel-only (documented in
-§10 Q3).
+§10 Q3). D13 does not reopen this: selecting an action row is a *selection*, and the props table
+that appears is the row's own side effect — the CLI never constructs or populates a widget itself.
 
 ### 4.8 `helper.lua` → controller mapping (the replacement)
 
@@ -296,6 +298,90 @@ path, and the plugin no longer depends on `test.helper` at runtime.
   objects. It is a plain module (`attach(ctx)` + methods), so it is testable inside the Simulator
   without the UI, the way `interactionManager`'s pure functions are. `runTest` and the panel adopt
   it; `helper.lua` is reduced to a thin adapter or deleted.
+
+### 4.10 Selecting inside the editor tables (D13)
+
+The live `select` verb takes the same `{book, page, layer, class}` address (§4.3) plus two new
+address fields, `action` and `command`, and resolves one **row** in the table named by `--table`:
+
+```lua
+ed:select{ command = "autoPlay" }                      -- actionCommand row -> props table
+ed:select{ action = "page" }                           -- action row (actionTable)
+ed:select{ table = "layerTable", class = "canvas" }   -- layer row filtered by class
+```
+
+`action` and `command` are additions, not existing fields: `address()` (`editor_controller.lua:358`)
+today parses only `{book, page, layer, class, command, asset}`, and the action row's own address is
+`target.action` (`actionTableListener.lua:43`), which no address field carries.
+
+Three rules, and only these three:
+
+1. **The verb is always `select`.** There is no `show-props`, no `show-table`, no `open` verb. The
+   actionCommandProps table is a side effect of selecting an actionCommand
+   (`action/controller/selectActionCommand.lua:86` sets `actionCommandPropsStore`, whose listener
+   renders `actionCommandPropsTable`); exposing the table directly would create a second writer
+   and let the CLI reach a panel state the UI cannot.
+2. **`--class` is a filter, not a second address.** `layer` still names the row when both are given.
+   With `--class` alone the row must be unique on the page; an ambiguous match is refused with the
+   candidate names, the same rule `layer_alias` already applies to nested layers (§10 Q4). Note that
+   the server today treats class as a *drill-down* — `findRow` resolves the layer, then
+   `findClassRow` (`interactionManager.lua:134`) walks `row.classEntries` for it — so class-alone
+   is a CLI-side change, not a protocol one: resolve the unique row first, then send `{layer, class}`
+   as it does now. The uniqueness check is a snapshot of the scene files on disk, so a class added in
+   the panel and not yet saved defeats it; the endpoint still re-verifies both halves, so a stale read
+   degrades to exit 3 — except when a *saved* sibling is selected while the user meant an unsaved one.
+3. **The row's own method is called, not its event.** The plugin resolves the table and calls the
+   row's selection handler — `actionTableListener:selectHandler` (`actionTableListener.lua:31`),
+   `actionCommandTableListener` (`:44`) — never a synthesized `touch`/`mouse` event. This is the
+   rule §4.2.2 already sets for labels, applied to rows.
+
+**What works today, and what only looks like it does.** The live path is not uniformly built; the
+matrix below is the state of `kwik editor select` at D13 time, and any row of it that changes is a
+deliberate amendment, not an implementation detail. The rows marked **①** are the ones the CLI half
+changed when it landed (`select_row` in `lua/lib/editor_controller.lua`, the table list in
+`lua/lib/editor_tables.lua`):
+
+| address | CLI parses | `select` accepts it | server resolves it | usable today |
+|---|---|---|---|---|
+| `--layer` | yes | yes — one of five address kinds, no longer the only one (①) | `findRow` → `findObj` / `matchRow` | yes |
+| `--class` | yes | alone: resolved to the one `layerTable` row, refused with its candidates when ambiguous or absent (①); with `--layer`: that row's filter | `findClassRow` drill-down | yes (①) |
+| `--asset` | yes | yes — sent as the row key **and** as `payload.asset` (①) | `matchRow` compares `row.asset.name` | yes (①) |
+| `--action` | yes (①) | resolves to `actionTable`, then **refused**: exit 4 + `kwik5-plugin#45` (①) | no | no — the D13/#45 gap |
+| `--command` | yes | resolves to `actionCommandTable`, then **refused**: exit 4 + `kwik5-plugin#45` (①) | no | no — the D13/#45 gap |
+| `--table actionTable` | CLI believes it is legal | refused before the request (①) | **rejected**: not in the endpoint's list | no — the D13/#45 gap |
+| two addresses at once | — | usage error, unless `--table` names one of their tables (①) | — | — |
+
+**The asset row is an accident, and must stop being one.** `assetTable` *is* whitelisted
+(`interactionManager.lua:39`) and `matchRow` has asset-aware matching (`:120`, `row.asset and
+(row.asset.name == layer or row.text == layer)`), so this happens to work:
+
+```bash
+kwik editor select --layer <asset-name> --table assetTable   # works, undocumented
+```
+
+It works because the asset name lands in `layer` and `matchRow` compares it against
+`row.asset.name` — two independent decisions agreeing by coincidence. `address()` parsed `asset`
+and `dispatch_body` never sent it, so `--asset` was dead weight. **Resolved 2026-12-09: `--asset`
+got the real route** (the first of the two options): it resolves to `assetTable`, travels as the
+row's key *and* as `payload.asset`, and the `--layer <asset-name> --table assetTable` spelling above
+stays working as the same request written with the row key alone.
+
+**Prerequisite, and it is a plugin change.** The live transport resolves its target table from a
+closed list, `kwik/server/controller/interactionManager.lua:36-44`, which today holds
+`layerTable`, `bookTable`, `pageTable`, `assetTable`, `variableTable`, `timerTable`, `groupTable` —
+the action tables are absent, so `resolveTarget` answers `unknown table: actionTable`. Until that
+list grows, D13's action rows are **specified but not runnable**, and `kwik editor select --command`
+must fail loudly (exit 4, the D11 hint shape) rather than silently no-op. The same list also had to
+lose the drift against the CLI's own copy, which accepted `actionTable`, `commandbox` and
+`actionCommandPropsTable`: it is one list now, `lua/lib/editor_tables.lua`, which records the seven
+the plugin serves (`interactionManager.lua:36-44`) apart from the four D13 tables and is the only
+table list the CLI has (`commands/interact` reads it too).
+
+Two further plugin defects gate the result even once selection works, and both are tracked in
+`kwik5-plugin` (#45, #43): `actionTable` is passed as a **nil global** at
+`kwik/editor/index.lua:273` (Appendix C9), and a selected `actionCommand` can render an **empty**
+props table when `selectActionCommand.lua:80` fails to map the stored `params` — which is the state
+that produced the empty `page.autoPlay` panel this section exists to make reproducible.
 
 ---
 

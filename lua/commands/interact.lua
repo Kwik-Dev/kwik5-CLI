@@ -14,6 +14,7 @@
 -- nothing.
 
 local args = require("lib.args")
+local editor_tables = require("lib.editor_tables")
 local http = require("lib.http")
 local log = require("lib.log")
 local project = require("lib.project")
@@ -55,33 +56,14 @@ local EDITOR_CHANNELS = {
   rightClick = true,
 }
 
--- The editor tables the endpoint can address (SPEC §9.0). `layerTable` is the
--- default, and the only one the scene channels ignore.
-local EDITOR_TABLES = {
-  layerTable = true,
-  bookTable = true,
-  pageTable = true,
-  assetTable = true,
-  variableTable = true,
-  timerTable = true,
-  groupTable = true,
-  actionTable = true,
-  commandbox = true,
-  actionCommandPropsTable = true,
-}
+-- The editor tables the endpoint can address (SPEC §9.0) are
+-- `lib.editor_tables`'s one list, shared with the editor controller, so the two
+-- copies cannot drift again (docs/EDITOR.md §4.10). `layerTable` is the default,
+-- and the only one the scene channels ignore.
 
 local function channel_names()
   local names = {}
   for name in pairs(CHANNELS) do
-    names[#names + 1] = name
-  end
-  table.sort(names)
-  return table.concat(names, ", ")
-end
-
-local function table_names()
-  local names = {}
-  for name in pairs(EDITOR_TABLES) do
     names[#names + 1] = name
   end
   table.sort(names)
@@ -248,9 +230,22 @@ local function payload_for(ctx, layer)
 
   local editor_table = args.value(ctx, "table")
   if editor_table then
-    if not EDITOR_TABLES[editor_table] then
+    if not editor_tables.has(editor_table) then
       log.failure(1, "unknown table " .. tostring(editor_table),
-        "one of: " .. table_names())
+        "one of: " .. editor_tables.names())
+    end
+    -- The payload is the request body (§4.7), so a table the endpoint's own list
+    -- does not hold is still sent — and the server answers `unknown table:
+    -- <name>`, a generic exit 3 with no route forward. Say so before sending,
+    -- and name the spelling that does reach the row (§4.10).
+    local by_design = editor_tables.by_design(editor_table)
+    local issue = editor_tables.issue(editor_table)
+    if by_design then
+      log.warn("%s is not a table the endpoint resolves; %s", editor_table, by_design)
+    elseif issue then
+      log.warn("%s is not a table the endpoint resolves yet"
+        .. "; kwik5-plugin#%d grows its list (it serves %s today)",
+        editor_table, issue, editor_tables.served_names())
     end
     payload.table = editor_table
   end
