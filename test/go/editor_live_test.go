@@ -725,44 +725,6 @@ func TestEditorLiveSelectClassAloneResolvesTheLayerRow(t *testing.T) {
 	}
 }
 
-// TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem:
-// `--action`/`--command` resolve to `actionTable`/`actionCommandTable`, which the
-// endpoint's own table list does not hold. The refusal is exit 4 with the
-// tracking issue, and no request is sent (docs/EDITOR.md §4.10).
-func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *testing.T) {
-	root := interactProject(t)
-	stub := newCaptureServer(t)
-
-	cases := []struct {
-		name   string
-		method string
-		cmd    string
-		table  string
-	}{
-		// actionTable and commandView/commandbox are served since kwik5-plugin#48;
-		// only the actionCommand table is still absent (kwik5-plugin#45).
-		{"command", "select", `{"target":{"command":"autoPlay","page":"page1"},"flags":{}}`, "actionCommandTable"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := runEditorCall(t, root, stub.URL, 5, tc.method, tc.cmd)
-			if got.code != 4 {
-				t.Fatalf("exit code = %d, want 4 (%s)", got.code, got.message)
-			}
-			if !strings.Contains(got.message, "cannot select in "+tc.table) {
-				t.Errorf("message = %q, want the table %s", got.message, tc.table)
-			}
-			if !strings.Contains(got.hint, "kwik5-plugin#45") {
-				t.Errorf("hint = %q, want the tracking issue", got.hint)
-			}
-		})
-	}
-
-	if n := len(stub.requests); n != 0 {
-		t.Errorf("stub received %d requests, want 0", n)
-	}
-}
-
 // TestEditorLiveSelectCommandSurfacesReachTheEndpoint: D14 (docs/EDITOR.md §4.11)
 // makes the action panel's `commandView` and `commandbox` addressable by `--table`
 // plus a *command* class, in either mode (`--new` is the create flow). Both are

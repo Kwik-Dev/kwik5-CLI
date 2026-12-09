@@ -464,9 +464,11 @@ local ROWS = {
       { name = "the action table is not served yet",
         cmd = { noun = "select", target = { action = "page" } },
         code = 4, hint = "httpServer = true" },
-      { name = "the actionCommand table is not served yet",
-        cmd = { noun = "select", target = { command = "onTap" } },
-        code = 4, match = "cannot select in actionCommandTable", hint = "kwik5%-plugin#45" },
+      -- actionCommandTable is served since kwik5-plugin#52, so `--action` alone reaches
+      -- the transport and the diagnosis is the missing server, not a refusal
+      { name = "the action table is served",
+        cmd = { noun = "select", target = { action = "autoPlay" } },
+        code = 4, hint = "httpServer = true" },
       -- the props/command widgets are not rows at all (§4.10 rule 1): they are a
       -- side effect of selecting a row, so the refusal is a usage error naming
       -- the spelling that does reach it
