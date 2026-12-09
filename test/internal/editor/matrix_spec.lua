@@ -486,6 +486,31 @@ local ROWS = {
       { name = "two addresses",
         cmd = { noun = "select", target = { layer = "hero", asset = "videos/intro.mp4" } },
         code = 1, match = "select was given two addresses" },
+
+      -- D14 (docs/EDITOR.md §4.11): the action panel's two editing surfaces are
+      -- addressed by --table plus a command class, and the endpoint serves neither
+      -- yet, so every form is refused with kwik5-plugin#47 before a request is
+      -- sent — in either mode, since --new records the flow and changes neither
+      -- the code nor the shape of the answer.
+      { name = "commandView is not served yet",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView" } },
+        code = 4, match = "cannot select in commandView", hint = "kwik5%-plugin#47" },
+      { name = "commandbox is not served yet",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandbox", index = 1 } },
+        code = 4, match = "cannot select in commandbox",
+        hint = "an %-%-index against an empty commandbox" },
+      { name = "the create flow is refused the same way",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView", new = true } },
+        code = 4, match = "cannot select in commandView", hint = "kwik5%-plugin#47" },
+      -- `--index` addresses an entry inside a commandbox class; `commandView`'s rows
+      -- are the classes, so it is a usage error there rather than a dropped flag
+      { name = "an index is not a commandView address",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView", index = 1 } },
+        code = 1, match = "%-%-index picks an entry inside a commandbox class" },
     },
   },
   {

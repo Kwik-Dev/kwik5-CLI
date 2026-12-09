@@ -167,6 +167,54 @@ function M.test_headless_carries_the_d13_address_and_the_table_refusal()
 end
 
 -- ---------------------------------------------------------------------------
+-- D14: the command surfaces on argv (docs/EDITOR.md §4.11)
+-- ---------------------------------------------------------------------------
+
+-- --table/--index/--new are options the row reads, not unknown flags: each one
+-- reaches the refusal, which is exit 4 with the issue the endpoint's table list
+-- has to grow first.
+function M.test_the_d14_command_surface_flags_are_accepted()
+  E.reset()
+  lunatest.assert_equal(4, (E.cli{ "editor", "select", "--table", "commandView",
+    "--class", "page.autoPlay", "--project", E.root }))
+  lunatest.assert_equal(4, (E.cli{ "editor", "select", "--table", "commandbox",
+    "--class", "page.autoPlay", "--index", "1", "--project", E.root }))
+  -- the mode is a flag: --new does not change the refusal's code
+  lunatest.assert_equal(4, (E.cli{ "editor", "select", "--new", "--table", "commandView",
+    "--class", "page.autoPlay", "--project", E.root }))
+  -- and --index is commandView's usage error
+  lunatest.assert_equal(1, (E.cli{ "editor", "select", "--table", "commandView",
+    "--class", "page.autoPlay", "--index", "1", "--project", E.root }))
+end
+
+-- The headless line prints the failure document, so the D14 refusal's own code and
+-- hint are assertable end to end there (the shape D13's actionTable refusal uses).
+function M.test_headless_carries_the_d14_command_surface_refusal()
+  E.reset()
+
+  local lines = { '{"id":1,"cmd":"select","table":"commandbox","class":"page.autoPlay","index":1}' }
+  local real_read = io.read
+  local cursor = 0
+  io.read = function()
+    cursor = cursor + 1
+    return lines[cursor]
+  end
+  local ok, code, out = pcall(E.cli, { "editor", "--headless", "--project", E.root })
+  io.read = real_read
+  if not ok then
+    error(code, 0)
+  end
+
+  lunatest.assert_equal(4, code)
+  local answer = kwik.json_decode(out)
+  lunatest.assert_equal(1, answer.id)
+  lunatest.assert_equal(false, answer.ok)
+  lunatest.assert_equal(4, answer.error.code)
+  lunatest.assert_match("cannot select in commandbox", answer.error.message)
+  lunatest.assert_match("kwik5%-plugin#47", answer.error.hint)
+end
+
+-- ---------------------------------------------------------------------------
 -- --help, and the headless stream through the command
 -- ---------------------------------------------------------------------------
 
