@@ -162,8 +162,8 @@ function M.test_headless_carries_the_d13_address_and_the_table_refusal()
   lunatest.assert_equal(1, answer.id)
   lunatest.assert_equal(false, answer.ok)
   lunatest.assert_equal(4, answer.error.code)
-  lunatest.assert_match("cannot select in actionTable", answer.error.message)
-  lunatest.assert_match("kwik5%-plugin#45", answer.error.hint)
+  lunatest.assert_match("cannot reach", answer.error.message)
+  lunatest.assert_match("httpServer", answer.error.hint)
 end
 
 -- ---------------------------------------------------------------------------
@@ -189,7 +189,7 @@ end
 
 -- The headless line prints the failure document, so the D14 refusal's own code and
 -- hint are assertable end to end there (the shape D13's actionTable refusal uses).
-function M.test_headless_carries_the_d14_command_surface_refusal()
+function M.test_headless_carries_the_d14_command_surface_hint()
   E.reset()
 
   local lines = { '{"id":1,"cmd":"select","table":"commandbox","class":"page.autoPlay","index":1}' }
@@ -210,8 +210,8 @@ function M.test_headless_carries_the_d14_command_surface_refusal()
   lunatest.assert_equal(1, answer.id)
   lunatest.assert_equal(false, answer.ok)
   lunatest.assert_equal(4, answer.error.code)
-  lunatest.assert_match("cannot select in commandbox", answer.error.message)
-  lunatest.assert_match("kwik5%-plugin#47", answer.error.hint)
+  lunatest.assert_match("cannot reach", answer.error.message)
+  lunatest.assert_match("httpServer", answer.error.hint)
 end
 
 -- ---------------------------------------------------------------------------

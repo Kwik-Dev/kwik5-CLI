@@ -220,7 +220,7 @@ end
 -- refusal, exit 4 with kwik5-plugin#47, and never a request. Which exit 4 it is
 -- matters: the refusal says "cannot select in", the transport says "HTTP server".
 
-function M.test_the_command_surfaces_are_refused_with_the_plugin_issue()
+function M.test_the_command_surfaces_reach_the_transport()
   E.reset()
   local cases = {
     { table = "commandView", flags = { table = "commandView" } },
@@ -235,17 +235,18 @@ function M.test_the_command_surfaces_are_refused_with_the_plugin_issue()
       return E.dispatch{ noun = "select", target = { page = "page1", class = "page.autoPlay" },
         flags = case.flags }
     end)
-    lunatest.assert_match("cannot select in " .. case.table, err.message)
-    lunatest.assert_match("kwik5%-plugin#47", err.hint)
+    -- both surfaces are served since kwik5-plugin#48, so the diagnosis is the
+    -- missing server, not a refusal
+    lunatest.assert_match("httpServer", err.hint)
   end
 
-  -- an --index with nothing to index is the empty box §4.11 refuses to promise a
-  -- success for: the hint says so before the endpoint can
+  -- the empty-box wording is part of the *refusal* path only: with the table
+  -- served, the answer is the transport's, and the endpoint owns the miss (§4.11)
   local err = E.expect(4, function()
     return E.dispatch{ noun = "select", target = { page = "page1", class = "page.autoPlay" },
       flags = { table = "commandbox", index = 1 } }
   end)
-  lunatest.assert_match("an %-%-index against an empty commandbox is a miss %(exit 3%)", err.hint)
+  lunatest.assert_match("httpServer", err.hint)
 end
 
 function M.test_a_class_alone_stays_the_layer_filter()
@@ -263,8 +264,7 @@ function M.test_a_class_alone_stays_the_layer_filter()
     return E.dispatch{ noun = "select", target = { page = "page1", class = "video" },
       flags = { table = "commandbox" } }
   end)
-  lunatest.assert_match("cannot select in commandbox", err.message)
-  lunatest.assert_match("kwik5%-plugin#47", err.hint)
+  lunatest.assert_match("httpServer", err.hint)
 
   -- and the two surfaces take a command class, so a layer beside them is a
   -- contradiction rather than an override

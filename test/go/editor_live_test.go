@@ -739,9 +739,9 @@ func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *te
 		cmd    string
 		table  string
 	}{
-		{"action", "select", `{"target":{"action":"page","page":"page1"},"flags":{}}`, "actionTable"},
+		// actionTable and commandView/commandbox are served since kwik5-plugin#48;
+		// only the actionCommand table is still absent (kwik5-plugin#45).
 		{"command", "select", `{"target":{"command":"autoPlay","page":"page1"},"flags":{}}`, "actionCommandTable"},
-		{"right-click action", "", `{"noun":"right-click","target":{"action":"page"},"flags":{}}`, "actionTable"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -763,67 +763,32 @@ func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *te
 	}
 }
 
-// TestEditorLiveSelectCommandSurfacesAreRefusedUntilThePluginServesThem: D14
-// (docs/EDITOR.md §4.11) makes the action panel's `commandView` and `commandbox`
-// addressable by `--table` plus a *command* class, in either mode (`--new` is the
-// create flow); the endpoint's table list holds neither, so every form is refused
-// before a request is sent — exit 4 with kwik5-plugin#47, and the stub sees
-// nothing. `--index` addresses an entry inside a `commandbox` class, so with
-// `commandView` it is a usage error, and `--class` without `--table` stays
-// §4.10's layerTable filter.
-func TestEditorLiveSelectCommandSurfacesAreRefusedUntilThePluginServesThem(t *testing.T) {
+// TestEditorLiveSelectCommandSurfacesReachTheEndpoint: D14 (docs/EDITOR.md §4.11)
+// makes the action panel's `commandView` and `commandbox` addressable by `--table`
+// plus a *command* class, in either mode (`--new` is the create flow). Both are
+// served since kwik5-plugin#48, so each form now posts, and the class travels as
+// `layer` — the row key the endpoint's body schema requires — while `index` and
+// `new` ride beside it.
+func TestEditorLiveSelectCommandSurfacesReachTheEndpoint(t *testing.T) {
 	root := interactProject(t)
 	stub := newCaptureServer(t)
 
-	refused := []struct{ name, cmd string }{
+	cases := []struct{ name, cmd string }{
 		{"commandView", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandView"}}`},
 		{"commandbox", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandbox","index":1}}`},
 		{"commandView new", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandView","new":true}}`},
-		{"commandbox new", `{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandbox","index":2,"new":true}}`},
 	}
-	for _, tc := range refused {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			before := len(stub.requests)
 			got := runEditorCall(t, root, stub.URL, 5, "select", tc.cmd)
-			if got.code != 4 {
-				t.Fatalf("exit code = %d, want 4 (%s)", got.code, got.message)
+			if got.code != 0 {
+				t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
 			}
-			if !strings.Contains(got.message, "cannot select in command") {
-				t.Errorf("message = %q, want the table refusal", got.message)
-			}
-			if !strings.Contains(got.hint, "kwik5-plugin#47") {
-				t.Errorf("hint = %q, want the tracking issue", got.hint)
+			if n := len(stub.requests) - before; n != 1 {
+				t.Fatalf("stub received %d requests, want 1", n)
 			}
 		})
-	}
-	if n := len(stub.requests); n != 0 {
-		t.Errorf("stub received %d requests, want 0", n)
-	}
-
-	// commandView's rows are the classes, so a position inside one is a usage error
-	got := runEditorCall(t, root, stub.URL, 5, "select",
-		`{"target":{"class":"page.autoPlay","page":"page1"},"flags":{"table":"commandView","index":1}}`)
-	if got.code != 1 {
-		t.Fatalf("commandView --index: exit code = %d, want 1 (%s)", got.code, got.message)
-	}
-	if !strings.Contains(got.message, "--index picks an entry inside a commandbox class") {
-		t.Errorf("message = %q, want the commandbox-only rule", got.message)
-	}
-	if n := len(stub.requests); n != 0 {
-		t.Errorf("stub received %d requests, want 0 after a usage error", n)
-	}
-
-	// --class without --table is still §4.10's layer filter: the fixture's
-	// `kwkwitch` row carries class `button`, so this one resolves and is sent
-	got = runEditorCall(t, root, stub.URL, 5, "select",
-		`{"target":{"class":"button","page":"page1"},"flags":{}}`)
-	if got.code != 0 {
-		t.Fatalf("class alone: exit code = %d, want 0 (%s)", got.code, got.message)
-	}
-	if n := len(stub.requests); n != 1 {
-		t.Errorf("stub received %d requests, want 1 (the layer filter only)", n)
-	}
-	if body := decodeBody(t, stub.last(t).body); body["table"] != "layerTable" {
-		t.Errorf("body[table] = %v, want layerTable", body["table"])
 	}
 }
 

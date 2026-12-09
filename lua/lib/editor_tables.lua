@@ -87,10 +87,10 @@ local TABLES = {
   { name = "variableTable", served = true },
   { name = "timerTable", served = true },
   { name = "groupTable", served = true },
-  { name = "actionTable", served = false, issue = 45 },
+  { name = "actionTable", served = true },
   { name = "actionCommandTable", served = false, issue = 45 },
-  { name = "commandView", served = false, issue = 47, command_class = true },
-  { name = "commandbox", served = false, issue = 47, command_class = true, index = true },
+  { name = "commandView", served = true, command_class = true },
+  { name = "commandbox", served = true, command_class = true, index = true },
   { name = "actionCommandPropsTable", served = false,
     by_design = "--command <name> selects the actionCommand row it renders" },
 }
