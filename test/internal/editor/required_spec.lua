@@ -135,6 +135,23 @@ function M.test_a_class_alone_resolves_the_one_layer_that_carries_it()
   lunatest.assert_match("HTTP server", err.message)
 end
 
+function M.test_a_class_alone_with_no_resolvable_book_is_a_diagnosis_not_a_crash()
+  E.reset()
+  -- `--class` alone has to read the book's scenes. Two books and no `env.book`
+  -- means there is nothing to read yet: this used to concatenate a nil
+  -- (`lib/scaffold.lua:79`) and end as an internal error, exit 10.
+  kwik.fs.mkdir(E.app("SecondBook"))
+  local main = kwik.fs.read(E.root .. "/Solar2D/main.lua") or ""
+  kwik.fs.write(E.root .. "/Solar2D/main.lua", (main:gsub('env%.book%s*=%s*"[^"]*"\n?', "")))
+
+  local err = E.expect(3, function()
+    return E.dispatch{ noun = "select", target = { class = "button" } }
+  end)
+  lunatest.assert_match("cannot tell which book", err.message)
+  lunatest.assert_match("several books", err.message)
+  lunatest.assert_match("%-%-book", err.hint)
+end
+
 function M.test_an_ambiguous_class_is_refused_with_the_candidates()
   E.reset()
   kwik.fs.write(E.scene_path("page1"), AMBIGUOUS_PAGE)

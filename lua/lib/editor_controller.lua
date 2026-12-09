@@ -1101,7 +1101,20 @@ local OWN_TABLE_KINDS = { asset = true, action = true, command = true }
 -- `lua/commands/interact.lua:81-111`).
 local function class_layers(root, addr, class)
   local found, seen, unread = {}, {}, {}
-  local pages = addr.page and { addr.page } or (scaffold.index_names(root, addr.book) or {})
+  local pages = addr.page and { addr.page } or nil
+  if not pages then
+    -- `--class` alone has to read the book's scenes, so a book must be resolved
+    -- before there is anything to read. Without one, `book_dir` concatenates a
+    -- nil and the run ends as an internal error (exit 10) instead of a
+    -- diagnosis; `commands/page.lua:98-104` answers the same question for the
+    -- same reason, and this mirrors it.
+    if not addr.book then
+      local _, why = scaffold.resolve_book(root, {})
+      log.failure(3, "cannot tell which book to search for the class " .. class .. ": " .. tostring(why),
+        "pass --book <book>, or create one first: kwik book new <book>")
+    end
+    pages = scaffold.index_names(root, addr.book) or {}
+  end
   for _, candidate in ipairs(pages) do
     local path = scaffold.book_dir(root, addr.book) .. "/" .. candidate .. ".lua"
     local src = kwik.fs.read(path)
