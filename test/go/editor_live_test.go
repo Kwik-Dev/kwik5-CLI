@@ -624,3 +624,168 @@ func TestEditorLiveResponseIsPassedThroughUnchanged(t *testing.T) {
 		t.Errorf("target = %v, want layer kwkwitch in book B", target)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// D13: one row of any editor table (docs/EDITOR.md §4.10)
+// ---------------------------------------------------------------------------
+//
+// The address grows `action` and `command`, and `--asset` stops being dead
+// weight: every address field that names a row travels in the body beside
+// `layer`, which is the key the endpoint's `matchRow` compares
+// (interactionManager.lua:114-127). The two action tables are not in the
+// plugin's whitelist yet, so they are refused here (exit 4, kwik5-plugin#45)
+// rather than sent as a request the endpoint answers with `unknown table`.
+
+// TestEditorLiveSelectAssetAddressesTheAssetRow: `--asset` names an `assetTable`
+// row, and the body carries it both as the row key (`layer`) and as the address
+// field it was spelled with.
+func TestEditorLiveSelectAssetAddressesTheAssetRow(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+
+	got := runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"asset":"intro.mp4","page":"page1"},"flags":{}}`)
+	if got.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
+	}
+
+	body := decodeBody(t, stub.last(t).body)
+	for key, want := range map[string]any{
+		"layer":   "intro.mp4",
+		"asset":   "intro.mp4",
+		"table":   "assetTable",
+		"channel": "select",
+	} {
+		if body[key] != want {
+			t.Errorf("body[%q] = %v, want %v", key, body[key], want)
+		}
+	}
+
+	target, ok := got.result["target"].(map[string]any)
+	if !ok || target["asset"] != "intro.mp4" {
+		t.Errorf("target = %#v, want the asset address", got.result["target"])
+	}
+}
+
+// TestEditorLiveSelectClassAloneResolvesTheLayerRow: the endpoint only drills a
+// class down *from* a layer (`findRow` then `findClassRow`), so a class with no
+// layer is resolved into one here and posted as `{layer, class}` (docs/EDITOR.md
+// §4.10 rule 2). An ambiguous class is refused with its candidates, and nothing
+// is sent.
+func TestEditorLiveSelectClassAloneResolvesTheLayerRow(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+
+	got := runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"class":"button","page":"page1"},"flags":{}}`)
+	if got.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
+	}
+	body := decodeBody(t, stub.last(t).body)
+	for key, want := range map[string]any{
+		"layer": "kwkwitch", "class": "button", "table": "layerTable",
+	} {
+		if body[key] != want {
+			t.Errorf("body[%q] = %v, want %v", key, body[key], want)
+		}
+	}
+	if target := got.result["target"]; target == nil {
+		t.Errorf("result.target = %#v, want the resolved address", target)
+	} else if layer := target.(map[string]any)["layer"]; layer != "kwkwitch" {
+		t.Errorf("target.layer = %v, want the resolved row kwkwitch", layer)
+	}
+
+	// a class no layer carries is a miss, and the endpoint is not asked
+	got = runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"class":"ghost","page":"page1"},"flags":{}}`)
+	if got.code != 3 {
+		t.Fatalf("missing class: exit code = %d, want 3 (%s)", got.code, got.message)
+	}
+	if !strings.Contains(got.message, "no layer carries the class ghost") {
+		t.Errorf("message = %q, want the class miss", got.message)
+	}
+
+	// two rows carry `button`: refuse and name them
+	mustWriteLua(t, filepath.Join(root, "Solar2D", "App", "B", "page1.lua"),
+		"local sceneName = ...\n"+
+			"local scene = { components = { layers = {\n"+
+			"  { kwkwitch = { class = { \"button\" } } },\n"+
+			"  { menu = { class = { \"button\" } } },\n"+
+			"} }, commands = { } }\n")
+	got = runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"class":"button","page":"page1"},"flags":{}}`)
+	if got.code != 3 {
+		t.Fatalf("ambiguous class: exit code = %d, want 3 (%s)", got.code, got.message)
+	}
+	if !strings.Contains(got.message, "kwkwitch") || !strings.Contains(got.message, "menu") {
+		t.Errorf("message = %q, want both candidate rows", got.message)
+	}
+	if n := len(stub.requests); n != 1 {
+		t.Errorf("stub received %d requests, want 1 (only the resolved one)", n)
+	}
+}
+
+// TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem:
+// `--action`/`--command` resolve to `actionTable`/`actionCommandTable`, which the
+// endpoint's own table list does not hold. The refusal is exit 4 with the
+// tracking issue, and no request is sent (docs/EDITOR.md §4.10).
+func TestEditorLiveSelectActionAddressesAreRefusedUntilThePluginServesThem(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+
+	cases := []struct {
+		name   string
+		method string
+		cmd    string
+		table  string
+	}{
+		{"action", "select", `{"target":{"action":"page","page":"page1"},"flags":{}}`, "actionTable"},
+		{"command", "select", `{"target":{"command":"autoPlay","page":"page1"},"flags":{}}`, "actionCommandTable"},
+		{"right-click action", "", `{"noun":"right-click","target":{"action":"page"},"flags":{}}`, "actionTable"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runEditorCall(t, root, stub.URL, 5, tc.method, tc.cmd)
+			if got.code != 4 {
+				t.Fatalf("exit code = %d, want 4 (%s)", got.code, got.message)
+			}
+			if !strings.Contains(got.message, "cannot select in "+tc.table) {
+				t.Errorf("message = %q, want the table %s", got.message, tc.table)
+			}
+			if !strings.Contains(got.hint, "kwik5-plugin#45") {
+				t.Errorf("hint = %q, want the tracking issue", got.hint)
+			}
+		})
+	}
+
+	if n := len(stub.requests); n != 0 {
+		t.Errorf("stub received %d requests, want 0", n)
+	}
+}
+
+// TestEditorLiveSelectTwoAddressesNeedsTheTable: two address fields name two
+// different rows, so one of them has to go — or `--table` has to say which row
+// was meant (docs/EDITOR.md §4.10).
+func TestEditorLiveSelectTwoAddressesNeedsTheTable(t *testing.T) {
+	root := interactProject(t)
+	stub := newCaptureServer(t)
+
+	got := runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"layer":"bg","asset":"intro.mp4"},"flags":{}}`)
+	if got.code != 1 {
+		t.Fatalf("exit code = %d, want 1 (%s)", got.code, got.message)
+	}
+	if n := len(stub.requests); n != 0 {
+		t.Errorf("stub received %d requests, want 0", n)
+	}
+
+	got = runEditorCall(t, root, stub.URL, 5, "select",
+		`{"target":{"layer":"bg","asset":"intro.mp4"},"flags":{"table":"assetTable"}}`)
+	if got.code != 0 {
+		t.Fatalf("exit code = %d, want 0 (%s)", got.code, got.message)
+	}
+	body := decodeBody(t, stub.last(t).body)
+	if body["table"] != "assetTable" || body["layer"] != "intro.mp4" {
+		t.Errorf("body = %v, want the asset row on assetTable", body)
+	}
+}

@@ -335,15 +335,19 @@ Three rules, and only these three:
 
 **What works today, and what only looks like it does.** The live path is not uniformly built; the
 matrix below is the state of `kwik editor select` at D13 time, and any row of it that changes is a
-deliberate amendment, not an implementation detail:
+deliberate amendment, not an implementation detail. The rows marked **①** are the ones the CLI half
+changed when it landed (`select_row` in `lua/lib/editor_controller.lua`, the table list in
+`lua/lib/editor_tables.lua`):
 
 | address | CLI parses | `select` accepts it | server resolves it | usable today |
 |---|---|---|---|---|
-| `--layer` | yes | yes — **required** (`editor_controller.lua:1038`) | `findRow` → `findObj` / `matchRow` | yes |
-| `--class` | yes (`:368`) | only **with** `--layer` | `findClassRow` drill-down | with `--layer` only |
-| `--asset` | yes (`:369`) | never sent — `dispatch_body` omits it | `matchRow` compares `row.asset.name` | only by accident, see below |
-| `--command` | yes (`:368`) | no | no | no — the D13/#45 gap |
-| `--table actionTable` | CLI believes it is legal | yes | **rejected**: not in `EDITOR_TABLES` | no |
+| `--layer` | yes | yes — one of five address kinds, no longer the only one (①) | `findRow` → `findObj` / `matchRow` | yes |
+| `--class` | yes | alone: resolved to the one `layerTable` row, refused with its candidates when ambiguous or absent (①); with `--layer`: that row's filter | `findClassRow` drill-down | yes (①) |
+| `--asset` | yes | yes — sent as the row key **and** as `payload.asset` (①) | `matchRow` compares `row.asset.name` | yes (①) |
+| `--action` | yes (①) | resolves to `actionTable`, then **refused**: exit 4 + `kwik5-plugin#45` (①) | no | no — the D13/#45 gap |
+| `--command` | yes | resolves to `actionCommandTable`, then **refused**: exit 4 + `kwik5-plugin#45` (①) | no | no — the D13/#45 gap |
+| `--table actionTable` | CLI believes it is legal | refused before the request (①) | **rejected**: not in the endpoint's list | no — the D13/#45 gap |
+| two addresses at once | — | usage error, unless `--table` names one of their tables (①) | — | — |
 
 **The asset row is an accident, and must stop being one.** `assetTable` *is* whitelisted
 (`interactionManager.lua:39`) and `matchRow` has asset-aware matching (`:120`, `row.asset and
@@ -354,19 +358,22 @@ kwik editor select --layer <asset-name> --table assetTable   # works, undocument
 ```
 
 It works because the asset name lands in `layer` and `matchRow` compares it against
-`row.asset.name` — two independent decisions agreeing by coincidence. `address()` parses `asset`
-and `dispatch_body` never sends it, so `--asset` is dead weight today. Either give `--asset` a real
-route and send `payload.asset`, or refuse `--asset` on `select` explicitly; leaving a documented
-verb that depends on a name collision is how the next reader gets burned.
+`row.asset.name` — two independent decisions agreeing by coincidence. `address()` parsed `asset`
+and `dispatch_body` never sent it, so `--asset` was dead weight. **Resolved 2026-12-07: `--asset`
+got the real route** (the first of the two options): it resolves to `assetTable`, travels as the
+row's key *and* as `payload.asset`, and the `--layer <asset-name> --table assetTable` spelling above
+stays working as the same request written with the row key alone.
 
 **Prerequisite, and it is a plugin change.** The live transport resolves its target table from a
 closed list, `kwik/server/controller/interactionManager.lua:36-44`, which today holds
 `layerTable`, `bookTable`, `pageTable`, `assetTable`, `variableTable`, `timerTable`, `groupTable` —
 the action tables are absent, so `resolveTarget` answers `unknown table: actionTable`. Until that
 list grows, D13's action rows are **specified but not runnable**, and `kwik editor select --command`
-must fail loudly (exit 4, the D11 hint shape) rather than silently no-op. The same list also has to
-lose the drift against the CLI's own copy (`lua/lib/editor_controller.lua:864-868`, which accepts
-`actionTable`, `commandbox` and `actionCommandPropsTable`): one list, sourced once.
+must fail loudly (exit 4, the D11 hint shape) rather than silently no-op. The same list also had to
+lose the drift against the CLI's own copy, which accepted `actionTable`, `commandbox` and
+`actionCommandPropsTable`: it is one list now, `lua/lib/editor_tables.lua`, which records the seven
+the plugin serves (`interactionManager.lua:36-44`) apart from the four D13 tables and is the only
+table list the CLI has (`commands/interact` reads it too).
 
 Two further plugin defects gate the result even once selection works, and both are tracked in
 `kwik5-plugin` (#45, #43): `actionTable` is passed as a **nil global** at

@@ -119,6 +119,54 @@ function M.test_continue_without_headless_is_exit_1()
 end
 
 -- ---------------------------------------------------------------------------
+-- D13: the row addresses on argv (docs/EDITOR.md §4.10)
+-- ---------------------------------------------------------------------------
+
+-- --asset / --action / --command are address flags, not options: they reach the
+-- target and the row resolution, so the offline answer is the transport's exit 4
+-- (no server in this suite) rather than "unknown option" (exit 1).
+function M.test_the_d13_address_flags_are_accepted()
+  E.reset()
+  lunatest.assert_equal(4,
+    (E.cli{ "editor", "select", "--asset", "intro.mp4", "--project", E.root }))
+  lunatest.assert_equal(4,
+    (E.cli{ "editor", "select", "--action", "page", "--project", E.root }))
+  -- the action tables are refused with the plugin issue that gates them
+  lunatest.assert_equal(4,
+    (E.cli{ "editor", "select", "--command", "onTap", "--project", E.root }))
+  -- and two addresses without --table are a usage error
+  lunatest.assert_equal(1, (E.cli{ "editor", "select", "--layer", "hero",
+    "--asset", "videos/intro.mp4", "--project", E.root }))
+end
+
+-- The headless line is the only argv form that prints the failure document, so
+-- it is where the refusal's own code and hint are assertable end to end.
+function M.test_headless_carries_the_d13_address_and_the_table_refusal()
+  E.reset()
+
+  local lines = { '{"id":1,"cmd":"select","action":"page"}' }
+  local real_read = io.read
+  local cursor = 0
+  io.read = function()
+    cursor = cursor + 1
+    return lines[cursor]
+  end
+  local ok, code, out = pcall(E.cli, { "editor", "--headless", "--project", E.root })
+  io.read = real_read
+  if not ok then
+    error(code, 0)
+  end
+
+  lunatest.assert_equal(4, code)
+  local answer = kwik.json_decode(out)
+  lunatest.assert_equal(1, answer.id)
+  lunatest.assert_equal(false, answer.ok)
+  lunatest.assert_equal(4, answer.error.code)
+  lunatest.assert_match("cannot select in actionTable", answer.error.message)
+  lunatest.assert_match("kwik5%-plugin#45", answer.error.hint)
+end
+
+-- ---------------------------------------------------------------------------
 -- --help, and the headless stream through the command
 -- ---------------------------------------------------------------------------
 

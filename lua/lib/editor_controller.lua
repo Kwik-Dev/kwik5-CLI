@@ -47,6 +47,7 @@
 
 local asset_ops = require("lib.asset_ops")
 local command_ops = require("lib.command_ops")
+local editor_tables = require("lib.editor_tables")
 local http = require("lib.http")
 local layer_ops = require("lib.layer_ops")
 local log = require("lib.log")
@@ -133,9 +134,9 @@ end
 -- ---------------------------------------------------------------------------
 
 -- `target` and `args` both carry addresses; `args` wins (docs/EDITOR.md §4.1).
-local ADDRESS_KEYS = {
-  book = true, page = true, layer = true, class = true, command = true, asset = true,
-}
+-- The field set is `lib.editor_tables.ADDRESS_KEYS`'s, shared with the JSONL
+-- session and the argv layer so a new field (§4.10's `action`) cannot reach one
+-- and not the others.
 
 local function flag(cmd, ...)
   local flags = cmd.flags
@@ -335,7 +336,7 @@ local function address_value(cmd, key)
   end
   if type(value) ~= "string" or value == "" then
     log.failure(1, key .. " must be a non-empty string, got " .. tostring(value),
-      "the address is { book, page, layer, class, command, asset }")
+      editor_tables.address_hint())
   end
   return value
 end
@@ -365,6 +366,7 @@ local function address(root, cmd)
     page = page,
     layer = layer,
     class = address_value(cmd, "class"),
+    action = address_value(cmd, "action"),
     command = address_value(cmd, "command"),
     asset = address_value(cmd, "asset"),
   }
@@ -493,7 +495,7 @@ local function properties(cmd)
   end
   local keys = {}
   for key in pairs(args) do
-    if not ADDRESS_KEYS[key] then
+    if not editor_tables.is_address(key) then
       keys[#keys + 1] = key
     end
   end
@@ -861,11 +863,9 @@ local EDITOR_CHANNELS = {
   select = true, alt = true, control = true, rightClick = true,
 }
 
-local EDITOR_TABLES = {
-  layerTable = true, bookTable = true, pageTable = true, assetTable = true,
-  variableTable = true, timerTable = true, groupTable = true, actionTable = true,
-  commandbox = true, actionCommandPropsTable = true,
-}
+-- The editor tables a request may name are `lib.editor_tables`'s list — one
+-- copy, shared with `commands/interact`, which is why this module does not
+-- spell them again (docs/EDITOR.md §4.10: "one list, sourced once").
 
 local function sorted_names(set)
   local names = {}
@@ -976,6 +976,15 @@ end
 -- option opts out). `editor_table` is the row's own table — layerTable for select
 -- and right-click, bookTable/pageTable for the two selection rows — and the
 -- `table` option overrides it.
+--
+-- `layer` is the body's **row key**: `matchRow` (`interactionManager.lua:114-127`)
+-- compares `row.layer`, `row.page`, `row.book`, `row.name`, `row.asset.name` and
+-- `row.text` against it, so whatever named the row — a book, a page, an asset, an
+-- action, an actionCommand — travels as `layer` (that is what `select-book` and
+-- `select-page` already do). The address field that named it is carried too, so
+-- `--asset`/`--action`/`--command` stop being dropped on the floor (docs/EDITOR.md
+-- §4.10: "send `payload.asset`", and the action row's own address is
+-- `target.action` at `actionTableListener.lua:43`).
 local function dispatch_body(cmd, addr, channel, editor_table)
   if not EDITOR_CHANNELS[channel] then
     log.failure(1, "unknown editor channel " .. tostring(channel),
@@ -986,12 +995,26 @@ local function dispatch_body(cmd, addr, channel, editor_table)
   if addr.book then body.book = addr.book end
   if addr.page then body.page = addr.page end
   if addr.class then body.class = addr.class end
+  if addr.asset then body.asset = addr.asset end
+  if addr.action then body.action = addr.action end
+  if addr.command then body.command = addr.command end
 
   local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or editor_table
   if table_name then
-    if not EDITOR_TABLES[table_name] then
+    if not editor_tables.has(table_name) then
       log.failure(1, "unknown table " .. tostring(table_name),
-        "one of: " .. sorted_names(EDITOR_TABLES))
+        "one of: " .. editor_tables.names())
+    end
+    -- A table the plugin's own whitelist does not hold cannot be resolved: it
+    -- answers `unknown table: <name>`, which reaches the user as a generic exit 3
+    -- with no route forward. Refuse it here, with the issue that has to land
+    -- first (docs/EDITOR.md §4.10, "Prerequisite, and it is a plugin change").
+    -- `interact` stays a raw passthrough (§4.7) and keeps the server's answer.
+    local issue = editor_tables.issue(table_name)
+    if issue then
+      log.failure(4, "the running Simulator cannot select in " .. table_name .. " yet",
+        string.format("kwik5-plugin#%d grows the endpoint's table list; it serves %s today",
+          issue, editor_tables.served_names()))
     end
     body.table = table_name
   end
@@ -1033,23 +1056,134 @@ end
 -- `data`: the address the row names and the endpoint body passed through.
 local LIVE = {}
 
-LIVE["select"] = function(instance, root, cmd)
-  local addr = address(root, cmd)
-  if not addr.layer then
-    log.failure(1, "select needs the layer (or row) to select", 'ed:select{ layer = "readMe/en" }')
+-- The address kinds `select`/`right-click` take and the editor table each one
+-- names, in the order `select_row` prefers them (docs/EDITOR.md §4.10). `class`
+-- stands alone as a kind: with a layer it is that row's filter, resolved by the
+-- endpoint's own `findClassRow` (`interactionManager.lua:130`); on its own it is
+-- resolved into one here.
+local SELECT_TABLES = {
+  layer = "layerTable",
+  class = "layerTable",
+  asset = "assetTable",
+  action = "actionTable",
+  command = "actionCommandTable",
+}
+
+-- class_layers(root, addr, class) -> { <scene paths> }
+--
+-- The layerTable rows that carry `class`, as scene paths (`readMe/en`). The
+-- endpoint resolves a class *from* a layer — `findRow` then `findClassRow`
+-- (`interactionManager.lua:134`) — so a `--class` with no `--layer` has to be
+-- resolved here, offline, into the one row it means (§4.10 rule 2). Searched on
+-- the addressed page, or across the book's pages when none is named, the way
+-- `layer_alias` resolves a bare child name.
+local function class_layers(root, addr, class)
+  local found, seen = {}, {}
+  local pages = addr.page and { addr.page } or (scaffold.index_names(root, addr.book) or {})
+  for _, candidate in ipairs(pages) do
+    local src = kwik.fs.read(scaffold.book_dir(root, addr.book) .. "/" .. candidate .. ".lua")
+    local entries = src and scene.parse(src) or {}
+    local function walk(list, prefix)
+      for _, entry in ipairs(list or {}) do
+        local path = prefix and (prefix .. "/" .. entry.name) or entry.name
+        for _, name in ipairs(entry.classes or {}) do
+          if name == class and not seen[path] then
+            seen[path] = true
+            found[#found + 1] = path
+          end
+        end
+        walk(entry.children, path)
+      end
+    end
+    walk(entries, nil)
   end
-  local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or "layerTable"
-  return addr, dispatch_request(instance, dispatch_body(cmd, addr, select_channel(cmd), table_name))
+  return found
+end
+
+-- select_row(root, addr, cmd, verb) -> row, editor_table | raises
+--
+-- D13's addressing (docs/EDITOR.md §4.10): one row of one editor table, named by
+-- exactly one address kind. `layer` (the default), `class` alone, `asset`,
+-- `action` and `command` each resolve to a table; two kinds at once are a usage
+-- error, because guessing would silently select the wrong row, unless `--table`
+-- says which of the two tables was meant.
+local function select_row(root, addr, cmd, verb)
+  local requested = string_flag(cmd, "table", "editorTable", "editor-table")
+
+  local kinds = {}
+  if addr.layer then
+    kinds[#kinds + 1] = { field = "layer", table = SELECT_TABLES.layer }
+  elseif addr.class then
+    kinds[#kinds + 1] = { field = "class", table = SELECT_TABLES.class }
+  end
+  for _, field in ipairs({ "asset", "action", "command" }) do
+    if addr[field] then
+      kinds[#kinds + 1] = { field = field, table = SELECT_TABLES[field] }
+    end
+  end
+
+  if #kinds == 0 then
+    log.failure(1, verb .. " has no row to address",
+      "--layer <path>, --class <name>, --asset <name>, --action <name> or --command <name>")
+  end
+
+  local kind = kinds[1]
+  if #kinds > 1 then
+    if not requested then
+      log.failure(1, verb .. " was given two addresses: --" .. kinds[1].field
+        .. " and --" .. kinds[2].field,
+        "name one of them, or say which table the row is in with --table: "
+        .. kinds[1].table .. " (--" .. kinds[1].field .. ") or "
+        .. kinds[2].table .. " (--" .. kinds[2].field .. ")")
+    end
+    kind = nil
+    for _, candidate in ipairs(kinds) do
+      if candidate.table == requested then
+        kind = candidate
+      end
+    end
+    if not kind then
+      log.failure(1, "--table " .. requested .. " does not match either address",
+        "the addresses given name " .. kinds[1].table .. " (--" .. kinds[1].field
+        .. ") and " .. kinds[2].table .. " (--" .. kinds[2].field .. ")")
+    end
+  end
+
+  -- the row, with `layer` as its key: the endpoint matches a row through
+  -- `row.layer`/`row.asset.name`/`row.text` (`interactionManager.lua:114-127`),
+  -- so an asset, action or command row is addressed as `layer` and its own
+  -- address field travels beside it (`dispatch_body`).
+  local row = {}
+  for _, key in ipairs(editor_tables.ADDRESS_KEYS) do
+    row[key] = addr[key]
+  end
+  if kind.field == "class" then
+    local found = class_layers(root, addr, addr.class)
+    if #found == 0 then
+      log.failure(3, "no layer carries the class " .. addr.class,
+        "nothing on " .. (addr.page or (addr.book .. "'s pages"))
+        .. " lists it in its class={ … }; `kwik layer list` shows the layers")
+    elseif #found > 1 then
+      log.failure(3, string.format("the class %s is on %d layers: %s",
+        addr.class, #found, table.concat(found, ", ")),
+        "name the row's layer with --layer <path>; a class alone must be unique")
+    end
+    row.layer = found[1]
+  elseif kind.field ~= "layer" then
+    row.layer = addr[kind.field]
+  end
+
+  return row, requested or kind.table
+end
+
+LIVE["select"] = function(instance, root, cmd)
+  local row, table_name = select_row(root, address(root, cmd), cmd, "select")
+  return row, dispatch_request(instance, dispatch_body(cmd, row, select_channel(cmd), table_name))
 end
 
 LIVE["right-click"] = function(instance, root, cmd)
-  local addr = address(root, cmd)
-  if not addr.layer then
-    log.failure(1, "right-click needs the layer (or row) to right-click",
-      'ed:rightClick{ layer = "bg" }')
-  end
-  local table_name = string_flag(cmd, "table", "editorTable", "editor-table") or "layerTable"
-  return addr, dispatch_request(instance, dispatch_body(cmd, addr, "rightClick", table_name))
+  local row, table_name = select_row(root, address(root, cmd), cmd, "right-click")
+  return row, dispatch_request(instance, dispatch_body(cmd, row, "rightClick", table_name))
 end
 
 -- `select-book` / `select-page` select the store (SPEC §9.6): the payload names
@@ -1082,7 +1216,10 @@ end
 
 -- `interact` is the raw passthrough: the payload is the request body, unchanged
 -- (no `target`/`numTaps` defaults are injected). Only the channel and the table
--- are validated, because they decide which route the server takes.
+-- are validated, because they decide which route the server takes; the D13
+-- table refusal in `dispatch_body` is the *addressing* path's rule
+-- (docs/EDITOR.md §4.10) and does not narrow this passthrough, so a raw payload
+-- still reaches the endpoint and answers with the server's own string.
 LIVE["interact"] = function(instance, root, cmd)
   local payload = cmd.args
   if type(payload) ~= "table" then
@@ -1092,15 +1229,16 @@ LIVE["interact"] = function(instance, root, cmd)
   if channel == nil or not CHANNELS[channel] then
     log.failure(1, "unknown channel " .. tostring(channel), "one of: " .. sorted_names(CHANNELS))
   end
-  if payload.table ~= nil and not EDITOR_TABLES[payload.table] then
+  if payload.table ~= nil and not editor_tables.has(payload.table) then
     log.failure(1, "unknown table " .. tostring(payload.table),
-      "one of: " .. sorted_names(EDITOR_TABLES))
+      "one of: " .. editor_tables.names())
   end
   local target = {
     book = payload.book,
     page = payload.page,
     layer = payload.layer,
     class = payload.class,
+    action = payload.action,
   }
   return target, dispatch_request(instance, payload)
 end

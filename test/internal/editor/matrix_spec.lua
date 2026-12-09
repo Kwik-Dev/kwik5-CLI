@@ -452,7 +452,24 @@ local ROWS = {
     failure = { name = "no server configured", cmd = { noun = "select", target = { layer = "bg" } },
       code = 4, hint = "httpServer = true" },
     extra = {
-      { name = "no layer", cmd = { noun = "select" }, code = 1, match = "select needs the layer" },
+      { name = "no address", cmd = { noun = "select" }, code = 1, match = "select has no row" },
+
+      -- docs/EDITOR.md §4.10 (D13): `--asset`/`--action`/`--command` address a row
+      -- now. An asset row is served by the endpoint, so it is a transport case;
+      -- the two action tables are not, so they are refused here, with the plugin
+      -- issue that has to land first, before any request is sent.
+      { name = "an asset row without a server",
+        cmd = { noun = "select", target = { asset = "intro.mp4" } },
+        code = 4, hint = "httpServer = true" },
+      { name = "the action table is not served yet",
+        cmd = { noun = "select", target = { action = "page" } },
+        code = 4, match = "cannot select in actionTable", hint = "kwik5%-plugin#45" },
+      { name = "the actionCommand table is not served yet",
+        cmd = { noun = "select", target = { command = "onTap" } },
+        code = 4, match = "cannot select in actionCommandTable", hint = "kwik5%-plugin#45" },
+      { name = "two addresses",
+        cmd = { noun = "select", target = { layer = "hero", asset = "videos/intro.mp4" } },
+        code = 1, match = "select was given two addresses" },
     },
   },
   {
@@ -473,7 +490,15 @@ local ROWS = {
     failure = { name = "no server configured", cmd = { noun = "right-click", target = { layer = "bg" } },
       code = 4, hint = "httpServer = true" },
     extra = {
-      { name = "no layer", cmd = { noun = "right-click" }, code = 1, match = "right%-click needs the layer" },
+      { name = "no address", cmd = { noun = "right-click" }, code = 1,
+        match = "right%-click has no row" },
+      -- right-click shares `select`'s addressing, so it shares its refusals
+      { name = "the action table is not served yet",
+        cmd = { noun = "right-click", target = { action = "page" } },
+        code = 4, match = "cannot select in actionTable", hint = "kwik5%-plugin#45" },
+      { name = "two addresses",
+        cmd = { noun = "right-click", target = { layer = "hero", action = "page" } },
+        code = 1, match = "right%-click was given two addresses" },
     },
   },
   {

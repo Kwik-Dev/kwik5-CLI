@@ -14,6 +14,7 @@
 -- nothing.
 
 local args = require("lib.args")
+local editor_tables = require("lib.editor_tables")
 local http = require("lib.http")
 local log = require("lib.log")
 local project = require("lib.project")
@@ -55,33 +56,14 @@ local EDITOR_CHANNELS = {
   rightClick = true,
 }
 
--- The editor tables the endpoint can address (SPEC §9.0). `layerTable` is the
--- default, and the only one the scene channels ignore.
-local EDITOR_TABLES = {
-  layerTable = true,
-  bookTable = true,
-  pageTable = true,
-  assetTable = true,
-  variableTable = true,
-  timerTable = true,
-  groupTable = true,
-  actionTable = true,
-  commandbox = true,
-  actionCommandPropsTable = true,
-}
+-- The editor tables the endpoint can address (SPEC §9.0) are
+-- `lib.editor_tables`'s one list, shared with the editor controller, so the two
+-- copies cannot drift again (docs/EDITOR.md §4.10). `layerTable` is the default,
+-- and the only one the scene channels ignore.
 
 local function channel_names()
   local names = {}
   for name in pairs(CHANNELS) do
-    names[#names + 1] = name
-  end
-  table.sort(names)
-  return table.concat(names, ", ")
-end
-
-local function table_names()
-  local names = {}
-  for name in pairs(EDITOR_TABLES) do
     names[#names + 1] = name
   end
   table.sort(names)
@@ -248,9 +230,9 @@ local function payload_for(ctx, layer)
 
   local editor_table = args.value(ctx, "table")
   if editor_table then
-    if not EDITOR_TABLES[editor_table] then
+    if not editor_tables.has(editor_table) then
       log.failure(1, "unknown table " .. tostring(editor_table),
-        "one of: " .. table_names())
+        "one of: " .. editor_tables.names())
     end
     payload.table = editor_table
   end
