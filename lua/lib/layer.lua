@@ -12,6 +12,7 @@
 
 local mustache = require("lib.mustache")
 local template_tree = require("lib.template_tree")
+local luaformat = require("lib.luaformat")
 
 local M = {}
 
@@ -194,7 +195,7 @@ function M.render(root, template_name, context)
   if not ok then
     return nil, "cannot render " .. template_name .. ": " .. tostring(rendered)
   end
-  return rendered
+  return luaformat.format(rendered)
 end
 
 -- ---------------------------------------------------------------------------

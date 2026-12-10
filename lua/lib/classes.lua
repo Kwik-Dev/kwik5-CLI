@@ -19,6 +19,7 @@
 
 local mustache = require("lib.mustache")
 local template_tree = require("lib.template_tree")
+local luaformat = require("lib.luaformat")
 
 local M = {}
 
@@ -406,7 +407,7 @@ function M.render(root, class, layer_name, opts)
     rendered = rendered:gsub("\n", "\nM.layerMod = \"" .. opts.layer_mod .. "\"\n", 1)
   end
 
-  return bind_component(repair(rendered), root, class)
+  return luaformat.format(bind_component(repair(rendered), root, class))
 end
 
 -- printable(value[, depth]) -> value

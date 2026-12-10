@@ -14,6 +14,7 @@
 
 local mustache = require("lib.mustache")
 local template_tree = require("lib.template_tree")
+local luaformat = require("lib.luaformat")
 
 local M = {}
 
@@ -152,7 +153,7 @@ function M.render(root, name, actions)
   if not ok then
     return nil, "cannot render " .. M.template(root) .. ": " .. tostring(rendered)
   end
-  return rendered
+  return luaformat.format(rendered)
 end
 
 -- model_json(name, actions) -> the `<name>.json` the editor keeps beside the module
