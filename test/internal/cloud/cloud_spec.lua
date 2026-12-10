@@ -37,8 +37,7 @@ function M.test_requests_carry_auth_and_idempotency()
   lunatest.assert_equal("idem-9", S.calls[1].headers["idempotency-key"])
 end
 
-function M.test_classify_the_four_outcomes()
-  lunatest.assert_equal("ok", cloud.classify({ status = 200, ok = true, body = {} }).kind)
+function M.test_classify_the_four_outcomes()  lunatest.assert_equal("ok", cloud.classify({ status = 200, ok = true, body = {} }).kind)
   lunatest.assert_equal("unauthorized", cloud.classify({ status = 401, ok = false, body = {} }).kind)
   lunatest.assert_equal("offline", cloud.classify({ offline = true, error = "refused" }).kind)
 
@@ -50,6 +49,32 @@ function M.test_classify_the_four_outcomes()
   lunatest.assert_equal("refused", refused.kind)
   lunatest.assert_true(refused.message:find("needs 2", 1, true) ~= nil)
   lunatest.assert_true(refused.hint:find("https://k/credits", 1, true) ~= nil)
+end
+
+-- Measured 2026-12-10: stage answered 503 `licence_check_unavailable` while Polar rate-limited
+-- the shared Worker egress (3 unauthenticated validations/second). The client used to print
+-- "the service returned 503", which reads like a bug in the key or the server; the retry window
+-- is the one thing a user can act on.
+function M.test_a_busy_licence_service_is_its_own_outcome()
+  local busy = cloud.classify({
+    status = 503,
+    ok = false,
+    body = {
+      error = "licence_check_unavailable",
+      message = "the licence service did not answer in time; retry shortly",
+      upstream_status = 429,
+      retry_after = 889,
+    },
+  })
+  lunatest.assert_equal("unavailable", busy.kind)
+  lunatest.assert_equal(889, busy.retry_after)
+  lunatest.assert_true(busy.message:find("889s", 1, true) ~= nil, busy.message)
+  lunatest.assert_true(busy.hint:find("retry shortly", 1, true) ~= nil)
+
+  -- No number is still honest: say so instead of inventing a wait.
+  local anon = cloud.classify({ status = 503, ok = false, body = {} })
+  lunatest.assert_equal("unavailable", anon.kind)
+  lunatest.assert_true(anon.message:find("retry shortly", 1, true) ~= nil, anon.message)
 end
 
 function M.test_status_without_a_key_exits_3()

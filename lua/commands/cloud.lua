@@ -7,6 +7,7 @@
 -- Exit codes (SPEC.md §13 taxonomy, extended for the cloud):
 --   0 ok · 1 usage · 2 bad key/argument · 3 not signed in · 4 network
 --   5 refused (402/409/400) · 6 unknown job · 7 job failed · 8 timeout
+-- A 503 from the Worker is 4, not 5: the licence service is busy, so retrying is the answer.
 --
 -- The key is read from a hidden prompt or stdin, stored 0600, and never printed.
 
@@ -57,16 +58,25 @@ local function not_signed_in()
   log.failure(3, "not signed in to Kwik Cloud", "run: kwik cloud login")
 end
 
--- Hidden input: stty is the only way to turn echo off without a Go dependency,
--- and a key typed in clear view ends up in a screen recording.
+-- SPEC §13: 4 is "network / try later", 5 is "refused, retrying will not help".
+--
+-- A 503 `licence_check_unavailable` is the service saying "not now" — Polar allowed 3
+-- unauthenticated validations per second and the shared egress pool spent them — so it exits
+-- 4. Reporting it as 5 would tell a caller to stop retrying when retrying is exactly right.
+local function refusal_code(outcome)
+  return outcome.kind == "unavailable" and 4 or 5
+end
+
+-- Hidden input: the host owns the terminal (host/prompt.go, `kwik.prompt_secret`).
+-- This used to run `stty -echo; IFS= read -r k` through `kwik.exec`, but that child
+-- gets /dev/null for stdin (host/exec.go, execFn), so it could never read a key —
+-- every interactive login failed with "could not read the key with echo off".
+-- Returns (key, err): the caller prints the message, so a non-terminal stdin can be
+-- answered with the flag that does work (`--key-stdin`) instead of a bare failure.
 local function read_secret()
-  local r = kwik.exec("stty -echo; IFS= read -r k; stty echo; printf '%s' \"$k\"")
-  if r and r.code == 0 and r.stdout and r.stdout ~= "" then
-    io.write("\n")
-    return (r.stdout:gsub("%s+$", ""))
-  end
-  io.stderr:write("kwik: could not read the key with echo off\n")
-  return nil
+  local key, err = kwik.prompt_secret("Polar licence key (input hidden): ")
+  if key == nil then return nil, err or "cannot read the key" end
+  return (key:gsub("%s+$", "")), nil
 end
 
 -- ── login / logout / status ─────────────────────────────────────────────────
@@ -76,9 +86,9 @@ local function cmd_login(ctx)
   if args.bool(ctx, "key-stdin") then
     key = io.read("*l")
   else
-    io.write("Polar licence key (input hidden): ")
-    io.flush()
-    key = read_secret()
+    local err
+    key, err = read_secret()
+    if not key then return usage(err) end
   end
   key = (key or ""):gsub("%s+$", "")
   if key == "" then return usage("no key given") end
@@ -86,6 +96,11 @@ local function cmd_login(ctx)
   local endpoint = args.value(ctx, "endpoint") or cloud.endpoint()
   local res = cloud.credits(key, endpoint)
   local outcome = cloud.classify(res)
+  -- A busy licence service is not a bad key: the key was never judged. Keep the two apart, or a
+  -- user rotates a perfectly good key because Polar rate-limited the shared pool.
+  if outcome.kind == "unavailable" then
+    log.failure(4, "cannot check the key right now: " .. outcome.message, outcome.hint)
+  end
   if outcome.kind ~= "ok" then
     log.failure(2, "that key was not accepted: " .. outcome.message, outcome.hint)
   end
@@ -137,11 +152,11 @@ local function cmd_status(ctx)
       endpoint = cloud.endpoint(),
       fingerprint = cloud.fingerprint(cfg.key),
       saved_at = cfg.saved_at,
-      reachable = outcome.kind ~= "offline",
+      reachable = outcome.kind ~= "offline" and outcome.kind ~= "unavailable",
       credits_available = body.credits_available,
       state = outcome.kind,
     }))
-    return outcome.kind == "offline" and 4 or 0
+    return (outcome.kind == "offline" or outcome.kind == "unavailable") and 4 or 0
   end
 
   log.note("endpoint: %s", cloud.endpoint())
@@ -151,7 +166,7 @@ local function cmd_status(ctx)
     return 4
   elseif outcome.kind ~= "ok" then
     log.warn("%s", outcome.message)
-    return 5
+    return refusal_code(outcome)
   end
   log.note("credits: %s", tostring(body.credits_available))
   return 0
@@ -167,7 +182,7 @@ local function cmd_credits(ctx)
   local outcome = cloud.classify(res)
   if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
   if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
-  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+  if outcome.kind ~= "ok" then log.failure(refusal_code(outcome), outcome.message, outcome.hint) end
 
   local body = res.body or {}
   local prices = cloud.prices(body)
@@ -285,7 +300,7 @@ local function cmd_render(ctx)
   local outcome = cloud.classify(res)
   if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
   if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
-  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+  if outcome.kind ~= "ok" then log.failure(refusal_code(outcome), outcome.message, outcome.hint) end
 
   local body = res.body or {}
   cloud.record_job({
@@ -333,7 +348,7 @@ local function fetch_job(cfg, id)
   if outcome.kind == "offline" then log.failure(4, outcome.message, outcome.hint) end
   if outcome.kind == "unauthorized" then log.failure(2, outcome.message, outcome.hint) end
   if res.status == 404 then log.failure(6, "no such job: " .. tostring(id)) end
-  if outcome.kind ~= "ok" then log.failure(5, outcome.message, outcome.hint) end
+  if outcome.kind ~= "ok" then log.failure(refusal_code(outcome), outcome.message, outcome.hint) end
   return res.body or {}
 end
 
