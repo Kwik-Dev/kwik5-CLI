@@ -15,7 +15,11 @@
 -- (`resolveTarget`, `:180`). `served = true` means that list holds the table
 -- today; `issue` is the kwik5-plugin issue that has to grow it first, and
 -- `by_design` is the spelling that reaches the same row instead, for a widget
--- §4.10 rule 1 refuses to drive at all.
+-- §4.10 rule 1 refuses to drive at all. Two entries carry more than that, because
+-- they are addressed differently: `command_class` marks the action panel's two
+-- editing surfaces, whose `--class` names a *command* class rather than a
+-- component class (§4.11), and `index` marks the one of them whose rows repeat a
+-- class and so need a position to name one.
 
 local M = {}
 
@@ -58,10 +62,20 @@ end
 -- compares only `layer`, `page`, `book`, `name`, `asset.name` and `text`, with no
 -- arm for a command).
 --
--- `commandbox` and `actionCommandPropsTable` are the props/command widgets §4.10
--- rule 1 refuses to drive directly: each is a side effect of selecting a row, so
--- there is nothing for a plugin issue to unlock and what the CLI needs is the
--- spelling that selects that row (`by_design`), not a table entry.
+-- `commandView`/`commandbox` are D14's (§4.11), and the gap has the same two
+-- shapes with one addition: the endpoint holds no entry for either and no
+-- accessor (`viewStore.commandView`/`viewStore.commandbox` hang off the panel,
+-- not off `harness`), and an entry there is a *command* class — plus, in
+-- `commandbox`, a position inside it — which is why the entry carries
+-- `command_class`/`index` beside `issue`.
+--
+-- `actionCommandPropsTable` is the props widget §4.10 rule 1 refuses to drive
+-- directly: it is a side effect of selecting an actionCommand row, so there is
+-- nothing for a plugin issue to unlock and what the CLI needs is the spelling
+-- that selects that row (`by_design`), not a table entry. `commandbox` used to be
+-- recorded here for the same reason; §4.11 (D14) makes it a surface of its own,
+-- gated by kwik5-plugin#47 the way `commandView` is, and it is the panel D14's
+-- selections eventually fill rather than the thing that fills it.
 -- `assetTable` *is* served, so `--asset` addressing needs no refusal here;
 -- kwik5-plugin#46 is the asset-side tracking issue and gates nothing in this
 -- list.
@@ -73,10 +87,10 @@ local TABLES = {
   { name = "variableTable", served = true },
   { name = "timerTable", served = true },
   { name = "groupTable", served = true },
-  { name = "actionTable", served = false, issue = 45 },
-  { name = "actionCommandTable", served = false, issue = 45 },
-  { name = "commandbox", served = false,
-    by_design = "--command <name> selects the layer's command row" },
+  { name = "actionTable", served = true },
+  { name = "actionCommandTable", served = true, index = true },
+  { name = "commandView", served = true, command_class = true },
+  { name = "commandbox", served = true, command_class = true, index = true },
   { name = "actionCommandPropsTable", served = false,
     by_design = "--command <name> selects the actionCommand row it renders" },
 }
@@ -102,6 +116,33 @@ end
 function M.by_design(name)
   local entry = BY_NAME[name]
   return entry and entry.by_design
+end
+
+-- command_class(name) -> bool — one of the action panel's two editing surfaces,
+-- whose `--class` names a command class (`page.autoPlay`) rather than the
+-- component class `layerTable`'s `--class` names (docs/EDITOR.md §4.11)
+function M.command_class(name)
+  local entry = BY_NAME[name]
+  return entry ~= nil and entry.command_class == true
+end
+
+-- takes_index(name) -> bool — the one command table whose rows repeat a class, so
+-- an entry inside it needs its 1-based position too (docs/EDITOR.md §4.11)
+function M.takes_index(name)
+  local entry = BY_NAME[name]
+  return entry ~= nil and entry.index == true
+end
+
+-- command_class_names() -> the command-class tables, for the hint that says which
+-- --table reads `--new`/`--index`
+function M.command_class_names()
+  local out = {}
+  for _, entry in ipairs(TABLES) do
+    if entry.command_class then
+      out[#out + 1] = entry.name
+    end
+  end
+  return table.concat(out, ", ")
 end
 
 local function joined(names)

@@ -463,10 +463,12 @@ local ROWS = {
         code = 4, hint = "httpServer = true" },
       { name = "the action table is not served yet",
         cmd = { noun = "select", target = { action = "page" } },
-        code = 4, match = "cannot select in actionTable", hint = "kwik5%-plugin#45" },
-      { name = "the actionCommand table is not served yet",
-        cmd = { noun = "select", target = { command = "onTap" } },
-        code = 4, match = "cannot select in actionCommandTable", hint = "kwik5%-plugin#45" },
+        code = 4, hint = "httpServer = true" },
+      -- actionCommandTable is served since kwik5-plugin#52, so `--action` alone reaches
+      -- the transport and the diagnosis is the missing server, not a refusal
+      { name = "the action table is served",
+        cmd = { noun = "select", target = { action = "autoPlay" } },
+        code = 4, hint = "httpServer = true" },
       -- the props/command widgets are not rows at all (§4.10 rule 1): they are a
       -- side effect of selecting a row, so the refusal is a usage error naming
       -- the spelling that does reach it
@@ -486,6 +488,30 @@ local ROWS = {
       { name = "two addresses",
         cmd = { noun = "select", target = { layer = "hero", asset = "videos/intro.mp4" } },
         code = 1, match = "select was given two addresses" },
+
+      -- D14 (docs/EDITOR.md §4.11): the action panel's two editing surfaces are
+      -- addressed by --table plus a command class, and the endpoint serves neither
+      -- yet, so every form is refused with kwik5-plugin#47 before a request is
+      -- sent — in either mode, since --new records the flow and changes neither
+      -- the code nor the shape of the answer.
+      { name = "commandView is not served yet",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView" } },
+        code = 4, hint = "httpServer = true" },
+      { name = "commandbox is not served yet",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandbox", index = 1 } },
+        code = 4, hint = "httpServer = true" },
+      { name = "the create flow is refused the same way",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView", new = true } },
+        code = 4, hint = "httpServer = true" },
+      -- `--index` addresses an entry inside a commandbox class; `commandView`'s rows
+      -- are the classes, so it is a usage error there rather than a dropped flag
+      { name = "an index is not a commandView address",
+        cmd = { noun = "select", target = { class = "page.autoPlay" },
+          flags = { table = "commandView", index = 1 } },
+        code = 1, match = "%-%-index picks an entry inside a commandbox class" },
     },
   },
   {
@@ -511,7 +537,7 @@ local ROWS = {
       -- right-click shares `select`'s addressing, so it shares its refusals
       { name = "the action table is not served yet",
         cmd = { noun = "right-click", target = { action = "page" } },
-        code = 4, match = "cannot select in actionTable", hint = "kwik5%-plugin#45" },
+        code = 4, hint = "httpServer = true" },
       { name = "two addresses",
         cmd = { noun = "right-click", target = { layer = "hero", action = "page" } },
         code = 1, match = "right%-click was given two addresses" },
