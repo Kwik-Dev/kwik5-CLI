@@ -35,6 +35,7 @@ func Register(L *lua.LState, opts Options) {
 	set(mod, "windows_exe", windowsExeFn)
 	set(mod, "exec", execFn)
 	set(mod, "exec_stream", execStreamFn)
+	set(mod, "prompt_secret", promptSecretFn)
 	set(mod, "spawn", spawnFn)
 	set(mod, "simulator_path", simulatorPathFn)
 	set(mod, "simulator_candidates", simulatorCandidatesFn)

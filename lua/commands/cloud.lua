@@ -57,16 +57,16 @@ local function not_signed_in()
   log.failure(3, "not signed in to Kwik Cloud", "run: kwik cloud login")
 end
 
--- Hidden input: stty is the only way to turn echo off without a Go dependency,
--- and a key typed in clear view ends up in a screen recording.
+-- Hidden input: the host owns the terminal (host/prompt.go, `kwik.prompt_secret`).
+-- This used to run `stty -echo; IFS= read -r k` through `kwik.exec`, but that child
+-- gets /dev/null for stdin (host/exec.go, execFn), so it could never read a key —
+-- every interactive login failed with "could not read the key with echo off".
+-- Returns (key, err): the caller prints the message, so a non-terminal stdin can be
+-- answered with the flag that does work (`--key-stdin`) instead of a bare failure.
 local function read_secret()
-  local r = kwik.exec("stty -echo; IFS= read -r k; stty echo; printf '%s' \"$k\"")
-  if r and r.code == 0 and r.stdout and r.stdout ~= "" then
-    io.write("\n")
-    return (r.stdout:gsub("%s+$", ""))
-  end
-  io.stderr:write("kwik: could not read the key with echo off\n")
-  return nil
+  local key, err = kwik.prompt_secret("Polar licence key (input hidden): ")
+  if key == nil then return nil, err or "cannot read the key" end
+  return (key:gsub("%s+$", "")), nil
 end
 
 -- ── login / logout / status ─────────────────────────────────────────────────
@@ -76,9 +76,9 @@ local function cmd_login(ctx)
   if args.bool(ctx, "key-stdin") then
     key = io.read("*l")
   else
-    io.write("Polar licence key (input hidden): ")
-    io.flush()
-    key = read_secret()
+    local err
+    key, err = read_secret()
+    if not key then return usage(err) end
   end
   key = (key or ""):gsub("%s+$", "")
   if key == "" then return usage("no key given") end
