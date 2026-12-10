@@ -2,7 +2,9 @@
 --
 -- This is the ONLY module that knows an HTTP status code exists (docs/TUI-PLAN.md
 -- §7). Commands and, later, TUI screens ask for an outcome and get back one of
--- four words: ok / unauthorized / refused / offline / failed. Uniform refusals are
+-- five words: ok / unauthorized / refused / offline / failed / unavailable.
+-- `unavailable` is the service saying "not now" (Polar rate-limited us, 503): retry, do not
+-- re-key. It is kept apart from `unauthorized`, which is a verdict about the key. Uniform refusals are
 -- what make the wizard's failure screens possible at all.
 --
 -- Contract (kwik5-cloud docs, D13 + §5.1):
@@ -181,6 +183,23 @@ function M.classify(res)
   end
   if res.status == 400 then
     return { kind = "failed", message = b.message or "the request was rejected", detail = b }
+  end
+  -- 503 `licence_check_unavailable`: Polar could not answer, and this is a fact about the
+  -- service, not about the key. Measured 2026-12-10: Polar allows 3 unauthenticated
+  -- validations per second and a Worker's egress IP is shared, so the budget can be gone for
+  -- a quarter of an hour. Saying "the service returned 503" would leave a user retrying
+  -- blindly; `retry_after` is the only number that makes the wait actionable, so it gets its
+  -- own kind rather than being folded into `failed`.
+  if res.status == 503 then
+    local retry = tonumber(b.retry_after)
+    local wait = retry and retry > 0 and string.format("retry in %ds", math.ceil(retry)) or "retry shortly"
+    return {
+      kind = "unavailable",
+      message = "the licence service is busy — " .. wait,
+      hint = b.message,
+      retry_after = retry,
+      detail = b,
+    }
   end
   if not res.ok then
     return {
