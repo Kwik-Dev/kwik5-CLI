@@ -447,10 +447,12 @@ local function progress_line(fields)
   local line = head
   if fields.elapsed_s then line = line .. " " .. clock_text(fields.elapsed_s) end
   if fields.stage then
-    local label = (fields.label and fields.label ~= "") and fields.label or "progress"
+    -- An empty label with no total means "the worker is busy, nothing to count" — a stage and a
+    -- clock are the whole truth there, so do not invent a `· progress` to fill the space.
+    local label = fields.label or ""
     if fields.total > 0 then
-      line = line .. string.format(" · %s %d/%d", label, fields.done, fields.total)
-    else
+      line = line .. string.format(" · %s%d/%d", label ~= "" and (label .. " ") or "", fields.done, fields.total)
+    elseif label ~= "" then
       line = line .. " · " .. label
     end
     if fields.stalled_s and fields.stalled_s >= STALL_SECONDS then
