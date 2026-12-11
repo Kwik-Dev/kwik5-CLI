@@ -270,3 +270,22 @@ func windowsExeFn(L *lua.LState) int {
 	}
 	return ok(L, lua.LString(p))
 }
+
+// stdoutIsTerminal reports whether stdout is a terminal rather than a pipe or a file.
+//
+// It exists for one decision: a command that updates in place (`kwik cloud wait`) may only
+// use carriage returns and ANSI erases when a person is watching. Piped into `tee`, a log
+// file or a CI capture those bytes are garbage in the middle of a line, so the same command
+// prints complete lines instead. stdlib only — a dependency for one stat is not worth it.
+func stdoutIsTerminal() bool {
+	st, err := os.Stdout.Stat()
+	if err != nil {
+		return false
+	}
+	return st.Mode()&os.ModeCharDevice != 0
+}
+
+// stdoutTTYFn implements kwik.stdout_tty() -> boolean.
+func stdoutTTYFn(L *lua.LState) int {
+	return ok(L, lua.LBool(stdoutIsTerminal()))
+}

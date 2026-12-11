@@ -11,7 +11,10 @@
 --   GET  /v1/credits        -> { credits_available, credit_usd, top_up_url, tools[] }
 --   POST /v1/jobs           -> 202 { job_id, state, credits_estimated, credits_available }
 --                              402 { error="insufficient_credits", estimated_cost, top_up_url }
---   GET  /v1/jobs/<id>      -> { job_id, state, credits_charged, output_url }
+--   GET  /v1/jobs/<id>      -> { job_id, state, live_state, progress, credits_charged, output_url }
+--                              `live_state` is RunPod's answer at read time; `progress` is what the
+--                              worker last wrote (`{stage,label,done,total,at}`, null before the
+--                              channel's first report). `state` stays the ledger's own.
 --   POST /v1/jobs/<id>/settle   (admin only — not used by the CLI)
 --
 -- The key is never in argv (it lands in `ps` and shell history), never logged, and

@@ -384,3 +384,11 @@ func TestAppRunningUnderWSLAsksWindows(t *testing.T) {
 		t.Errorf("appRunning(%q) = true; the WSL process was mistaken for a Windows one", needle)
 	}
 }
+
+// stdout_tty decides whether `kwik cloud wait` rewrites a line or prints whole ones. Under
+// `go test` stdout is a pipe, which is exactly the non-tty answer a CI capture needs.
+func TestStdoutIsTerminalIsFalseUnderAPipe(t *testing.T) {
+	if stdoutIsTerminal() {
+		t.Fatal("stdout is a pipe under go test; a tty answer would turn on ANSI rewrites in CI")
+	}
+}
