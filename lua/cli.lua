@@ -26,6 +26,7 @@ local COMMANDS = {
   interact = "commands.interact",
   setup = "commands.setup",
   request = "commands.request",
+  rag = "commands.rag",
   screenshot = "commands.screenshot",
   editor = "commands.editor",
   record = "commands.recording",
