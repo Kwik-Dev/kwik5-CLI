@@ -374,6 +374,92 @@ end
 
 local TERMINAL = { settled = true, failed = true, canceled = true }
 
+-- ── progress while a job runs ────────────────────────────────────────────────
+--
+-- `kwik cloud wait` is the one command a customer stares at, so it answers the two
+-- questions there are: *is it working* and *how far along*. Both come from the `progress`
+-- object the render worker writes as it goes (`workers/render/progress.py`), surfaced by
+-- `GET /v1/jobs/<id>` (`api/src/progress.ts`). An older API, or a worker image from before
+-- that channel, sends `progress: null` — then the line falls back to the state and a clock,
+-- which is still better than the silence this command used to print.
+
+--: A progress object older than this is reported as stalled. Two heartbeats of slack over the
+--: worker's own write throttle: long enough not to cry wolf, short enough to answer "is it
+--: stuck" before the customer closes the terminal.
+local STALL_SECONDS = 30
+
+-- utc_offset() -> seconds this process's local zone is ahead of UTC.
+--
+-- `os.time` reads a table as local time, so converting a UTC timestamp needs the offset. It is
+-- computed rather than passed in because the CLI runs in whatever zone the user has.
+local function utc_offset()
+  return os.time(os.date("!*t")) - os.time()
+end
+
+-- epoch_from_iso("2026-12-11T02:14:05Z") -> epoch, or nil for anything else.
+local function epoch_from_iso(iso)
+  if type(iso) ~= "string" then return nil end
+  local y, mo, d, h, mi, s = iso:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  if not y then return nil end
+  local fields = {
+    year = tonumber(y), month = tonumber(mo), day = tonumber(d),
+    hour = tonumber(h), min = tonumber(mi), sec = tonumber(s), isdst = false,
+  }
+  local as_local = os.time(fields)
+  if not as_local then return nil end
+  return as_local - utc_offset()
+end
+
+-- clock_text(seconds) -> "0:07", "1:42", "1:02:07".
+local function clock_text(seconds)
+  seconds = math.max(0, math.floor(seconds or 0))
+  local h = math.floor(seconds / 3600)
+  local m = math.floor((seconds % 3600) / 60)
+  local s = seconds % 60
+  if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+  return string.format("%d:%02d", m, s)
+end
+
+-- progress_fields(job) -> the flat fields a --json consumer reads (and the human line uses).
+local function progress_fields(job, now)
+  local progress = job.progress or {}
+  local created = epoch_from_iso(job.created_at)
+  local at = epoch_from_iso(progress.at)
+  local total = tonumber(progress.total) or 0
+  local done = tonumber(progress.done) or 0
+  return {
+    -- The ledger's state and RunPod's, kept apart on purpose: a queued row can be rendering.
+    state = job.state,
+    live_state = job.live_state,
+    stage = progress.stage,
+    label = progress.label,
+    done = done,
+    total = total,
+    at = progress.at,
+    elapsed_s = (created and now) and math.max(0, now - created) or nil,
+    stalled_s = (at and now) and math.max(0, now - at) or nil,
+  }
+end
+
+-- progress_line(job, now) -> the one line a person reads: "rendering 0:24 · step 14/30".
+local function progress_line(fields)
+  local head = fields.stage or fields.live_state or fields.state or "waiting"
+  local line = head
+  if fields.elapsed_s then line = line .. " " .. clock_text(fields.elapsed_s) end
+  if fields.stage then
+    local label = (fields.label and fields.label ~= "") and fields.label or "progress"
+    if fields.total > 0 then
+      line = line .. string.format(" · %s %d/%d", label, fields.done, fields.total)
+    else
+      line = line .. " · " .. label
+    end
+    if fields.stalled_s and fields.stalled_s >= STALL_SECONDS then
+      line = line .. string.format(" (no progress %ds)", fields.stalled_s)
+    end
+  end
+  return line
+end
+
 local function cmd_wait(ctx)
   local cfg = signed_in()
   if not cfg then return not_signed_in() end
@@ -383,17 +469,51 @@ local function cmd_wait(ctx)
   local interval = tonumber(args.value(ctx, "interval")) or 1
   local timeout = tonumber(args.value(ctx, "timeout")) or 300
   local deadline = os.time() + timeout
+  local as_json = args.bool(ctx, "json")
+  -- In place only for a person at a terminal: piped into `tee`, a log file or a CI capture,
+  -- carriage returns and erases would land as garbage mid-line, so the same command prints
+  -- one line per change instead.
+  local interactive = (not as_json) and kwik.stdout_tty()
+  local shown = nil
   local job
 
   while true do
     job = fetch_job(cfg, id)
+    local fields = progress_fields(job, os.time())
+    -- A terminal poll is not progress: the summary below reports it. Printing it here would
+    -- show the finished state as if it were still happening, and add an event to --json.
     if TERMINAL[job.state] then break end
+    if as_json then
+      local event = { event = "progress", job_id = job.job_id or id }
+      for k, v in pairs(fields) do event[k] = v end
+      print(encode(event))
+    else
+      -- What changed is the work, not the clock: a piped wait prints one line per *stage or
+      -- step*, so a 30-step render is 30 lines in a log rather than one per second. At a
+      -- terminal the same line is rewritten every poll, so the elapsed time ticks.
+      local line = progress_line(fields)
+      local signature = table.concat({ tostring(fields.stage), tostring(fields.label),
+        tostring(fields.done), tostring(fields.total) }, "|")
+      if interactive then
+        if line ~= shown then
+          io.write("\r\27[K" .. tostring(id) .. "  " .. line)
+          io.flush()
+        end
+        shown = line
+      elseif signature ~= shown then
+        print(tostring(id) .. "  " .. line)
+        shown = signature
+      end
+    end
     if os.time() >= deadline then
-      log.failure(8, string.format("%s was still %s after %ds", id, job.state, timeout),
+      if interactive then io.write("\r\27[K") io.flush() end
+      log.failure(8, string.format("%s was still %s after %ds", id, fields.live_state or job.state, timeout),
         "keep waiting with: kwik cloud wait " .. id)
     end
     os.execute(string.format("sleep %d", interval))
   end
+  -- The one line we have been rewriting is about to be replaced by ordinary output.
+  if interactive then io.write("\r\27[K") io.flush() end
 
   cloud.update_job(id, { state = job.state, credits = job.credits_charged })
   if job.state ~= "settled" then
@@ -409,11 +529,15 @@ local function cmd_wait(ctx)
     log.ok("wrote %s", target)
   end
 
-  if args.bool(ctx, "json") then
-    print(encode(job))
+  if as_json then
+    local done = { event = "done" }
+    for k, v in pairs(job) do done[k] = v end
+    print(encode(done))
     return 0
   end
-  log.ok("%s settled · %s credits", id, tostring(job.credits_charged))
+  local elapsed = progress_fields(job, os.time()).elapsed_s
+  local took = elapsed and (" in " .. clock_text(elapsed)) or ""
+  log.ok("%s settled%s · %s credits", id, took, tostring(job.credits_charged))
   if job.output_url then log.note("output: %s", job.output_url) end
   return 0
 end
