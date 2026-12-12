@@ -69,6 +69,10 @@ local HELP = table.concat({
   "                     select/right-click address one row with one of them; a class with",
   "                     --layer filters that row (how an ambiguous class is narrowed), and",
   "                     --table <name> picks one when two addresses are given; docs/EDITOR.md §4.10)",
+  "  --tab <label>      select: a tab of a selector bar — its label (Audio), its store",
+  "                     (audios) or its command (selectAudioAsset). Opens the table the",
+  "                     tab heads; --table assetsSelector|componentSelector|pageSelector",
+  "                     picks the bar (default assetsSelector, docs/EDITOR.md §4.12)",
   "  --table <name>     select: which editor table the row is in (docs/EDITOR.md §4.10).",
   "                     Required for commandView/commandbox, whose --class names a command",
   "                     class (page.autoPlay) rather than a component class (§4.11)",
@@ -129,7 +133,7 @@ local OWN_FLAGS = {
   project = true, url = true, timeout = true, json = true, headless = true,
   ["continue"] = true, help = true, h = true,
   book = true, page = true, layer = true, class = true, action = true, command = true,
-  asset = true,
+  asset = true, tab = true,
 }
 
 -- ---------------------------------------------------------------------------

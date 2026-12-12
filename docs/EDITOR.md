@@ -45,6 +45,7 @@ spec and are listed again in §10.
 | **D12** | **No live preview.** The panel does not re-render the scene; a scene/router update needs a Simulator reload. (Resolved 2026-10-02: a scene preview is not needed, and `showView` reuses the cached `context.Router` scene plus Lua's `package.loaded`, so an in-panel preview would be a no-op without a scene rebuild.) | A real preview needs the page's generated scene rebuilt and its Router entry replaced — more risk than the value; the Simulator is the preview. |
 | **D13** | **`select` addresses a row in any editor table, including the action tables.** The address grows `action`, plus a **row selector** `index` for an action's commands (`--command` is withdrawn: an actionCommand has no name, only a position — §4.10), and `--class` as a row *filter* for `layerTable`. The verb stays `select`: it drives the row's own selection path, never a `showPropsTable`-style writer. `--asset` either gets a real route or is refused; it is not left to match `--layer` by name. | Selection is the only writer of `actionCommandPropsStore` (`action/controller/selectActionCommand.lua:86`), and the props table is its side effect. A direct `show` verb would be a second writer, and would let the CLI open a panel the UI cannot open. §4.10 |
 | **D14** | **The action panel's `commandView` and `commandbox` are selectable row tables**, addressed with a required `--table` and a `--class` that names a **command** class, in one of two modes (`--new` for the create flow). `--index` is a `commandbox`-only row selector. A select here prepares editor state and never persists it. | Both surfaces are on screen in both flows and both hardcode `isNew = true`, so the mode has to be explicit (the `--command` lesson, §4.10). Persistence stays with Save, which keeps D3 intact. §4.11 |
+| **D15** | **The three selector bars are selectable tables**, addressed with `--tab` (the tab's label, its store or its command) and `--table assetsSelector|componentSelector|pageSelector`. Selecting a tab runs what its own handler runs — `selector:onClick(true, store)` for a bar whose tabs open a store, the `editor.selector.<command>` event for one whose tabs dispatch. | A tab is not a row of the table it opens, so no `--asset`/`--class` spelling reaches it: `assetTable` is *empty* until a tab has been selected (`SPEC §9.0`), which made the table unaddressable from a cold page. The stimulus is synthesised because `row:tap` is attached by `selector:show()` only, so a closed bar would answer "no tap method" for a tab the reader can see. §4.12 |
 
 ---
 
@@ -463,6 +464,48 @@ rather than extending D14.
 the actionCommand row instead"*. D14 replaces that entry: it is a row table now, refused with
 `kwik5-plugin#47` until the endpoint serves it. `actionCommandPropsTable` stays `by_design` — it is
 the panel D14's selections eventually fill, not something you select.
+
+### 4.12 The selector bars (D15)
+
+Three bars switch which table a panel is showing, and none of their rows is an item:
+
+| `--table` | bar (`harness.selectors`) | tabs |
+|---|---|---|
+| `assetsSelector` (default) | `assetsSelector` | Audio, Particles, Sprite, SyncText, Video |
+| `componentSelector` | `componentSelector` | Layer, Audio, Group, Timer, Var, Joint |
+| `pageSelector` | `projectPageSelector` | book, page, `main.lua` |
+
+```bash
+kwik editor select --tab Audio                        # the Asset View's Audio tab
+kwik editor select --table componentSelector --tab Layer
+kwik editor select --tab selectVideoAsset              # the tab's command works too
+```
+
+**Why `--tab` and not `--asset`.** The Asset View's tabs are how `assetTable` gets rows at all —
+`SPEC_interaction_endpoint.md` §9.0 records it as *"empty unless assets are read for the page"* —
+so before D15 a cold page had no way to fill the table it wanted to address.
+
+**Addressing.** A tab answers to three names, tried in this order: its **label** (`Audio`, what a
+reader sees), its **store** (`audios`, the nanostore it opens) and its **command**
+(`selectVideoAsset`, the event it dispatches). A miss lists the bar's tabs, so a typo is a
+diagnosis rather than a silent no-op. `--table` is optional and defaults to `assetsSelector`; it is
+the only address that names more than one table, so any of the three bars is accepted beside it.
+
+**What a select does.** For a bar whose tabs carry a `store` — all three do, except `empty` and
+`main.lua` on the page bar — the endpoint calls `selector:show()` and then
+`selector:onClick(true, store)`, which is the pair the widget's own handler calls. For a tab with
+only a `command` it dispatches `editor.selector.<command>` with `show = true`. Nothing is written:
+`changed` stays `false`, because a selection prepares editor state and Save persists it (D3).
+
+The stimulus is synthesised rather than driven through the widget because `row:tap` is attached by
+`selector:show()` and removed by `selector:hide()` (`selectorBase.lua`), so a bar nobody has opened
+has no row method to call — the endpoint would answer *"row has neither a touch nor a tap method"*
+for a tab the reader can see. `pickTab` returns the calls, not the widget, which is §4.10 rule 3's
+requirement for a row with no method of its own.
+
+**Precondition.** A bar's tabs exist once the editor panel has been created for the page
+(`selectors:create`), exactly as `layerTable` has no rows before then. Until it is, the answer is
+`assetsSelector has no tabs (the panel has not created it yet)` — exit 3, not a silent no-op.
 
 ---
 

@@ -369,6 +369,7 @@ local function address(root, cmd)
     action = address_value(cmd, "action"),
     command = address_value(cmd, "command"),
     asset = address_value(cmd, "asset"),
+    tab = address_value(cmd, "tab"),
   }
 end
 
@@ -1016,6 +1017,12 @@ local function dispatch_body(cmd, addr, channel, editor_table)
   if body.layer == nil and table_name ~= nil and editor_tables.command_class(table_name) then
     body.layer = addr.class
   end
+  -- A selector's row key is the tab (§4.12), and `layer` is the only row field
+  -- the endpoint reads (`interactionManager.lua` `pickTab` matches on it), so the
+  -- tab travels there. `--tab` names no scene object, so nothing else can.
+  if body.layer == nil and addr.tab ~= nil then
+    body.layer = addr.tab
+  end
   -- actionCommandTable's row key is the action it belongs to: the endpoint requires a
   -- non-empty `layer` before it resolves anything (§4.10 rule 4).
   if body.layer == nil and table_name == "actionCommandTable" then
@@ -1138,13 +1145,20 @@ local SELECT_TABLES = {
   asset = "assetTable",
   action = "actionTable",
   command = "actionCommandTable",
+  -- D15 (§4.12): a tab opens a table but lives in no row of one, so `--tab`
+  -- names a selector bar rather than an item table. The assets bar is the
+  -- default because its tabs (Audio, Video, Particles, Sprite, SyncText) are
+  -- what a reader means by "the tabs"; `--table` picks another bar.
+  tab = "assetsSelector",
 }
 
 -- The kinds that name a row no `layer` addresses, so only one table can hold it
 -- (§4.10). `layer` and `class` are excluded: a different `--table` beside them
 -- is an existing spelling — how a book/page row is right-clicked (SPEC §9.5)
 -- and §4.10's `--layer <asset-name> --table assetTable` — not a contradiction.
-local OWN_TABLE_KINDS = { asset = true, action = true, command = true }
+-- `tab` is here for the same reason as `asset`: it names a row in a selector bar
+-- and in nothing else.
+local OWN_TABLE_KINDS = { asset = true, action = true, command = true, tab = true }
 
 -- class_layers(root, addr, class) -> { {path=, page=} }, { {path=, page=, reason=} }
 --
@@ -1292,7 +1306,7 @@ local function select_row(root, addr, cmd, verb)
   elseif addr.class then
     kinds[#kinds + 1] = { field = "class", table = SELECT_TABLES.class }
   end
-  for _, field in ipairs({ "asset", "action", "command" }) do
+  for _, field in ipairs({ "asset", "action", "command", "tab" }) do
     if addr[field] then
       kinds[#kinds + 1] = { field = field, table = SELECT_TABLES[field] }
     end
@@ -1300,7 +1314,7 @@ local function select_row(root, addr, cmd, verb)
 
   if #kinds == 0 then
     log.failure(1, verb .. " has no row to address",
-      "--layer <path>, --class <name>, --asset <name>, --action <name> or --command <name>")
+      "--layer <path>, --class <name>, --asset <name>, --action <name>, --command <name> or --tab <name>")
   end
 
   local kind = kinds[1]
@@ -1331,11 +1345,20 @@ local function select_row(root, addr, cmd, verb)
   -- an override. The two refusals that own a table outright keep theirs: the
   -- widgets §4.10 rule 1 never drives (exit 1) and the endpoint's unserved
   -- action tables (exit 4).
+  --
+  -- `--tab` is the one address that names three tables (§4.12): a selector bar is
+  -- picked by name, so any bar is a legitimate `--table` beside it and only a
+  -- non-bar is refused.
+  local tab_bar = kind.field == "tab" and requested ~= nil
+    and editor_tables.is_tab(requested)
   if OWN_TABLE_KINDS[kind.field] and requested and requested ~= kind.table
+      and not tab_bar
       and not editor_tables.issue(requested) and not editor_tables.by_design(requested) then
     log.failure(1, "--" .. kind.field .. " " .. addr[kind.field] .. " names a row in "
         .. kind.table .. ", not " .. requested,
-      "drop --table, or spell the row that table holds")
+      kind.field == "tab"
+        and ("a tab lives in a selector bar: " .. editor_tables.tab_names())
+        or "drop --table, or spell the row that table holds")
   end
 
   -- the row, with `layer` as its key: the endpoint matches a row through
