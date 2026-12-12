@@ -512,6 +512,27 @@ local ROWS = {
         cmd = { noun = "select", target = { class = "page.autoPlay" },
           flags = { table = "commandView", index = 1 } },
         code = 1, match = "%-%-index picks an entry inside a commandbox class" },
+
+      -- D15 (docs/EDITOR.md §4.12): a selector bar's rows are tabs, addressed by
+      -- --tab. The endpoint serves all three bars, so the offline answer is the
+      -- missing server, not a refusal — the tabs cannot be resolved without it.
+      { name = "a tab without a server",
+        cmd = { noun = "select", target = { tab = "Audio" } },
+        code = 4, hint = "httpServer = true" },
+      { name = "a tab on another bar",
+        cmd = { noun = "select", target = { tab = "Layer" },
+          flags = { table = "componentSelector" } },
+        code = 4, hint = "httpServer = true" },
+      -- --tab is the one address that names three tables, so a bar is never a
+      -- contradiction; a non-bar still is (the asset refusal above, same shape)
+      { name = "a table that is not a selector bar",
+        cmd = { noun = "select", target = { tab = "Audio" },
+          flags = { table = "bookTable" } },
+        code = 1, match = "%-%-tab Audio names a row in assetsSelector, not bookTable",
+        hint = "a tab lives in a selector bar" },
+      { name = "a tab needs no --table",
+        cmd = { noun = "select", target = { tab = "audios" } },
+        code = 4, hint = "httpServer = true" },
     },
   },
   {

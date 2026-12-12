@@ -27,7 +27,7 @@ local M = {}
 -- `{book, page, layer, class}`, plus `command`/`asset` (§4.6), plus D13's
 -- `action` (§4.10). One list, so a new field cannot be added to the parser and
 -- forgotten by the JSONL session or the argv layer.
-M.ADDRESS_KEYS = { "book", "page", "layer", "class", "action", "command", "asset" }
+M.ADDRESS_KEYS = { "book", "page", "layer", "class", "action", "command", "asset", "tab" }
 
 local ADDRESS = {}
 for _, key in ipairs(M.ADDRESS_KEYS) do
@@ -93,6 +93,13 @@ local TABLES = {
   { name = "commandbox", served = true, command_class = true, index = true },
   { name = "actionCommandPropsTable", served = false,
     by_design = "--command <name> selects the actionCommand row it renders" },
+  -- D15 (docs/EDITOR.md §4.12): the three selector bars. A row here is a **tab**,
+  -- not an item: selecting it is what opens the table beside it, and the assets
+  -- bar's Audio/Video tabs are how `assetTable` gets rows at all (`SPEC §9.0`:
+  -- "empty unless assets are read for the page"). Addressed with `--tab`.
+  { name = "assetsSelector", served = true, tab = true },
+  { name = "componentSelector", served = true, tab = true },
+  { name = "pageSelector", served = true, tab = true },
 }
 
 local BY_NAME = {}
@@ -131,6 +138,24 @@ end
 function M.takes_index(name)
   local entry = BY_NAME[name]
   return entry ~= nil and entry.index == true
+end
+
+-- is_tab(name) -> bool — a selector bar, whose rows are tabs rather than items
+-- and whose address is `--tab` (docs/EDITOR.md §4.12)
+function M.is_tab(name)
+  local entry = BY_NAME[name]
+  return entry ~= nil and entry.tab == true
+end
+
+-- tab_names() -> the selector bars, for the hint that says which --table reads --tab
+function M.tab_names()
+  local out = {}
+  for _, entry in ipairs(TABLES) do
+    if entry.tab then
+      out[#out + 1] = entry.name
+    end
+  end
+  return table.concat(out, ", ")
 end
 
 -- command_class_names() -> the command-class tables, for the hint that says which
