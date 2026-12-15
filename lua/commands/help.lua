@@ -59,6 +59,7 @@ local LINES = {
   "  request <m> <url>  send one HTTP request and print the response",
   "  rag search <q>  passages from the local Guaardvark knowledge base",
   "  rag ask <q>     an answer from it, with sources (needs Guaardvark running)",
+  "  bookserver pack [<book>…]  pack the bookshop a store serves (--server)",
   "  screenshot [path]  save a PNG of the running Simulator's screen",
   "  editor [<noun> <verb>]  run one editor command, or --headless for a JSONL session",
   "  record [path]   record the running Simulator to a video (ffmpeg)",
