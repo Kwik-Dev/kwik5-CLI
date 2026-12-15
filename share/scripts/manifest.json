@@ -263,7 +263,7 @@
     "pack_assets": {
       "file": "pack_assets.py",
       "kind": "script",
-      "sha256": "63f4eabc5d223ff39bf316120531135e5786d0e3fa0fe198e91853d582e465bd",
+      "sha256": "8e7bebbf0ab656287d5ba2df9a4844d8225d7b7f724513122435979acfe9534a",
       "requires": [],
       "min_python": "3.10"
     },

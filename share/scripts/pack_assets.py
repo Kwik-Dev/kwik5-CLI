@@ -70,21 +70,34 @@ def pack(project: str, book: str, server: str, quiet: bool = False) -> int:
         )
         if not pages:
             continue
-        os.makedirs(os.path.join(out, asset), exist_ok=True)
         entries = []
         for page in pages:
-            zip_path = os.path.join(out, asset, f"{page}.zip")
             page_dir = os.path.join(asset_dir, page)
+            files = []
+            for root, _dirs, names in os.walk(page_dir):
+                for name in names:
+                    files.append(os.path.join(root, name))
+            zip_path = os.path.join(out, asset, f"{page}.zip")
+            if not files:
+                # A page folder with no files in it — a model that declares
+                # `audios = {}` still gets the empty long/short/sync folders — used to
+                # pack an empty archive (22 bytes, PK\x05\x06) and a manifest entry, so
+                # the store downloaded it and failed with "Unzip error". There is nothing
+                # to serve, so record nothing; and delete a stale archive from an earlier
+                # pack, or the tree keeps advertising audio the book does not have.
+                if os.path.exists(zip_path):
+                    os.remove(zip_path)
+                continue
+            os.makedirs(os.path.join(out, asset), exist_ok=True)
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-                for root, _dirs, files in os.walk(page_dir):
-                    for name in files:
-                        full = os.path.join(root, name)
-                        # rooted at <page>/ — see the module docstring
-                        zf.write(full, os.path.join(page, os.path.relpath(full, page_dir)))
+                for full in files:
+                    # rooted at <page>/ — see the module docstring
+                    zf.write(full, os.path.join(page, os.path.relpath(full, page_dir)))
             st = os.stat(zip_path)
             entries.append({page: {"date": int(st.st_mtime), "size": st.st_size}})
             packed += 1
-        manifest[asset] = entries
+        if entries:
+            manifest[asset] = entries
 
     if not manifest:
         print(f"{book}: nothing to pack — {src_assets} has no known asset folder "
