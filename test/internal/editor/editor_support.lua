@@ -288,8 +288,49 @@ function M.rebase(text, from_root, to_root)
   return (text:gsub(from, (to_root:gsub("%%", "%%%%"))))
 end
 
+-- refused_url() -> "http://127.0.0.1:<port>", a base the suite knows nothing answers on
+--
+-- The live rows are asserted by their *transport* answer ("cannot reach", exit 4), so the
+-- suite must not be reachable. The default base is 127.0.0.1:9090 — the Simulator's HTTP
+-- server — and a developer with `kwik run` in another window makes every one of those
+-- assertions answer something else: the expected 4 becomes the endpoint's rejection (3)
+-- and the spec fails for a reason that has nothing to do with the code. So the suite picks
+-- a port itself and proves nothing is listening before it hands it to the CLI.
+local refused
+function M.refused_url()
+  if refused then
+    return refused
+  end
+  local http = require("lib.http")
+  math.randomseed(os.time() + math.floor(os.clock() * 1e6))
+  for _ = 1, 64 do
+    local port = math.random(49152, 65535)
+    local url = "http://127.0.0.1:" .. port
+    -- a live listener answers (any status); a closed port refuses, which is what we want
+    local response = http.request("GET", url .. "/", { timeout = 1 })
+    if response == nil then
+      refused = url
+      return refused
+    end
+  end
+  error("could not find a closed port for the editor suite's endpoint", 0)
+end
+
 -- cli(argv) -> exit code, stdout (the CLI's `print` output, captured)
 function M.cli(argv)
+  local editor = argv[1] == "editor"
+  local has_url = false
+  for _, a in ipairs(argv) do
+    if a == "--url" or a:match("^%-%-url=") then has_url = true end
+  end
+  if editor and not has_url and M.refused_url() then
+    local copy = {}
+    for i = 1, #argv do copy[i] = argv[i] end
+    argv = copy
+    argv[#argv + 1] = "--url"
+    argv[#argv + 1] = M.refused_url()
+  end
+
   local out = {}
   local real_print = print
   print = function(s) out[#out + 1] = s end
