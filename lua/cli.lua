@@ -33,6 +33,7 @@ local COMMANDS = {
   font = "commands.font",
   psd = "commands.psd",
   script = "commands.script",
+  bookserver = "commands.bookserver",
   provenance = "commands.provenance",
   verify = "commands.verify",
   icon = "commands.icon",

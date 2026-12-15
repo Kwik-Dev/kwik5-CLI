@@ -133,7 +133,7 @@ function M.test_list_json_is_stable()
   local code, doc = json({ "script", "list", "--json" })
   lunatest.assert_equal(0, code)
   lunatest.assert_equal(#doc.scripts, doc.count)
-  lunatest.assert_equal(24, doc.counts.scripts)
+  lunatest.assert_equal(25, doc.counts.scripts)
   lunatest.assert_equal(23, doc.counts.templates)
 
   -- sorted, so the document can be asserted on
