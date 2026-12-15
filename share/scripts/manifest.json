@@ -2,7 +2,7 @@
   "schema": 1,
   "generator": "tools/gen_scripts_manifest.py",
   "counts": {
-    "scripts": 24,
+    "scripts": 25,
     "templates": 23
   },
   "scripts": {
@@ -258,6 +258,13 @@
         "pillow",
         "pyyaml"
       ],
+      "min_python": "3.10"
+    },
+    "pack_assets": {
+      "file": "pack_assets.py",
+      "kind": "script",
+      "sha256": "8e7bebbf0ab656287d5ba2df9a4844d8225d7b7f724513122435979acfe9534a",
+      "requires": [],
       "min_python": "3.10"
     },
     "paths": {

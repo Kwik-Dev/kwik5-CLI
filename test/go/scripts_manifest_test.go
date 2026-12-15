@@ -97,12 +97,13 @@ func TestScriptManifestCoversTheTree(t *testing.T) {
 		t.Errorf("counts say %d + %d, the index has %d entries",
 			m.Counts.Scripts, m.Counts.Templates, got)
 	}
-	// 24 scripts, 23 templates. `Scripts/` holds 26 `.py`; the other two are
+	// 25 scripts, 23 templates. `Scripts/` holds 26 `.py`; the other two are
 	// reduced copies of the PSD writer (create_layered_psd_simple.py, 90 lines;
 	// create_scene_psd.py, 188 lines) and are deliberately not shipped
-	// (D19: one copy, never two — docs/script-coverage.md §6.1).
-	if m.Counts.Scripts != 24 || m.Counts.Templates != 23 {
-		t.Errorf("the set should be 24 scripts and 23 templates, manifest says %d and %d",
+	// (D19: one copy, never two — docs/script-coverage.md §6.1). pack_assets.py is
+	// the console half of the template's BookServer/compress_assets app.
+	if m.Counts.Scripts != 25 || m.Counts.Templates != 23 {
+		t.Errorf("the set should be 25 scripts and 23 templates, manifest says %d and %d",
 			m.Counts.Scripts, m.Counts.Templates)
 	}
 }

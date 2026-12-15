@@ -16,6 +16,17 @@ Paths in this document: `$TPL` = `<PATH_TO_HOME>/GitHub/kwik5-project-template`,
 
 ---
 
+## `kwik bookserver pack`
+
+`kwik bookserver pack` is the front door; the work is `pack_assets.py` in the bundled **script set**,
+and the command only shapes the arguments (it does not re-implement the format). It replaces the template's
+`BookServer/compress_assets/` app (a Solar2D program that shelled out to a generated `.command`, so
+packing needed the Simulator): it walks `Solar2D/App/<book>/assets/` and writes
+`bookshop/<book>/assets.json`, `<assetDir>/<page>.zip` (rooted at `<page>/`) and `bg.png`, with the
+`date` / `size` per archive that `isUpdateAvailable()` compares. No `requires`: stdlib only.
+
+---
+
 ## 0. Why, and the two decisions this forces
 
 The scripts are part of the template, so a created project already has them — except that
@@ -33,6 +44,8 @@ Two **locked decisions are contradicted** and need the owner's approval (§2):
   bundled-wrapper (D-K), module installation native (D-E revised).
 
 ---
+
+
 
 ## 1. `kwik font` — port of `fetch_google_fonts.sh`
 
